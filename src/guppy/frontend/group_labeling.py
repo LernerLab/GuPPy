@@ -11,7 +11,7 @@ from pathlib import Path
 
 import panel as pn
 
-from .frontend_utils import default_root_path
+from .frontend_utils import browser_root, default_root_path
 from ..utils.utils import (
     GROUP_MEMBERS_FILENAME,
     group_folder_for_group,
@@ -83,7 +83,10 @@ group — run **Group Analysis** afterwards to compute the averages.
             width=620,
         )
         self.group_to_edit_selector = pn.widgets.FileSelector(
-            self.edit_start_path, root_directory="/", name="Group Directory to Edit", width=620
+            self.edit_start_path,
+            root_directory=browser_root(path=self.edit_start_path),
+            name="Group Directory to Edit",
+            width=620,
         )
 
         self.destination_markdown = pn.pane.Markdown(
@@ -94,7 +97,10 @@ group — run **Group Analysis** afterwards to compute the averages.
         )
         self.group_name = pn.widgets.TextInput(name="Group Name", value="", placeholder="e.g. saline", width=620)
         self.destination_selector = pn.widgets.FileSelector(
-            self.start_path, root_directory="/", name="Destination Directory for the New Group", width=620
+            self.start_path,
+            root_directory=browser_root(path=self.start_path),
+            name="Destination Directory for the New Group",
+            width=620,
         )
 
         self.members_markdown = pn.pane.Markdown(
@@ -105,7 +111,7 @@ group — run **Group Analysis** afterwards to compute the averages.
             width=620,
         )
         self.members_selector = pn.widgets.FileSelector(
-            self.start_path, root_directory="/", name="Member Runs to Average", width=620
+            self.start_path, root_directory=browser_root(path=self.start_path), name="Member Runs to Average", width=620
         )
 
         self.save = pn.widgets.Button(name="Save Group Definition", button_type="primary", width=1300)
