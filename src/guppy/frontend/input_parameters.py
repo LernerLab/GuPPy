@@ -8,7 +8,7 @@ import pandas as pd
 import panel as pn
 
 from .dandi_file_panel import DandiFilePanel
-from .frontend_utils import default_root_path
+from .frontend_utils import browser_root, default_root_path
 from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
@@ -254,7 +254,7 @@ class ParameterForm:
         )
         self.input_root_selector = pn.widgets.FileSelector(
             self.folder_path,
-            root_directory="/",
+            root_directory=browser_root(path=self.folder_path),
             name="Input Root Folder",
             sizing_mode="stretch_width",
         )
@@ -264,7 +264,10 @@ class ParameterForm:
             sizing_mode="stretch_width",
         )
         self.files_1 = pn.widgets.FileSelector(
-            self.folder_path, root_directory="/", name="session_folders", sizing_mode="stretch_width"
+            self.folder_path,
+            root_directory=browser_root(path=self.folder_path),
+            name="session_folders",
+            sizing_mode="stretch_width",
         )
 
         self.dandi_file_panel = DandiFilePanel(
@@ -369,7 +372,7 @@ class ParameterForm:
         )
         self.output_root_selector = pn.widgets.FileSelector(
             self.folder_path,
-            root_directory="/",
+            root_directory=browser_root(path=self.folder_path),
             name="Output Root Folder",
             sizing_mode="stretch_width",
         )
@@ -390,7 +393,7 @@ class ParameterForm:
         )
         self.outputs_selector = pn.widgets.FileSelector(
             self.folder_path,
-            root_directory="/",
+            root_directory=browser_root(path=self.folder_path),
             file_pattern="*output_*",
             name="Existing Runs (Steps 2–5)",
             sizing_mode="stretch_width",
@@ -876,9 +879,8 @@ class ParameterForm:
         """Start the session browser inside the newly chosen input root folder."""
         input_root = self.input_root_folder
         if input_root:
-            # Set root_directory before directory so Panel's `path.startswith(self._root_directory)`
-            # check in FileSelector._dir_change can't silently revert (Windows-specific failure mode
-            # when the constructor's root_directory="/" never prefixes a drive-lettered path).
+            # Set root_directory before directory, since FileSelector._dir_change reverts a
+            # directory outside the current root (on Windows, one on another drive).
             self.files_1.root_directory = input_root
             self.files_1.directory = input_root
             # Moving `directory` alone leaves the browser's own `_cwd` and listing where they
@@ -1056,10 +1058,8 @@ class ParameterForm:
         else:
             root_target = os.path.commonpath(sessions)
             directory_target = sessions[0]
-        # Set root_directory before directory so Panel's `path.startswith(self._root_directory)`
-        # check in FileSelector._dir_change can't silently revert (Windows-specific failure mode
-        # when the constructor's root_directory="/" resolves to a drive root that isn't shared
-        # with tmp_path or the user's session folder).
+        # Set root_directory before directory, since FileSelector._dir_change reverts a directory
+        # outside the current root (on Windows, one on another drive).
         self.outputs_selector.root_directory = root_target
         self.outputs_selector.directory = directory_target
         # Sync the FileSelector's internal _cwd and re-enumerate. Without this, _cwd remains
@@ -1235,7 +1235,10 @@ class ParameterForm:
             sizing_mode="stretch_width",
         )
         self.group_folders_selector = pn.widgets.FileSelector(
-            self.folder_path, root_directory="/", name="Group Output Directories", sizing_mode="stretch_width"
+            self.folder_path,
+            root_directory=browser_root(path=self.folder_path),
+            name="Group Output Directories",
+            sizing_mode="stretch_width",
         )
 
         self.group_analysis_wd_1 = pn.Column(

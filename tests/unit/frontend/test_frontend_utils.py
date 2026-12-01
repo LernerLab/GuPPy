@@ -1,7 +1,14 @@
 import socket
+from pathlib import Path
 from unittest.mock import patch
 
-from guppy.frontend.frontend_utils import scanPortsAndFind
+import panel as pn
+
+from guppy.frontend.frontend_utils import (
+    browser_root,
+    default_root_path,
+    scanPortsAndFind,
+)
 
 
 def test_scan_ports_and_find_returns_integer_in_range():
@@ -29,3 +36,20 @@ def test_scan_ports_and_find_retries_occupied_port():
 
     assert result == 5001
     assert next(drawn_ports, None) is None, "expected all three draws to be consumed"
+
+
+class TestBrowserRoot:
+    def test_is_the_top_of_the_start_folders_filesystem(self, tmp_path):
+        assert Path(browser_root(path=str(tmp_path))) == Path(tmp_path.anchor)
+
+    def test_a_picker_rooted_there_keeps_a_selection_on_the_start_folders_drive(self, panel_extension, tmp_path):
+        # On Windows the working directory can be on another drive than the home folder, and a
+        # picker rooted at "/" (the working directory's drive) dropped the selection.
+        selected = tmp_path / "session1"
+        selected.mkdir()
+        start = default_root_path()
+        selector = pn.widgets.FileSelector(start, root_directory=browser_root(path=start))
+
+        selector.value = [str(selected)]
+
+        assert selector.value == [str(selected)]
