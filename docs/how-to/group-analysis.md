@@ -68,14 +68,16 @@ definition survives the rebuild.
 
 A group folder behaves like any other run folder in the visualizer, so there is no mode
 to switch on and nothing to select a second time. Click **Open Visualization** in the sidebar.
-Each selected run and group gets its own tab on the page that opens.
+Every selected run and group is listed in the **Output Folder** dropdown at the top of the page
+that opens, and the dashboard below it shows whichever one is chosen.
 
 You can visualize a group on its own. Step 5 accepts an empty individual selection as long as a
 group is ticked, so you can leave Output Folder Selection alone and open only the groups.
 
-One dashboard opens per selected group, with one line per member run where a session's dashboard
-has one line per trial. Any selected session runs open their own dashboards at the same time, so a
-group and an individual session can be compared in one click.
+A group's dashboard has one line per member run where a session's dashboard has one line per
+trial. Any selected session runs are listed beside the groups, and the **Across Runs** tab draws the
+mean PSTH of one event from each of them, overlaid or side by side, so groups and individual
+sessions can be compared on one plot.
 
 ```{image} ../_static/images/group_psth_plot.png
 :alt: The Visualization dashboard's PSTH plot for a group, showing the averaged trace with a shaded error band across member runs

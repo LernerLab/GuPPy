@@ -23,6 +23,7 @@ from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
 from guppy.extractors.npm_recording_extractor import DEFAULT_NUM_CHANNELS
 from guppy.frontend.tonic_epochs import load_site_traces
+from guppy.frontend.visualization_page import VisualizationPage
 from guppy.orchestration.export_nwb import orchestrate_export_nwb
 from guppy.orchestration.group_analysis import run_group_analysis_step
 from guppy.orchestration.group_labeling import build_group_labeling_page
@@ -1424,7 +1425,7 @@ def step5(
     select_for_transients: str = "z_score",
     selected_group_folders: list[str] | None = None,
     selected_runs: dict[str, list[str]],
-) -> None:
+) -> VisualizationPage:
     """
     Run pipeline Step 5 (Visualize Results) via the Panel-backed logic, headlessly.
 
@@ -1456,6 +1457,11 @@ def step5(
     selected_group_folders : list[str] | None
         Group output directories to visualize alongside the selected session runs.
         Injected as ``selected_group_folders``. Defaults to ``None`` (treated as empty list).
+
+    Returns
+    -------
+    VisualizationPage
+        The page step 5 offers, whose Output Folder dropdown switches the dashboard shown.
 
     Raises
     ------
@@ -1513,7 +1519,7 @@ def step5(
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
 
     # Call the underlying Step 5 worker directly, as the GUI does
-    visualizeResults(input_params)
+    return visualizeResults(input_params)
 
 
 def _build_headless_input_parameters(
