@@ -17,6 +17,25 @@ def default_root_path() -> str:
     return str(Path.home())
 
 
+def browser_root(*, path: str) -> str:
+    """Return the top of the filesystem a directory picker starting at ``path`` can browse.
+
+    This is ``/`` on Linux and macOS, and the drive holding ``path`` (e.g. ``C:\\``) on Windows,
+    which has no single root above its drives.
+
+    Parameters
+    ----------
+    path : str
+        The directory the picker starts in.
+
+    Returns
+    -------
+    str
+        The picker's root directory.
+    """
+    return Path(path).anchor
+
+
 # Ports that all major browsers refuse to connect to (ERR_UNSAFE_PORT).
 # Defined in the WHATWG Fetch Standard (https://fetch.spec.whatwg.org/#bad-port),
 # a cross-browser spec maintained by Apple, Google, Mozilla, and Microsoft.
