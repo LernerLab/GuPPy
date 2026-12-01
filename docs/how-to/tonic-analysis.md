@@ -64,6 +64,25 @@ point first:
    to All Recording Sites** to copy the current site's epochs to the others.
 6. Click **Save**.
 
+## Using the same epochs for every session
+
+When every session in an experiment follows the same protocol, define the epochs once
+and copy them to the rest:
+
+1. Select all of the sessions and runs on the homepage, then click **Tonic Analysis**.
+2. Define the epochs on one run as above.
+3. Click **Save to All Runs**. The button appears when more than one run is selected.
+
+This saves the current run and writes each recording site's epochs to the site of the
+same name in every other selected run, replacing whatever epochs that site had. A site
+with no epochs here has its saved epochs removed in the other runs too. Sites that only
+the other runs record are left as they are, and a run that shares no recording site
+with the current one is skipped and named in a warning.
+
+Each run's means are computed from that run's own traces. Every window is checked
+against every run's recording before anything is written, so if a window falls outside
+one session's recording, the error names that run and no run is changed.
+
 The labels you type are the identifiers you see in the results: on the bar chart, in
 the table, and in the baseline selector.
 
@@ -108,7 +127,9 @@ absolute means do not move.
 ## Adjusting the epochs
 
 Tonic Analysis is re-runnable. Open it again, change the epochs, and save. Clearing
-a recording site's rows and saving drops that site from the results.
+a recording site's rows and saving drops that site from the results. To adjust a single
+session that differs from the protocol, pick its run, edit it, and click **Save** so
+the other runs keep their epochs.
 
 The means are computed when you save, from the traces the page loaded when it
 opened. If you re-run Step 3 or **Remove Artifacts** afterwards, open the page and
