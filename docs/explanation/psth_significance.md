@@ -65,11 +65,11 @@ Summarizing each level of the hierarchy before moving up to the next is the stan
 
 Trials from one session are not independent observations of the wider population; they resemble each other more than they resemble trials from another session. Analyzing them as though they were independent — pooling every trial from every session into a single sample — inflates the rate of false positives. See [Further reading](#further-reading) for the paper behind both points.
 
-A comparison across a group tests two events against each other, or one event against zero, using the sessions in that group. Comparing one group against another is not supported yet.
+A comparison across a group tests two events against each other, or one event against zero, using the sessions in that group, or the subjects when the group averages within subjects. Comparing one group against another is not supported yet.
 
 ## Limitations
 
-**Sessions in a group are treated as independent.** If several come from the same animal they are not, and the interval will be too narrow in the same way. GuPPy has no concept of a subject, so it cannot detect this.
+**Sessions in a group are treated as independent unless the group averages within subjects.** If several sessions come from the same animal they are not independent, and the interval will be too narrow in the same way. A group whose definition names an `average_within` column, such as the subject, averages each subject's sessions first and resamples the subject averages instead; see [Averaging within subjects](../how-to/group-analysis.md#averaging-within-subjects).
 
 **A significant stretch does not pin down when the response started.** The result says the effect lies somewhere in that stretch, not that it begins at its left edge. Reading a precise onset off a boundary is the most common way this kind of analysis is over-read.
 

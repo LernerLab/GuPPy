@@ -64,6 +64,18 @@ Each selected group is averaged from its recorded members into its own directory
 rebuilds a group's results from scratch, so dropping a member also drops its columns. The group's
 definition survives the rebuild.
 
+## Averaging within subjects
+
+Each column a group averages counts as one independent sample. That holds when every member run comes from a different animal, but when one animal contributes several sessions, those sessions resemble each other more than they resemble another animal's. Averaging them as separate samples overstates the group's *n*, narrows its error band, and makes the significance test report effects more often than it should. This is pseudoreplication: the replicates are sessions, while the question is about animals.
+
+A group can instead average its members within one or more columns before the group-level statistics. With `subject` as the column, GuPPy first averages each subject's sessions into one response per subject, then computes the group mean, the standard error and the significance test across subjects. A group of five animals with ten sessions each then has an *n* of five. The group PSTH and cross-correlation files hold one column per subject, labeled by the subject's value, and the tonic and covariate-correlation summaries count subjects in their `_n` column.
+
+Further columns nest inside the first. With `subject` then `day`, sessions recorded on the same day are averaged first, then each subject's days, then the subjects. Each level counts equally in the level above it, so a day with three sessions weighs the same as a day with one.
+
+These columns and every member's values are recorded in the group's `group_members.json` (see [Output data model](../reference/outputs.md#group-analysis-group-directories)). Every member needs a value for each column, and Group Analysis stops with an error naming any member that lacks one.
+
+Because the subjects' averages are independent of one another, the statistics across them answer a question about animals. The averaging has costs, though. The spread between a subject's sessions is discarded, and every subject counts equally whether it contributed one session or ten, so a subject's average is not weighted by how precisely it was measured. Lazic (2010) lists averaging as a remedy for pseudoreplication and names both drawbacks. McNabb and Murayama (2021) found in simulation that a test on subject averages controls false positives for two-level data, and that it stays close to a mixed-effects model when the number of sessions per subject varies moderately. When it varies substantially they suggest weighting each subject's average by its inverse variance, which GuPPy does not do. Their results cover two levels only, so with further nested columns the test across subjects is still made on independent averages, but no study cited here measures how well it performs.
+
 ## Visualizing a group
 
 A group folder behaves like any other run folder in the visualizer, so there is no mode
@@ -92,17 +104,18 @@ In the `<name>_group/` directory:
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
 | `completed_steps.json` | When Label Groups and Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing the events the group actually holds |
-| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
+| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run, or per subject when averaging within subjects |
 | `peak_AUC_<event>_<site>_<metric>.h5` / `.csv` | Every member's peak/AUC rows concatenated |
 | `freqAndAmp_<metric>.h5` / `.csv` | One row per member run |
-| `cross_correlation_output/corr_*.h5` | One column per member run |
+| `cross_correlation_output/corr_*.h5` | One column per member run, or per subject |
 | `group_tonic_<site>.h5` / `.csv` | Every member's tonic epoch means, one row per member and epoch |
 | `group_tonic_summary_<site>.h5` / `.csv` | Each epoch's mean, standard error and member count across members |
 | `group_covariate_correlations_<site>.h5` / `.csv` | Every member's covariate correlations, one row per member, metric and covariate |
 | `group_covariate_correlations_summary_<site>.h5` / `.csv` | Each metric and covariate pair's mean, standard error and member count across members |
 
 Group PSTH columns are named after the member run folder, and their order matches
-`group_members.json`, so column *n* is member *n*.
+`group_members.json`, so column *n* is member *n*. When the group averages within subjects, the
+columns are named after the subjects instead, in the order they first appear among the members.
 
 The tonic and covariate-correlation tables are written only when the members hold those results.
 Every member must hold them for the same recording sites, or Group Analysis stops with a message
@@ -113,6 +126,15 @@ own clock.
 
 See [Output data model](../reference/outputs.md#group-analysis-group-directories) for the full
 file layout.
+
+## Further reading
+
+Lazic SE (2010). The problem of pseudoreplication in neuroscientific studies: is it affecting your
+analysis? *BMC Neuroscience* 11:5. [doi:10.1186/1471-2202-11-5](https://doi.org/10.1186/1471-2202-11-5)
+
+McNabb CB, Murayama K (2021). Unnecessary reliance on multilevel modelling to analyse nested data
+in neuroscience: When a traditional summary-statistics approach suffices. *Current Research in
+Neurobiology* 2:100024. [doi:10.1016/j.crneur.2021.100024](https://doi.org/10.1016/j.crneur.2021.100024)
 
 ## Re-running
 
