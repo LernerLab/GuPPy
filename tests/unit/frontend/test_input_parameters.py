@@ -19,6 +19,7 @@ from guppy.frontend.tile_toggle import (
     LOCAL_FOLDER_TILE,
     tile_toggle_stylesheet,
 )
+from guppy.orchestration.parameter_sets import write_parameter_set
 from guppy.settings import remember_root_folders, remembered_root_folders
 from guppy.utils.utils import (
     run_directory_root,
@@ -1653,6 +1654,57 @@ class TestParameterAutoPopulate:
         bare_parameter_form.outputs_selector.value = [run_a, run_b]
 
         # Conflicting snapshots: form must be left untouched for the user to reconcile.
+        assert bare_parameter_form.timeForLightsTurnOn.value == default_time
+
+    def test_one_saved_parameter_set_populates_widgets_over_disagreeing_snapshots(
+        self, bare_parameter_form, tmp_path, output_root_folder
+    ):
+        sessions = []
+        run_folders = []
+        for name, time_for_lights_turn_on in (("sessionA", 2), ("sessionB", 3)):
+            session = tmp_path / name
+            session.mkdir()
+            run_folders.append(
+                _write_run_with_parameters(
+                    session,
+                    "default",
+                    {**SAVED_PARAMETERS, "timeForLightsTurnOn": time_for_lights_turn_on},
+                    output_root_folder=output_root_folder,
+                    input_root_folder=tmp_path,
+                )
+            )
+            sessions.append(str(session))
+        write_parameter_set(
+            output_root_folder=str(output_root_folder), run_name="default", analysis_parameters=SAVED_PARAMETERS
+        )
+
+        bare_parameter_form.files_1.value = sessions
+        bare_parameter_form.outputs_selector.value = run_folders
+
+        assert bare_parameter_form.timeForLightsTurnOn.value == 7
+
+    def test_several_saved_parameter_sets_leave_form_unchanged(self, bare_parameter_form, tmp_path, output_root_folder):
+        session = tmp_path / "sessionA"
+        session.mkdir()
+        run_folders = [
+            _write_run_with_parameters(
+                session, run_name, SAVED_PARAMETERS, output_root_folder=output_root_folder, input_root_folder=tmp_path
+            )
+            for run_name in ("default", "long_drop")
+        ]
+        write_parameter_set(
+            output_root_folder=str(output_root_folder), run_name="default", analysis_parameters=SAVED_PARAMETERS
+        )
+        write_parameter_set(
+            output_root_folder=str(output_root_folder),
+            run_name="long_drop",
+            analysis_parameters={**SAVED_PARAMETERS, "timeForLightsTurnOn": 20},
+        )
+
+        default_time = bare_parameter_form.timeForLightsTurnOn.value
+        bare_parameter_form.files_1.value = [str(session)]
+        bare_parameter_form.outputs_selector.value = run_folders
+
         assert bare_parameter_form.timeForLightsTurnOn.value == default_time
 
     def test_selecting_run_without_json_is_noop(self, bare_parameter_form, tmp_path):

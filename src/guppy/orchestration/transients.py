@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .parameter_sets import split_by_parameter_set
 from .save_parameters import read_artifact_provenance
 from ..analysis.binned_metrics import compute_binned_metrics
 from ..analysis.covariates import (
@@ -223,6 +224,8 @@ def findCovariateCorrelations(filepath: str, inputParameters: dict[str, object],
 def executeFindFreqAndAmp(inputParameters: dict[str, object]) -> None:
     """Entry point for step-4 transient analysis: dispatches to the appropriate sub-routine.
 
+    Each parameter set among the selected runs is analyzed with its own parameters.
+
     Parameters
     ----------
     inputParameters : dict
@@ -230,11 +233,6 @@ def executeFindFreqAndAmp(inputParameters: dict[str, object]) -> None:
     """
     logger.info("Finding transients in z-score data and calculating frequency and amplitude....")
 
-    inputParameters = inputParameters
-
-    session_folders = inputParameters["session_folders"]
-    combine_data = inputParameters["combine_data"]
-    moving_window = inputParameters["moving_window"]
     numProcesses = inputParameters["numberOfCores"]
     if numProcesses == 0:
         numProcesses = mp.cpu_count()
@@ -247,10 +245,13 @@ def executeFindFreqAndAmp(inputParameters: dict[str, object]) -> None:
         )
         numProcesses = mp.cpu_count() - 1
 
-    if combine_data == True:
-        execute_find_freq_and_amp_combined(inputParameters, session_folders, moving_window, numProcesses)
-    else:
-        execute_find_freq_and_amp(inputParameters, session_folders, moving_window, numProcesses)
+    for parameter_set_inputs in split_by_parameter_set(inputParameters=inputParameters):
+        session_folders = parameter_set_inputs["session_folders"]
+        moving_window = parameter_set_inputs["moving_window"]
+        if parameter_set_inputs["combine_data"] == True:
+            execute_find_freq_and_amp_combined(parameter_set_inputs, session_folders, moving_window, numProcesses)
+        else:
+            execute_find_freq_and_amp(parameter_set_inputs, session_folders, moving_window, numProcesses)
 
     logger.info("Transients in z-score data found and frequency and amplitude are calculated.")
 

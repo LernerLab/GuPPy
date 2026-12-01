@@ -338,6 +338,14 @@ The first key is `guppy_version`, the installed version of the `guppy-neuro` pac
 
 ---
 
+## Parameter sets: `parameter_sets/<run name>.json`
+
+*Written by: Steps 2, 3, 4 and 5.*
+
+One JSON file per run name, in the output root folder, holding the parameters that run name is analyzed with. A step writes it alongside each run folder's snapshot, with the same keys except `removeArtifacts` and `artifactsRemovalMethod`. When the selected runs' names carry two or more saved sets, Steps 2, 3 and 4 analyze each run name with its own set and write that set into its run folders' snapshots. See [Run sessions that need different parameters](../how-to/different-parameter-sets.md).
+
+---
+
 ## Step record: `completed_steps.json`
 
 *Written by: every step except Import Custom Events and Visualization.*
@@ -353,6 +361,7 @@ The sidebar reads this file from the selected run and group folders to show whic
 | File | Location | Contents |
 |------|----------|----------|
 | `<name>.csv` | session folder | An imported custom event: one column, header `timestamps` |
+| `parameter_sets/<run name>.json` | output root folder | The parameter set of one run name |
 | `.storesList.json` | your home directory | Cache of previously used store labels |
 | `guppy.log` | platform log directory | Application log |
 
@@ -369,6 +378,9 @@ The sidebar reads this file from the selected run and group folders to show whic
 ```
 <session_folder>/
   <name>.csv                                       imported custom event
+
+<output_root_folder>/
+  parameter_sets/<run_name>.json                   steps 2, 3, 4, 5
 
 <output_root_folder>/<session path under the input root folder>/
   output_<run_name>/

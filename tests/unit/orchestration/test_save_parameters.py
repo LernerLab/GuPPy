@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from guppy.orchestration.parameter_sets import read_parameter_set, write_parameter_set
 from guppy.orchestration.save_parameters import (
     read_artifact_provenance,
     save_parameters,
@@ -326,3 +327,46 @@ class TestArtifactProvenance:
         save_parameters(base_input_parameters, remove_artifacts=True)
 
         assert read_artifact_provenance(destination=folder) == (True, "concatenate")
+
+
+class TestParameterSets:
+    """Each selected run's parameters are also saved as the project's parameter set for its run name."""
+
+    def test_saves_the_parameter_set_of_each_selected_run_name(self, tmp_path, base_input_parameters):
+        session = base_input_parameters["session_folders"][0]
+        _make_output_dir(session, "default")
+        base_input_parameters["selected_runs"] = {session: ["default"]}
+
+        save_parameters(base_input_parameters)
+
+        parameter_set = read_parameter_set(output_root_folder=str(tmp_path), run_name="default")
+        assert parameter_set["timeForLightsTurnOn"] == 5.0
+        assert set(parameter_set.keys()) == PARAMETER_KEYS | {"guppy_version"}
+
+    def test_saves_no_parameter_set_before_any_run_exists(self, tmp_path, base_input_parameters):
+        save_parameters(base_input_parameters)
+
+        assert not (tmp_path / "parameter_sets").exists()
+
+    def test_runs_spanning_several_sets_each_record_their_own_set(self, tmp_path, base_input_parameters):
+        first_session = base_input_parameters["session_folders"][0]
+        second_session = tmp_path / "session2"
+        second_session.mkdir()
+        default_run = _make_output_dir(first_session, "default")
+        long_drop_run = _make_output_dir(second_session, "long_drop")
+        write_parameter_set(
+            output_root_folder=str(tmp_path), run_name="default", analysis_parameters={"timeForLightsTurnOn": 1.0}
+        )
+        write_parameter_set(
+            output_root_folder=str(tmp_path), run_name="long_drop", analysis_parameters={"timeForLightsTurnOn": 8.0}
+        )
+        base_input_parameters["session_folders"].append(str(second_session))
+        base_input_parameters["selected_runs"] = {first_session: ["default"], str(second_session): ["long_drop"]}
+
+        # The form holds timeForLightsTurnOn=5.0, which neither saved set uses.
+        save_parameters(base_input_parameters)
+
+        with (Path(default_run) / "GuPPyParamtersUsed.json").open() as file:
+            assert json.load(file)["timeForLightsTurnOn"] == 1.0
+        with (Path(long_drop_run) / "GuPPyParamtersUsed.json").open() as file:
+            assert json.load(file)["timeForLightsTurnOn"] == 8.0

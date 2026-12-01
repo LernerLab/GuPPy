@@ -10,6 +10,7 @@ import panel as pn
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
 from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
+from ..orchestration.parameter_sets import saved_parameter_sets
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
 from ..utils.utils import (
@@ -1501,10 +1502,35 @@ class ParameterForm:
         Fired when the individual-analysis output selector changes. Lets a user
         resume a run (e.g. relaunch and run steps 3–4) without the form's
         defaults silently overwriting the parameters the earlier steps used.
-        When several runs are selected the parameters are applied only if every
-        run with a saved snapshot agrees; conflicting snapshots are left for the
-        user to reconcile.
+        When the selected runs' names carry one saved parameter set, the form loads
+        it. When they carry several, the form is left unchanged, since each run
+        name is analyzed with its own set. When they carry none, the parameters are
+        applied only if every run with a saved snapshot agrees; conflicting
+        snapshots are left for the user to reconcile.
         """
+        run_folders = [run_folder for run_folder in (event.new or []) if not is_group_folder(run_folder)]
+        run_names = list(dict.fromkeys(parse_run_name(run_folder) for run_folder in run_folders))
+        output_root_folder = self.output_root_folder
+        parameter_sets = (
+            saved_parameter_sets(output_root_folder=output_root_folder, run_names=run_names)
+            if output_root_folder is not None
+            else {}
+        )
+        if len(parameter_sets) == 1:
+            ((run_name, parameter_set),) = parameter_sets.items()
+            self.setInputParameters(parameter_set)
+            self._notify("info", f"Loaded the parameters of run name '{run_name}'.")
+            return
+        if len(parameter_sets) > 1:
+            names = ", ".join(f"'{run_name}'" for run_name in parameter_sets)
+            self._notify(
+                "info",
+                f"The selected runs use the parameters saved for run names {names}. Steps run each "
+                "session with its own run name's parameters, so the form applies only to run names "
+                "without saved parameters. Select one run name's runs to view or change its parameters.",
+            )
+            return
+
         saved = []
         for run_folder in event.new or []:
             json_path = Path(run_folder) / "GuPPyParamtersUsed.json"
