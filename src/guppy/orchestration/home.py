@@ -10,7 +10,6 @@ import panel as pn
 from .artifact_view import open_artifact_view
 from .export_nwb import run_export_nwb_step
 from .group_analysis import run_group_analysis_step
-from .group_labeling import orchestrate_group_labeling_page
 from .import_custom_events import orchestrate_custom_events_page
 from .metadata import orchestrate_metadata_page
 from .preprocess import run_preprocess_step, run_remove_artifacts_step
@@ -29,6 +28,7 @@ from ..frontend.input_parameters import ParameterForm
 from ..frontend.page_area import PageArea
 from ..frontend.sidebar import RECORDED_STEPS, Sidebar
 from ..utils import page_links
+from ..utils.group_definitions import compared_group_folders
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
 
@@ -149,7 +149,9 @@ def build_homepage(
         # pipeline got, and offer the results of every step finished in all of them.
         summaries = sidebar.show_completed_steps(
             run_folders=list(parameter_form.outputs_selector.value or []),
-            group_folders=list(parameter_form.group_folders_selector.value or []),
+            group_folders=compared_group_folders(
+                compare_by=parameter_form.compare_by.value, output_root_folder=parameter_form.output_root_folder
+            ),
         )
         for button_name in sidebar.results_buttons:
             if sidebar.statuses[button_name].running:
@@ -162,7 +164,7 @@ def build_homepage(
             )
 
     def _on_folder_saved(button_name: str) -> Callable[[], None]:
-        # Label Stores and Label Groups create a folder the selection may not include yet, so the
+        # Label Stores creates a folder the selection may not include yet, so the
         # step is marked done for this session whatever the selected folders record.
         def on_saved() -> None:
             _show_completed_steps()
@@ -250,17 +252,25 @@ def build_homepage(
 
     def _open_session_table() -> page_links.Page | None:
         # The table belongs to the project, so it needs the root folders but no selected sessions.
+        def on_saved() -> None:
+            # The Groups card offers the table's columns, so it re-reads a saved table.
+            parameter_form.refresh_groups()
+            sidebar.statuses["session_table"].set_done()
+
         try:
-            return _collect_page(
+            page = _collect_page(
                 lambda: orchestrate_session_table_page(
                     input_root_folder=parameter_form.input_root_folder,
                     output_root_folder=parameter_form.output_root_folder,
-                    on_saved=sidebar.statuses["session_table"].set_done,
+                    on_saved=on_saved,
                 )
             )
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
             return None
+        # Opening the page creates the table when the project has none.
+        parameter_form.refresh_groups()
+        return page
 
     def _open_custom_events() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify()
@@ -328,25 +338,6 @@ def build_homepage(
             pn.state.notifications.error(str(e), duration=0)
             return None
 
-    def _open_label_groups() -> page_links.Page | None:
-        inputParameters = _getInputParametersOrNotify()
-        if inputParameters is None:
-            return None
-        mark_saved = _on_folder_saved("label_groups")
-
-        def on_saved() -> None:
-            parameter_form.refresh_group_folders()
-            mark_saved()
-
-        page = None
-        try:
-            page = _collect_page(lambda: orchestrate_group_labeling_page(inputParameters, on_saved=on_saved))
-        except ValueError as e:
-            pn.state.notifications.error(str(e), duration=0)
-        # A group defined just now becomes selectable without re-navigating the browser.
-        parameter_form.refresh_group_folders()
-        return page
-
     def _open_metadata() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify(require_selected_outputs=True)
         if inputParameters is None:
@@ -367,7 +358,6 @@ def build_homepage(
     onclickVisualization = _opens_page("open_visualization", _open_visualization)
     onclickSelectArtifactWindows = _opens_page("select_artifact_windows", _open_select_artifact_windows)
     onclickTonicAnalysis = _opens_page("tonic_analysis", _open_tonic_analysis)
-    onclickLabelGroups = _opens_page("label_groups", _open_label_groups)
     onclickMetadata = _opens_page("open_metadata", _open_metadata)
 
     def _open_results(
@@ -417,19 +407,12 @@ def build_homepage(
         )
 
     def onclickGroupAnalysis(event: object = None) -> None:
-        def _list_new_group(inputParameters: dict[str, object]) -> None:
-            # Make the group just written selectable for visualization without
-            # requiring the user to re-pick the destination directory.
-            parameter_form.refresh_group_folders()
+        def _notify_grouped(inputParameters: dict[str, object]) -> None:
+            # The groups just written are read back so the sidebar reports them as done.
+            _show_completed_steps()
             pn.state.notifications.success("Group Analysis complete.")
 
-        # The group step reads the group selectors, not files_1's selected runs.
-        _run_worker_with_progress(
-            run_group_analysis_step,
-            "group_analysis",
-            require_selected_outputs=False,
-            on_success=_list_new_group,
-        )
+        _run_worker_with_progress(run_group_analysis_step, "group_analysis", on_success=_notify_grouped)
 
     def onclickExportNwb(event: object = None) -> None:
         def _notify_exported(inputParameters: dict[str, object]) -> None:
@@ -452,7 +435,6 @@ def build_homepage(
         "remove_artifacts": onclickRemoveArtifacts,
         "tonic_analysis": onclickTonicAnalysis,
         "psth_computation": onclickpsth,
-        "label_groups": onclickLabelGroups,
         "group_analysis": onclickGroupAnalysis,
         "open_visualization": onclickVisualization,
         "open_metadata": onclickMetadata,
@@ -461,7 +443,7 @@ def build_homepage(
     sidebar.attach_callbacks(button_name_to_onclick_fn=button_name_to_onclick_fn)
     sidebar.add_to_template()
     parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
-    parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
+    parameter_form.compare_by.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
 
     # Expose minimal hooks and widgets to enable programmatic testing
@@ -478,7 +460,6 @@ def build_homepage(
         "onclickRemoveArtifacts": onclickRemoveArtifacts,
         "onclickTonicAnalysis": onclickTonicAnalysis,
         "onclickpsth": onclickpsth,
-        "onclickLabelGroups": onclickLabelGroups,
         "onclickGroupAnalysis": onclickGroupAnalysis,
         "getInputParameters": parameter_form.getInputParameters,
     }
@@ -487,7 +468,7 @@ def build_homepage(
         "outputs_selector": parameter_form.outputs_selector,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
-        "group_folders_selector": parameter_form.group_folders_selector,
+        "compare_by": parameter_form.compare_by,
         "same_root_checkbox": parameter_form.same_root_checkbox,
         "output_root_selector": parameter_form.output_root_selector,
         "input_root_selector": parameter_form.input_root_selector,

@@ -11,6 +11,7 @@ from ..frontend.visualization_dashboard import (
     whole_session_result_tabs,
 )
 from ..utils import page_links
+from ..utils.group_definitions import compared_group_folders
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
@@ -119,8 +120,8 @@ def createPlots(filepath: str, event: list[str], inputParameters: dict[str, obje
 def _output_directories(inputParameters: dict[str, object]) -> list[str]:
     """Return every output directory step 5 will open a dashboard for.
 
-    The selected session runs plus the selected groups, which are visualized the
-    same way.
+    The selected session runs plus the groups of the chosen compare-by column, which are
+    visualized the same way.
 
     Parameters
     ----------
@@ -132,7 +133,9 @@ def _output_directories(inputParameters: dict[str, object]) -> list[str]:
     list of str
         Paths to the run folders and group folders being visualized.
     """
-    run_folders = list(inputParameters.get("selected_group_folders") or [])
+    run_folders = compared_group_folders(
+        compare_by=inputParameters["compare_by"], output_root_folder=inputParameters["output_root_folder"]
+    )
     selected_runs = inputParameters.get("selected_runs") or {}
     for filepath in inputParameters["session_folders"]:
         if not selected_runs.get(filepath):
@@ -212,13 +215,15 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
     Raises
     ------
     ValueError
-        When a selected group directory is not usable, or when no selected output
+        When a group directory is not usable, or when no selected output
         directory holds PSTH results, Tonic Analysis results, or binned metrics.
     """
     inputParameters = inputParameters
 
     _validate_results_exist(inputParameters)
-    group_folders = list(inputParameters.get("selected_group_folders") or [])
+    group_folders = compared_group_folders(
+        compare_by=inputParameters["compare_by"], output_root_folder=inputParameters["output_root_folder"]
+    )
     validate_group_definitions(group_folders=group_folders)
 
     combine_data = inputParameters["combine_data"]
@@ -230,7 +235,8 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
     if not session_folders and not group_folders:
         message = (
             "Nothing is selected to visualize. Pick at least one output directory in the Output "
-            "Folder Selection panel, or at least one group in the Group Output Folder Selection panel."
+            "Folder Selection panel, or a compare-by column in the Groups panel whose groups Group "
+            "Analysis has written."
         )
         logger.error(message)
         raise ValueError(message)

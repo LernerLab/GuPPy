@@ -230,14 +230,10 @@ class TestShowCompletedSteps:
         group_folder = tmp_path / "control_group"
         group_folder.mkdir()
         write_group_members(group_folder=str(group_folder), member_run_folders=run_folders[:1])
-        write_record(
-            group_folder,
-            {"label_groups": "2026-11-30T08:00:00+00:00", "group_analysis": "2026-11-30T12:30:00+00:00"},
-        )
+        write_record(group_folder, {"group_analysis": "2026-11-30T12:30:00+00:00"})
 
         sidebar.show_completed_steps(run_folders=[], group_folders=[str(group_folder)])
 
         # The member run's Preprocess finished after the group was averaged.
         assert status_text(sidebar, "group_analysis") == "⚠ Out of date: Preprocess ran after it"
-        assert status_text(sidebar, "label_groups").startswith("✓ Done ")
         assert status_text(sidebar, "read_rawData") == "Not run yet"

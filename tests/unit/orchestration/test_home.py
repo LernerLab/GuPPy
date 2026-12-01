@@ -725,7 +725,6 @@ PAGE_OPENING_HANDLERS = [
         "Not run yet",
     ),
     ("onclickTonicAnalysis", "orchestrate_tonic_analysis", "Page", "tonic_analysis", "Not run yet"),
-    ("onclickLabelGroups", "orchestrate_group_labeling_page", "Page", "label_groups", "Not run yet"),
     ("onclickMetadata", "orchestrate_metadata_page", "Input Metadata — Page", "open_metadata", "Not run yet"),
 ]
 
@@ -866,6 +865,16 @@ class TestSessionTableHandler:
         assert page_area.tabs._names == ["Home", "Session Table"]
         assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "session_table"))
         assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == "session\nmouse1/day1\n"
+
+    def test_opening_the_table_offers_its_columns_to_compare_by(self, homepage, tmp_path):
+        session = tmp_path / "mouse1" / "day1"
+        session.mkdir(parents=True)
+        (session / "recording.ppd").write_bytes(b"")
+        (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
+
+        homepage._hooks["onclickSessionTable"]()
+
+        assert homepage._widgets["compare_by"].options == {"None": "", "sex": "sex"}
 
     def test_without_an_output_root_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
         homepage._widgets["output_root_selector"].value = []
