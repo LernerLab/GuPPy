@@ -214,6 +214,7 @@ STEP_HANDLERS = [
     ("onclickRemoveArtifacts", "run_remove_artifacts_step", False),
     ("onclickpsth", "run_psth_step", True),
     ("onclickExportNwb", "run_export_nwb_step", False),
+    ("onclickRunSteps2To4", "run_steps_2_to_4", True),
 ]
 
 
@@ -851,3 +852,57 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "tonic_analysis"))
         # A new run folder Label Stores creates is not selected yet, but the save still shows.
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
+
+
+class TestRunSteps2To4:
+    def test_status_names_the_running_stage(self, homepage, selected_session, monkeypatch, capture_periodic):
+        stage_set = threading.Event()
+        release = threading.Event()
+
+        def worker(params):
+            progress.set_stage("Preprocess · default (3 of 7)")
+            stage_set.set()
+            release.wait(timeout=3)
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert stage_set.wait(timeout=3), "worker thread did not run"
+        capture_periodic["poll"]()
+        message = homepage._widgets["statuses"]["run_steps_2_to_4"].message.object
+        release.set()
+        poll_until_stopped(capture_periodic)
+
+        assert "Running Preprocess · default (3 of 7)…" in message
+
+    def test_failure_notification_names_the_failed_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation · long_drop (6 of 7)")
+            progress.fail("boom")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["PSTH Computation · long_drop (6 of 7): boom"]
+
+    def test_success_notifies_completion(self, homepage, selected_session, monkeypatch, capture_periodic):
+        finished = threading.Event()
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", lambda params: finished.set())
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "success", lambda message: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Steps 2–4 complete for every selected run."]

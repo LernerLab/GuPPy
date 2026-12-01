@@ -29,11 +29,15 @@ class StepProgress:
 
     ``warnings`` collects messages about work the step declined to do but that did not stop
     it, so the poller can surface them once the step finishes.
+
+    ``stage`` names the part of a multi-step run currently in progress, or is None for a step
+    that runs as one piece.
     """
 
     def __init__(self) -> None:
         self.total = 0
         self.error_message = None
+        self.stage = None
         self.warnings = []
         self._completed = 0
         self._source = None
@@ -51,8 +55,9 @@ class StepProgress:
         return self._completed
 
     def start(self, total: int) -> None:
-        """Set the denominator and reset progress to zero."""
+        """Set the denominator and reset progress to zero, detaching any tracked source."""
         self.total = total
+        self._source = None
         with self._lock:
             self._completed = 0
 
@@ -83,6 +88,13 @@ def start(total: int) -> None:
     step = _current_step.get()
     if step is not None:
         step.start(total)
+
+
+def set_stage(name: str) -> None:
+    """Name the part of a multi-step run that is starting."""
+    step = _current_step.get()
+    if step is not None:
+        step.stage = name
 
 
 def advance(count: int = 1) -> None:

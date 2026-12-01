@@ -18,6 +18,7 @@ from .preprocess_view import open_preprocess_view
 from .psth import run_psth_step
 from .raw_data_view import open_raw_data_view
 from .read_raw_data import run_read_raw_data_step
+from .run_through import run_steps_2_to_4
 from .select_artifact_windows import orchestrate_select_artifact_windows
 from .store_labeling import orchestrate_store_labeling_page
 from .tonic_analysis import orchestrate_tonic_analysis
@@ -222,9 +223,14 @@ def build_homepage(
         # heartbeats and the browser tab would drop its connection and never recover.
         poller: dict[str, object] = {}
 
+        shown_stage = {"stage": None}
+
         def poll() -> None:
             status.progress.max = max(step.total, 1)
             status.progress.value = min(step.value, status.progress.max)
+            if step.stage != shown_stage["stage"]:
+                shown_stage["stage"] = step.stage
+                status.show_stage(stage=step.stage)
             # Completion is the worker thread finishing, never the counter reaching its
             # total: a step whose declared total undercounts its real work would otherwise
             # report success partway through and open its result view against half-written
@@ -236,7 +242,9 @@ def build_homepage(
                     pn.state.notifications.warning(warning, duration=0)
                 if step.error_message:
                     status.set_failed()
-                    pn.state.notifications.error(step.error_message, duration=0)
+                    # A multi-step run names the part that failed.
+                    error_message = step.error_message if step.stage is None else f"{step.stage}: {step.error_message}"
+                    pn.state.notifications.error(error_message, duration=0)
                 else:
                     # Steps downstream of this one may now be out of date.
                     _show_completed_steps()
@@ -415,6 +423,15 @@ def build_homepage(
             on_success=_list_new_group,
         )
 
+    def onclickRunSteps2To4(event: object = None) -> None:
+        def _notify_finished(inputParameters: dict[str, object]) -> None:
+            # Each step's status and View Results button already show the outcome; group folders
+            # the run wrote become selectable for visualization.
+            parameter_form.refresh_group_folders()
+            pn.state.notifications.success("Steps 2–4 complete for every selected run.")
+
+        _run_worker_with_progress(run_steps_2_to_4, "run_steps_2_to_4", add_curr_dir=True, on_success=_notify_finished)
+
     def onclickExportNwb(event: object = None) -> None:
         def _notify_exported(inputParameters: dict[str, object]) -> None:
             # The export writes its .nwb files into the output directories and opens no result
@@ -437,6 +454,7 @@ def build_homepage(
         "psth_computation": onclickpsth,
         "label_groups": onclickLabelGroups,
         "group_analysis": onclickGroupAnalysis,
+        "run_steps_2_to_4": onclickRunSteps2To4,
         "open_visualization": onclickVisualization,
         "open_metadata": onclickMetadata,
         "export_nwb": onclickExportNwb,
@@ -462,6 +480,7 @@ def build_homepage(
         "onclickpsth": onclickpsth,
         "onclickLabelGroups": onclickLabelGroups,
         "onclickGroupAnalysis": onclickGroupAnalysis,
+        "onclickRunSteps2To4": onclickRunSteps2To4,
         "getInputParameters": parameter_form.getInputParameters,
     }
     template._widgets = {
