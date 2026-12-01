@@ -85,8 +85,8 @@ def test_output_folder_selection_card_shows_its_contents(page, live_server_url):
 
 
 @pytest.mark.ui
-def test_group_output_folder_selection_card_expands_on_click(page, live_server_url):
+def test_groups_card_expands_on_click(page, live_server_url):
     page.goto(live_server_url)
-    expect(page.get_by_text("Group Output Folder Selection").first).to_be_visible()
-    page.get_by_text("Group Output Folder Selection").first.click()
-    expect(page.get_by_text("Existing groups:").first).to_be_visible()
+    expect(page.get_by_text("Groups", exact=True).first).to_be_visible()
+    page.get_by_text("Groups", exact=True).first.click()
+    expect(page.get_by_text("Compare By").first).to_be_visible()

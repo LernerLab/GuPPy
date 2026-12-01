@@ -70,7 +70,7 @@ ORCHESTRATION_ONLY_KEYS = {
     "group_member_run_folders",
     "group_destination_directories",
     "group_name",
-    "selected_group_folders",
+    "compare_by",
 }
 
 
@@ -131,7 +131,7 @@ def base_input_parameters(tmp_path):
         "group_member_run_folders": [],
         "group_destination_directories": [],
         "group_name": "",
-        "selected_group_folders": [],
+        "compare_by": None,
     }
 
 

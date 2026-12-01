@@ -725,7 +725,6 @@ PAGE_OPENING_HANDLERS = [
         "Not run yet",
     ),
     ("onclickTonicAnalysis", "orchestrate_tonic_analysis", "Page", "tonic_analysis", "Not run yet"),
-    ("onclickLabelGroups", "orchestrate_group_labeling_page", "Page", "label_groups", "Not run yet"),
     ("onclickMetadata", "orchestrate_metadata_page", "Input Metadata — Page", "open_metadata", "Not run yet"),
 ]
 

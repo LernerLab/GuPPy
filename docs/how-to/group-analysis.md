@@ -7,8 +7,9 @@ trial, which gives you a cohort- or animal-level view without reading each sessi
 separately. Group analysis is optional. Most analyses only need per-session results, and those
 never touch the group steps.
 
-A group is a named directory of its own, so several can sit side by side. You might keep a
-`saline_group` and a `cocaine_group` and visualize both at once.
+Groups come from the project's session table. Each value of a session-table column becomes a
+group, so a `drug` column holding `saline` and `cocaine` gives a `saline_group` and a
+`cocaine_group` that can be visualized side by side.
 
 ## Before you start
 
@@ -24,58 +25,41 @@ Behavioral **event** labels are free to differ between members. Averaging a `nov
 alongside a `novelfemale1` session works, and GuPPy averages each event over just the members that
 recorded it.
 
-## Defining a group
+## Describing the sessions
 
-Groups follow the same pattern as individual runs. **Label Groups** defines one, and the **Group
-Output Folder Selection** card picks which defined groups you are working with, once, for every
-step that touches them.
+The session table is `guppy_session_table.csv` in the output root folder. It has one row per
+session, named in its `session` column by the session folder's path below the input root folder,
+and any other columns you add, such as `subject`, `sex` or `drug`. You can edit it in a spreadsheet
+program. A column is what groups are made from, so record each fact that separates the sessions you
+want to compare in a column of its own.
 
-1. Click **Label Groups** in the sidebar. A Label Groups tab opens beside the form.
-2. Leave the mode at **create_new_group**.
-3. Under **1 · What Goes into the Group?**, pick the member runs in **Member Runs to Average**. These are the
-   run directories under the output root folder. They may live under different
-   parent directories.
-4. Under **2 · Where Does the Group Go?**, type a **Group Name** and pick the destination
-   directory in **Destination Directory for the New Group**. The name may not contain path separators, `..`, `_output_`, or `_group`.
-5. Click **Save Group Definition**.
+## Averaging
 
-   ```{image} ../_static/images/label_groups_page.png
-   :alt: The Label Groups page, with the member-runs browser on the left and the group name and destination browser on the right
-   :width: 100%
-   ```
+1. Select the sessions to group in the Input Folder Selection card, and one run for each of them
+   in the Output Folder Selection card. A group takes one run from each session, so a session with
+   two runs selected stops the step with a message naming it.
+2. Open the **Groups** card and pick the session-table column to compare by in **Compare By**. The
+   card lists the groups the selected sessions make and how many sessions each holds, and names any
+   selected session that has no value in that column.
+3. Click **Group Analysis** in the sidebar.
 
-This writes `<destination>/<name>_group/` containing `group_members.json`, which records the
-group's membership, and `completed_steps.json`, which records that the group was defined. The group has no results at this point, much like a run folder
-that holds `storesList.csv` before Step 2 fills it.
-
-To change a group later, open Label Groups again and switch the mode to **edit_existing_group**.
-Section 2 becomes **2 · Which Group Are You Editing?**, a browser for the group itself. Navigate to the `<name>_group` directory you
-want to change and its recorded members load into the member browser, ready to adjust. Editing
-works whether or not anything is selected on the homepage.
-
-## Selecting and averaging
-
-1. Open the **Group Output Folder Selection** card and tick the `<name>_group` directories you
-   want to work with. This card is the group counterpart of Output Folder Selection, and you
-   choose once: the same selection serves both averaging and visualization.
-2. Click **Group Analysis** in the sidebar.
-
-Each selected group is averaged from its recorded members into its own directory. Re-running
-rebuilds a group's results from scratch, so dropping a member also drops its columns. The group's
-definition survives the rebuild.
+The selected sessions are split by their value in the chosen column, and the sessions sharing a
+value are averaged into `groups/<column>/<value>_group/` under the output root folder. Every
+selected session needs a value, and the value names the group folder, so it may not contain path
+separators, `..`, `_output_` or `_group`. Re-running rebuilds each group from the current
+selection, so deselecting a session or changing its value in the session table drops its columns
+from the group.
 
 ## Visualizing a group
 
-A group folder behaves like any other run folder in the visualizer, so there is no mode
-to switch on and nothing to select a second time. Click **Open Visualization** in the sidebar.
-Each selected run and group gets its own tab on the page that opens.
+A group folder behaves like any other run folder in the visualizer. With a column chosen in
+**Compare By**, **Open Visualization** opens a dashboard for each group Group Analysis has written
+for that column, alongside a dashboard for each selected session run, so a group and an individual
+session can be compared in one click. Step 5 also accepts an empty session selection while a
+column is chosen, which opens the groups on their own.
 
-You can visualize a group on its own. Step 5 accepts an empty individual selection as long as a
-group is ticked, so you can leave Output Folder Selection alone and open only the groups.
-
-One dashboard opens per selected group, with one line per member run where a session's dashboard
-has one line per trial. Any selected session runs open their own dashboards at the same time, so a
-group and an individual session can be compared in one click.
+One dashboard opens per group, with one line per member run where a session's dashboard has one
+line per trial.
 
 ```{image} ../_static/images/group_psth_plot.png
 :alt: The Visualization dashboard's PSTH plot for a group, showing the averaged trace with a shaded error band across member runs
@@ -84,13 +68,13 @@ group and an individual session can be compared in one click.
 
 ## What lands on disk
 
-In the `<name>_group/` directory:
+In each `groups/<column>/<value>_group/` directory:
 
 | File | Contents |
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
-| `completed_steps.json` | When Label Groups and Group Analysis last finished for this group |
+| `completed_steps.json` | When Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing the events the group actually holds |
 | `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
 | `peak_AUC_<event>_<site>_<metric>.h5` / `.csv` | Every member's peak/AUC rows concatenated |
@@ -117,5 +101,5 @@ file layout.
 ## Re-running
 
 Group averaging recomputes a group's results from its members' current outputs every time, so
-nothing accumulates across runs. After re-analyzing a member, click **Group Analysis** again. To
-add or drop a member, edit the group in **Label Groups** first, then re-run.
+nothing accumulates across runs. After re-analyzing a member, or changing which sessions are
+selected or what the session table records for them, click **Group Analysis** again.

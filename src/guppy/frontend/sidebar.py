@@ -24,7 +24,6 @@ STEP_NAMES = (
     "remove_artifacts",
     "tonic_analysis",
     "psth_computation",
-    "label_groups",
     "group_analysis",
     "open_visualization",
     "open_metadata",
@@ -48,14 +47,13 @@ RECORDED_STEPS = {
     "remove_artifacts": "remove_artifacts",
     "tonic_analysis": "tonic_analysis",
     "psth_computation": "psth",
-    "label_groups": "label_groups",
     "group_analysis": "group_analysis",
     "open_metadata": "input_metadata",
     "export_nwb": "export_nwb",
 }
 
 # Recorded steps that work on group folders rather than run folders.
-GROUP_STEPS = ("label_groups", "group_analysis")
+GROUP_STEPS = ("group_analysis",)
 
 
 class Sidebar:
@@ -84,7 +82,6 @@ class Sidebar:
         self.mark_down_remove_artifacts = pn.pane.Markdown("""**Remove Artifacts** (optional)""", width=300)
         self.mark_down_tonic_analysis = pn.pane.Markdown("""**Tonic Analysis** (optional)""", width=300)
         self.mark_down_psth = pn.pane.Markdown("""**Step 4: PSTH Computation**""", width=300)
-        self.mark_down_label_groups = pn.pane.Markdown("""**Label Groups** (optional)""", width=300)
         self.mark_down_group_analysis = pn.pane.Markdown("""**Group Analysis** (optional)""", width=300)
         self.mark_down_visualization = pn.pane.Markdown("""**Step 5: Visualization**""", width=300)
         self.mark_down_metadata = pn.pane.Markdown("""**Step 6: Input Metadata**""", width=300)
@@ -109,7 +106,6 @@ class Sidebar:
         self.psth_computation = pn.widgets.Button(
             name="PSTH Computation", button_type="primary", width=300, align="end"
         )
-        self.label_groups = pn.widgets.Button(name="Label Groups", button_type="default", width=300, align="end")
         self.group_analysis = pn.widgets.Button(name="Group Analysis", button_type="default", width=300, align="end")
         self.open_visualization = pn.widgets.Button(
             name="Open Visualization", button_type="primary", width=300, align="end"
@@ -208,7 +204,6 @@ class Sidebar:
             self.mark_down_remove_artifacts,
             self.mark_down_tonic_analysis,
             self.mark_down_psth,
-            self.mark_down_label_groups,
             self.mark_down_group_analysis,
             self.mark_down_visualization,
             self.mark_down_metadata,
