@@ -66,6 +66,25 @@ line per trial.
 :width: 100%
 ```
 
+## Comparing groups
+
+Tick two or more groups in **Group Output Folder Selection** and click **Group Analysis**. After
+averaging each group, GuPPy compares every pair of them on each event, recording site and metric
+both hold, and writes the result to a `<nameA>_vs_<nameB>_comparison/` directory beside the
+first group. With **Compute PSTH Significance?** on, each comparison also gets a bootstrap
+confidence interval on the difference between the groups and the stretches where it excludes
+zero.
+
+Whether the comparison is paired is read off the groups. Groups holding the same units, such as
+drug and saline sessions from the same animals, are compared within each unit; groups with no
+unit in common, such as males and females, are compared as independent samples. See
+[PSTH significance](../explanation/psth_significance.md#comparing-two-groups) for what each
+design tests.
+
+When those groups are ticked for **Open Visualization**, a comparison page opens beside their
+dashboards for every pair that Group Analysis compared. It draws both group means on one plot and
+the difference between them below it.
+
 ## What lands on disk
 
 In each `groups/<column>/<value>_group/` directory:
@@ -96,7 +115,8 @@ covariates. Binned metrics are not combined across members, since each session's
 own clock.
 
 See [Output data model](../reference/outputs.md#group-analysis-group-directories) for the full
-file layout.
+file layout, including the
+[comparison directories](../reference/outputs.md#group-analysis-comparison-directories).
 
 ## Re-running
 

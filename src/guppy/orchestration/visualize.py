@@ -3,8 +3,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .group_comparison import group_pairs
 from .save_parameters import save_parameters
 from ..analysis.io_utils import is_continuous_label
+from ..frontend.group_comparison_view import build_group_comparison_view
 from ..frontend.parameterized_plotter import available_psth_metrics, build_plotter
 from ..frontend.visualization_dashboard import (
     VisualizationDashboard,
@@ -12,6 +14,7 @@ from ..frontend.visualization_dashboard import (
 )
 from ..utils import page_links
 from ..utils.group_definitions import compared_group_folders
+from ..utils.group_comparisons import comparison_folder_for
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
@@ -207,6 +210,9 @@ def _validate_results_exist(inputParameters: dict[str, object]) -> None:
 def visualizeResults(inputParameters: dict[str, object]) -> None:
     """Entry point for step-5 visualization: validate preconditions and open dashboards.
 
+    Every selected run and group gets a dashboard, and every pair of selected groups that
+    Group Analysis compared gets a comparison page.
+
     Parameters
     ----------
     inputParameters : dict
@@ -301,3 +307,28 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
             inputParameters,
             label=labels[str(group_folder)],
         )
+
+    for group_folder_a, group_folder_b in group_pairs(group_folders):
+        _offer_group_comparison(group_folder_a=group_folder_a, group_folder_b=group_folder_b)
+
+
+def _offer_group_comparison(*, group_folder_a: str, group_folder_b: str) -> None:
+    """Open the comparison page for two selected groups, when Group Analysis compared them.
+
+    Parameters
+    ----------
+    group_folder_a, group_folder_b : str
+        Two selected group directories, in either order.
+    """
+    for first, second in ((group_folder_a, group_folder_b), (group_folder_b, group_folder_a)):
+        comparison_folder = comparison_folder_for(group_folder_a=first, group_folder_b=second)
+        if Path(comparison_folder).is_dir():
+            page_links.offer_page(
+                name=Path(comparison_folder).name, content=build_group_comparison_view(comparison_folder)
+            )
+            return
+    logger.info(
+        "No comparison of %s and %s was found; run Group Analysis on both groups together to compare them.",
+        group_folder_a,
+        group_folder_b,
+    )

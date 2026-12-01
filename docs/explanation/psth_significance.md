@@ -65,7 +65,19 @@ Summarizing each level of the hierarchy before moving up to the next is the stan
 
 Trials from one session are not independent observations of the wider population; they resemble each other more than they resemble trials from another session. Analyzing them as though they were independent — pooling every trial from every session into a single sample — inflates the rate of false positives. See [Further reading](#further-reading) for the paper behind both points.
 
-A comparison across a group tests two events against each other, or one event against zero, using the sessions in that group. Comparing one group against another is not supported yet.
+A comparison across a group tests two events against each other, or one event against zero, using the sessions in that group.
+
+## Comparing two groups
+
+When Group Analysis averages two or more groups together, it also compares every pair of them, asking whether one group's mean PSTH differs from the other's. The interval is a BCa bootstrap interval on the difference between the two group means, computed at every timepoint and filtered by the same minimum duration as above. How the groups are resampled depends on whether they hold the same units.
+
+A group's units are the columns its PSTH holds: one per member run, or one per subject once sessions are averaged within each subject. Groups such as males and females hold different animals, so no unit appears in both. Their comparison is **unpaired**: each group is resampled on its own, and the interval reflects how much the group means vary given the spread of units within each group.
+
+Groups such as drug and saline sessions from the same animals hold the same units. Each animal then serves as its own control, and the question is whether the response changes within an animal. Their comparison is **paired**: GuPPy takes each unit's difference between the two groups and resamples those differences, so the interval reflects how consistent the change is across animals and is not widened by how much the animals differ from each other. A consistent within-animal effect that is small next to the differences between animals can be detected by the paired comparison and missed by an unpaired one.
+
+GuPPy reads the design off the unit names, so there is nothing to choose. Groups that share any unit are compared paired. A unit that only one of the two groups holds, such as an animal with no saline session, has nothing to be paired with, so it is left out of the comparison and GuPPy warns which units were dropped.
+
+The **Comparison** page in Step 5 draws both group means with their standard-error bands on one plot, and below it the difference with its confidence interval and a bar over the stretches where the interval excluded zero for longer than the duration threshold.
 
 ## Limitations
 
@@ -76,6 +88,8 @@ A comparison across a group tests two events against each other, or one event ag
 **A response shorter than the duration threshold is discarded.** The threshold cannot tell a brief real response from a chance hit, so it removes both. A wider moving-average filter window raises the threshold and discards more.
 
 **The duration rule is not a calibrated false-positive rate.** The 2N threshold covers what the moving-average filter can build out of unstructured noise. A real recording carries noise structure of its own on top of that, which can hold the interval clear of zero for longer.
+
+**Comparing many groups multiplies the comparisons.** Each pair of groups analyzed together is tested separately, with no correction for the number of pairs. Analyze together only the groups you mean to compare.
 
 **Small samples give unreliable intervals.** Below three trials or sessions the bootstrap cannot run and the comparison is skipped. Between three and five it runs but is driven by a handful of distinct resamples; GuPPy logs a warning, and the sample count is recorded in the output.
 

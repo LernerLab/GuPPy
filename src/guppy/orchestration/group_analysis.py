@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .group_comparison import compare_groups, group_pairs
 from .psth_significance import execute_compute_psth_significance
 from .save_parameters import build_analysis_parameters, write_analysis_parameters
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
@@ -478,6 +479,8 @@ def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -
 def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     """Average the selected sessions' runs into one group per value of the compare-by column.
 
+    With two or more groups, every pair of them is then compared.
+
     Parameters
     ----------
     inputParameters : dict
@@ -496,6 +499,7 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
         save_group_definition(group_folder=group_folder, member_run_folders=member_run_folders)
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
         record_step_completion(folders=[group_folder], step="group_analysis")
+    compare_groups(group_folders=list(groups), inputParameters=inputParameters)
 
 
 @step_error_handler
@@ -518,6 +522,8 @@ def run_group_analysis_step(input_parameters: dict[str, object]) -> None:
         total += len(_group_event_labels(store_array=store_array, inputParameters=input_parameters)) + 1
         if input_parameters["computePsthSignificance"]:
             total += 1
+    # One unit per pair of groups compared.
+    total += len(group_pairs(list(groups)))
     progress.start(total)
 
     orchestrate_group_analysis(input_parameters)

@@ -80,6 +80,29 @@ def psth_metrics(inputParameters: dict[str, object]) -> list[str]:
     return ["z_score", "dff"]
 
 
+def psth_sample_columns(psth: pd.DataFrame) -> list[str]:
+    """Return the columns of a PSTH table that hold one trial or one group unit each.
+
+    Parameters
+    ----------
+    psth : pd.DataFrame
+        A PSTH table as written by ``create_Df_for_psth``.
+
+    Returns
+    -------
+    list of str
+        Column names, in table order, without the time axis, the summary columns and the
+        binned-trial columns.
+    """
+    # Selected by name rather than position: binned-trial columns sit between the trials
+    # and the time axis whenever bin_psth_trials is set.
+    return [
+        column
+        for column in psth.columns
+        if column not in _NON_SAMPLE_COLUMNS and not str(column).startswith(_BIN_COLUMN_PREFIX)
+    ]
+
+
 def read_psth_samples(
     *, filepath: str, event: str, recording_site: str, basename: str
 ) -> tuple[np.ndarray, np.ndarray] | None:
@@ -108,14 +131,7 @@ def read_psth_samples(
         return None
 
     psth = read_Df(filepath, f"{event}_{recording_site}", basename)
-    # Selected by name rather than position: binned-trial columns sit between the trials
-    # and the time axis whenever bin_psth_trials is set.
-    sample_columns = [
-        column
-        for column in psth.columns
-        if column not in _NON_SAMPLE_COLUMNS and not str(column).startswith(_BIN_COLUMN_PREFIX)
-    ]
-    samples = np.asarray(psth[sample_columns], dtype=float).T
+    samples = np.asarray(psth[psth_sample_columns(psth)], dtype=float).T
     timestamps = np.asarray(psth["timestamps"], dtype=float)
 
     return samples, timestamps

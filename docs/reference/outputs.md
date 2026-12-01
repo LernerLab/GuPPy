@@ -29,6 +29,7 @@ Three further directories can appear:
 | `cross_correlation_output/` | inside a run folder | Step 4, when **Compute Cross-Correlation?** is enabled |
 | `psth_significance_output/` | inside a run or group folder | Step 4 and Group Analysis, when **Compute PSTH Significance?** is enabled |
 | `<value>_group/` | in `groups/<column>/` under the output root folder | the Group Analysis step |
+| `<valueA>_vs_<valueB>_comparison/` | beside the groups, in `groups/<column>/` | the Group Analysis step, when the compare-by column has two or more values |
 
 A group directory is not inside any session folder. Group Analysis creates one for each value of the session-table column chosen in **Compare By**, in `groups/<column>/` under the output root folder.
 
@@ -334,6 +335,23 @@ A group gets these tables only when its members hold the matching results, and G
 
 ---
 
+## Group analysis: comparison directories
+
+*Written by: the Group Analysis step, for every pair of the groups it analyzed together.*
+
+A comparison directory is named `<nameA>_vs_<nameB>_comparison`, after the two groups in the order they were selected, and sits beside group A. Differences are taken as A minus B.
+
+| File | Contents |
+|------|----------|
+| `group_comparison.json` | The two group directories compared, under the keys `group_a` and `group_b` |
+| `significance_<event>_<site>_<metric>_<site>.h5` and `.csv` | One table per event, recording site and metric both groups hold a PSTH for |
+
+Each table has one row per time point and the columns `timestamps`, `mean_a` and `err_a` (group A's mean PSTH and its standard error), `mean_b` and `err_b` (the same for group B), `estimate` (the difference between the groups), `ci_lower` and `ci_upper` (the bootstrap confidence bounds on `estimate`), `significant`, `alpha`, `n` and `n_b` (the units each group contributed), and `paired` (`1` when the groups were compared within shared units, `0` when they were compared as independent samples). The group means and errors are computed over the units that entered the comparison, so in a paired comparison they leave out any unit only one group holds.
+
+`ci_lower` and `ci_upper` are `NaN` throughout when **Compute PSTH Significance?** is off, or when either group has fewer than three units to resample. The two group means are written either way.
+
+---
+
 ## Provenance: `GuPPyParamtersUsed.json`
 
 *Written by: Steps 2, 3 and 4, and by Select Artifact Windows.*
@@ -440,4 +458,7 @@ The sidebar reads this file from the selected run and group folders to show whic
     group_tonic_summary_<site>.h5 and .csv
     group_covariate_correlations_<site>.h5 and .csv
     group_covariate_correlations_summary_<site>.h5 and .csv
+  <nameA>_vs_<nameB>_comparison/                   Group Analysis step, two or more groups
+    group_comparison.json
+    significance_<event>_<site>_<metric>_<site>.h5 and .csv
 ```
