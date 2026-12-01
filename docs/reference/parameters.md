@@ -40,12 +40,16 @@ The second card on the homepage, open by default. Selects the session data the p
 |-----------|-------------|------|---------|-----------------|
 | Data Source | Local-folder mode vs DANDI streaming. | radio | `Local Folder` | `Local Folder`, `DANDI Archive` |
 | (session folders browser) | Session folders to analyze. | list of paths | empty | absolute paths to session directories under the input root folder |
+| Session Filter | Keeps only the sessions Find Sessions finds whose path matches. | text | empty | plain text, or a pattern with `*` and `?` |
+| Find Sessions | Replaces each selected folder with the session folders below it. | button | | |
 | (DANDI selector) | DANDI assets to materialize as sessions. | dict | `None` (local mode) | per-session mapping of `dandi://` URIs |
 | Combine Data? | Concatenate two split files into one trace. | bool | `False` | `True`, `False` |
 
 **Data Source** is the pair of tiles at the top of the card. It picks between selecting local session folders from the file browser (the common case) and streaming NWB sessions directly from DANDI, and swaps the card's browser to match. See [Analyze data streamed from the DANDI Archive](../how-to/analyze-dandi-data.md) for the DANDI workflow.
 
 **Session folders** holds the list of session folder paths the pipeline will analyze. Multiple folders are allowed for batch runs, and they do not have to sit side by side: sessions kept in different sub-directories of the input root folder can be analyzed together in a single run, and their differing depths carry straight through into the output tree.
+
+**Find Sessions** replaces each folder in the selection with every session folder below it, at any depth, and searches the whole input root folder when the selection is empty. A session folder is one that directly holds a `.tsq`, `.doric`, `.ppd`, `.nwb`, or `.csv` file; run, group, and hidden folders are not searched. **Session Filter** narrows what it finds: plain text matches anywhere in the session's path below the input root folder, and `*` and `?` match the whole path. See [Select many sessions at once](../how-to/select-many-sessions.md).
 
 **DANDI selector** replaces the session-folder browser in DANDI mode. Each selected DANDI asset URI is materialized into a session directory inside the output root folder, and the pipeline records the URI that backed each session.
 

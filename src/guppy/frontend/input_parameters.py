@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,7 @@ import panel as pn
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
 from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
+from ..extractors import find_session_folders
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
 from ..utils.utils import (
@@ -21,6 +23,7 @@ from ..utils.utils import (
     run_directory_root,
     run_folder_for_run,
     session_is_under_input_root,
+    session_relative_path,
 )
 from ..utils.validation import (
     validate_non_negative,
@@ -260,7 +263,10 @@ class ParameterForm:
         )
 
         self.session_selector_header = pn.pane.Markdown(
-            "**Session Folders.** Pick the sessions to analyze. Each one must sit under the " "input root folder.",
+            "**Session Folders.** Pick the sessions to analyze. Each one must sit under the "
+            "input root folder. To pick many at once, move the folders that hold them into "
+            "the selection, or leave it empty for the whole input root folder, and click "
+            "**Find Sessions**: each folder is replaced by every session folder below it, at any depth.",
             sizing_mode="stretch_width",
         )
         self.files_1 = pn.widgets.FileSelector(
@@ -269,6 +275,22 @@ class ParameterForm:
             name="session_folders",
             sizing_mode="stretch_width",
         )
+        self.session_filter = pn.widgets.TextInput(
+            name="Session Filter",
+            placeholder="e.g. mouse3 or */day1*",
+            width=320,
+            description=(
+                "Keeps only the found sessions whose path below the input root folder matches. "
+                "Plain text matches anywhere in the path; * and ? work as wildcards over the whole "
+                "path, so subject1/* keeps the sessions directly inside subject1. Case is ignored. "
+                "Leave blank to keep every session found."
+            ),
+        )
+        self.find_sessions_button = pn.widgets.Button(
+            name="Find Sessions", button_type="default", width=180, align="end"
+        )
+        self.find_sessions_button.on_click(self._find_sessions)
+        self.find_sessions_row = pn.Row(self.session_filter, self.find_sessions_button)
 
         self.dandi_file_panel = DandiFilePanel(
             styles=self.styles,
@@ -761,6 +783,7 @@ class ParameterForm:
             self.source_mode,
             self.session_selector_header,
             self.files_1,
+            self.find_sessions_row,
             self.dandi_file_panel.panel,
             self.combine_data,
         )
@@ -809,6 +832,7 @@ class ParameterForm:
     def _on_source_mode_change(self, event: object) -> None:
         is_dandi = event.new == "dandi"
         self.files_1.visible = not is_dandi
+        self.find_sessions_row.visible = not is_dandi
         # The header describes the browser it sits above, down to the input root the
         # sessions have to sit under, neither of which DANDI mode has.
         self.session_selector_header.visible = not is_dandi
@@ -887,6 +911,50 @@ class ParameterForm:
             # were, so the new root would not appear until something else re-enumerated it.
             self.files_1._update_files()
         self._on_output_location_changed()
+
+    def _find_sessions(self, event: object = None) -> None:
+        """Replace each selected folder with the session folders found below it.
+
+        An empty selection searches the whole input root folder. A selected folder with no
+        session folders below it is kept, since it is taken to be a session itself.
+        """
+        input_root_folder = self.input_root_folder
+        search_folders = list(self.files_1.value or [])
+        if not search_folders:
+            if input_root_folder is None:
+                self._notify("error", "Pick an input root folder before finding sessions in it.")
+                return
+            search_folders = [input_root_folder]
+
+        pattern = self.session_filter.value.strip().lower()
+        if pattern and not any(character in pattern for character in "*?["):
+            pattern = f"*{pattern}*"
+
+        selected = []
+        found_count = 0
+        for search_folder in search_folders:
+            found = find_session_folders(folder_path=search_folder)
+            if not found:
+                selected.append(search_folder)
+                continue
+            if pattern:
+                found = [
+                    session
+                    for session in found
+                    if fnmatchcase(
+                        Path(session_relative_path(session_path=session, input_root_folder=input_root_folder))
+                        .as_posix()
+                        .lower(),
+                        pattern,
+                    )
+                ]
+            found_count += len(found)
+            selected.extend(found)
+
+        self.files_1.value = sorted(set(selected))
+        # Assigning value alone leaves the Selected files pane showing the old list.
+        self.files_1._update_files()
+        self._notify("info", f"Found {found_count} session folders; {len(self.files_1.value)} selected.")
 
     def _session_by_run_folder(self) -> dict[str, str]:
         """Map each run folder on disk back to the selected session it belongs to."""

@@ -1686,3 +1686,89 @@ class TestParameterAutoPopulate:
         bare_parameter_form.run_names_for_all_sessions.value = ["shared"]
 
         assert bare_parameter_form.timeForLightsTurnOn.value == 7
+
+
+@pytest.fixture
+def lab_tree(tmp_path):
+    """Sessions under ``tmp_path`` in nested, flat, and shared-folder layouts."""
+    for relative_path in [
+        "subject1/day1/recording.tsq",
+        "subject1/day2/recording.tsq",
+        "subject2_day1/recording.doric",
+        "shared/mouse3_day1/signal.csv",
+        "shared/mouse4_day1/signal.csv",
+    ]:
+        file_path = tmp_path / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    return tmp_path
+
+
+class TestFindSessions:
+    def test_empty_selection_finds_every_session_under_the_input_root(
+        self, bare_parameter_form, lab_tree, notifications
+    ):
+        bare_parameter_form.find_sessions_button.clicks += 1
+        assert bare_parameter_form.files_1.value == [
+            str(lab_tree / "shared" / "mouse3_day1"),
+            str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+            str(lab_tree / "subject2_day1"),
+        ]
+        # The Selected files pane shows the new list without the browser being re-listed.
+        assert bare_parameter_form.files_1._selector.value == bare_parameter_form.files_1.value
+        assert notifications == [("info", "Found 5 session folders; 5 selected.", {})]
+
+    def test_selected_folders_are_replaced_by_the_sessions_below_them(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject1"), str(lab_tree / "shared")]
+        bare_parameter_form._find_sessions()
+        assert bare_parameter_form.files_1.value == [
+            str(lab_tree / "shared" / "mouse3_day1"),
+            str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+        ]
+
+    def test_a_selected_session_is_kept(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "subject1")]
+        bare_parameter_form._find_sessions()
+        assert bare_parameter_form.files_1.value == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_plain_filter_matches_anywhere_in_the_path(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.session_filter.value = "MOUSE3"
+        bare_parameter_form._find_sessions()
+        assert bare_parameter_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+
+    def test_wildcard_filter_matches_the_whole_relative_path(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.session_filter.value = "subject1/*"
+        bare_parameter_form._find_sessions()
+        assert bare_parameter_form.files_1.value == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+        ]
+
+    def test_filter_reaches_sessions_across_layouts(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.session_filter.value = "*day1"
+        bare_parameter_form._find_sessions()
+        assert bare_parameter_form.files_1.value == [
+            str(lab_tree / "shared" / "mouse3_day1"),
+            str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_without_an_input_root_reports_an_error(self, unconfigured_parameter_form, notifications):
+        unconfigured_parameter_form._find_sessions()
+        assert unconfigured_parameter_form.files_1.value == []
+        assert notifications == [("error", "Pick an input root folder before finding sessions in it.", {"duration": 0})]
+
+    def test_hidden_in_dandi_mode(self, bare_parameter_form):
+        bare_parameter_form.source_mode.value = "dandi"
+        assert bare_parameter_form.find_sessions_row.visible is False
+        bare_parameter_form.source_mode.value = "local"
+        assert bare_parameter_form.find_sessions_row.visible is True
