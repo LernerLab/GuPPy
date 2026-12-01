@@ -252,17 +252,25 @@ def build_homepage(
 
     def _open_session_table() -> page_links.Page | None:
         # The table belongs to the project, so it needs the root folders but no selected sessions.
+        def on_saved() -> None:
+            # The Groups card offers the table's columns, so it re-reads a saved table.
+            parameter_form.refresh_groups()
+            sidebar.statuses["session_table"].set_done()
+
         try:
-            return _collect_page(
+            page = _collect_page(
                 lambda: orchestrate_session_table_page(
                     input_root_folder=parameter_form.input_root_folder,
                     output_root_folder=parameter_form.output_root_folder,
-                    on_saved=sidebar.statuses["session_table"].set_done,
+                    on_saved=on_saved,
                 )
             )
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
             return None
+        # Opening the page creates the table when the project has none.
+        parameter_form.refresh_groups()
+        return page
 
     def _open_custom_events() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify()
