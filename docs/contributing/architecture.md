@@ -173,7 +173,10 @@ every folder it worked on, through `utils/completed_steps.py`. A worker clears i
 starts and writes it when it succeeds, and the pages that save from the main area write theirs on
 save. `UPSTREAM_STEPS` in that module says which steps read each step's outputs. The sidebar reads
 the records of the selected run and group folders whenever the selection changes or a step finishes,
-and marks a step out of date when any step upstream of it finished more recently.
+and marks a step out of date when any step upstream of it finished more recently. The homepage's
+Session Status card (`frontend/session_status.py`) reads the same records one run at a time, for
+every run of the selected sessions, and re-reads them when the sessions, the roots or the run
+selection change or a step finishes.
 
 ## Adding a new acquisition format
 

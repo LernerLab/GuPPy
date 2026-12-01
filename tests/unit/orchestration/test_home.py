@@ -851,3 +851,57 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "tonic_analysis"))
         # A new run folder Label Stores creates is not selected yet, but the save still shows.
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
+
+
+class TestSessionStatus:
+    """The Session Status card lists every run of the selected sessions and what each has finished."""
+
+    @pytest.fixture
+    def run_folders(self, homepage, tmp_path):
+        run_folders = []
+        for session_name in ("session1", "session2"):
+            (tmp_path / session_name).mkdir()
+            run_folder = run_folder_for_run(
+                str(tmp_path / session_name),
+                "1",
+                output_root_folder=str(tmp_path / "guppy_output"),
+                input_root_folder=str(tmp_path),
+            )
+            Path(run_folder).mkdir(parents=True)
+            run_folders.append(run_folder)
+        return run_folders
+
+    def test_the_card_sits_after_output_folder_selection(self, homepage, page_area):
+        home_titles = [card.title for card in page_area.home.select(pn.Card)]
+        assert home_titles.index("Session Status") == home_titles.index("Output Folder Selection") + 1
+
+    def test_selecting_sessions_lists_their_runs(self, homepage, run_folders, tmp_path):
+        record_step_completion(folders=[run_folders[0]], step="read_raw_data")
+
+        homepage._widgets["files_1"].value = [str(tmp_path / "session1"), str(tmp_path / "session2")]
+
+        table = homepage._widgets["session_status"].table.value
+        assert table["Session"].tolist() == ["session1", "session2"]
+        assert table["Run"].tolist() == ["1", "1"]
+        assert re.fullmatch(r"✓ \d{4}-\d\d-\d\d \d\d:\d\d", table["Read Raw Data"][0])
+        assert table["Read Raw Data"][1] == "Not run"
+        assert "Group Analysis" not in table.columns
+
+    def test_finishing_a_step_updates_the_runs_it_worked_on(
+        self, homepage, run_folders, tmp_path, monkeypatch, capture_periodic
+    ):
+        homepage._widgets["files_1"].value = [str(tmp_path / "session1"), str(tmp_path / "session2")]
+        homepage._widgets["outputs_selector"].value = run_folders
+        assert homepage._widgets["session_status"].table.value["Selected"].tolist() == ["✓", "✓"]
+
+        monkeypatch.setattr(
+            "guppy.orchestration.home.run_preprocess_step",
+            lambda params: record_step_completion(folders=[run_folders[1]], step="preprocess"),
+        )
+        monkeypatch.setattr("guppy.orchestration.home.open_preprocess_view", lambda session_folders, params: None)
+        homepage._hooks["onclickpreprocess"]()
+        poll_until_stopped(capture_periodic)
+
+        preprocess = homepage._widgets["session_status"].table.value["Preprocess"].tolist()
+        assert preprocess[0] == "Not run"
+        assert re.fullmatch(r"✓ \d{4}-\d\d-\d\d \d\d:\d\d", preprocess[1])

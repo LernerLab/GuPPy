@@ -900,6 +900,24 @@ class ParameterForm:
             )
         }
 
+    def run_folders_by_session(self) -> dict[str, list[str]]:
+        """Return the run folders on disk of each selected session the roots can place.
+
+        Returns
+        -------
+        dict of str to list of str
+            Each session folder's run folders, sorted by run name, in selection order; a
+            session with no runs yet maps to an empty list.
+        """
+        output_root_folder = self.output_root_folder
+        input_root_folder = self.input_root_folder
+        return {
+            session: discover_run_folders(
+                session, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+            )
+            for session in self._sessions_for_run_selection()
+        }
+
     def _collect_selected_runs(self) -> dict[str, list[str]]:
         """Group the FileSelector's selected output dirs by the session they belong to.
 
