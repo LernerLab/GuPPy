@@ -58,7 +58,7 @@ A raw NumPy array, used only for the artifact keep-windows in `coordsForPreProce
 
 ### `.json`
 
-Provenance and configuration: `GuPPyParamtersUsed.json` and `.npm_params.json`.
+Provenance and configuration: `GuPPyParamtersUsed.json`, `completed_steps.json` and `.npm_params.json`.
 
 ### `.yaml`
 
@@ -292,7 +292,7 @@ See [Fiber photometry data in NWB](../explanation/nwb.md) for what each object h
 
 ## Group analysis: group directories
 
-*Written by: the Label Groups step (`group_members.json`) and the Group Analysis step (everything else).*
+*Written by: the Label Groups step (`group_members.json`) and the Group Analysis step (everything else). Both record their completion in `completed_steps.json`.*
 
 A group directory is named `<group_name>_group` and sits in the destination directory chosen on the Label Groups page. It holds the same filename patterns as a run folder, with the per-member values combined:
 
@@ -300,6 +300,7 @@ A group directory is named `<group_name>_group` and sits in the destination dire
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
+| `completed_steps.json` | When Label Groups and Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
 | `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
@@ -313,7 +314,7 @@ A group directory is named `<group_name>_group` and sits in the destination dire
 
 The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member run, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
 
-`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. It is the group's definition: the Label Groups step writes it, and the Group Analysis step reads it to know what to average. A group directory holding only this file is a defined group with no results yet, in the same way a run folder holds `storesList.csv` before Step 2 fills it.
+`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. It is the group's definition: the Label Groups step writes it, and the Group Analysis step reads it to know what to average. A group directory holding only this file and `completed_steps.json` is a defined group with no results yet, in the same way a run folder holds `storesList.csv` before Step 2 fills it.
 
 Because the step averages what its members already hold, `storesList.csv` lists only the events a PSTH was actually written for. An event that no member recorded is dropped rather than listed.
 
@@ -334,6 +335,16 @@ A JSON snapshot of the analysis parameters, written into every run folder the st
 The first key is `guppy_version`, the installed version of the `guppy-neuro` package that produced the run. The rest are the analysis parameters themselves: `combine_data`, `isosbestic_control`, `control_fit_method`, `pair_timestamps_channel`, `controlFitWindowMode`, `controlFitWindowStart`, `controlFitWindowEnd`, `photobleaching_detrend`, `timeForLightsTurnOn`, `filter_window`, `removeArtifacts`, `artifactsRemovalMethod`, `zscore_method`, `baselineWindowStart`, `baselineWindowEnd`, `nSecPrev`, `nSecPost`, `computeCorr`, `useTransientsAsEvents`, `timeInterval`, `bin_psth_trials`, `use_time_or_trials`, `baselineCorrectionStart`, `baselineCorrectionEnd`, `peak_startPoint`, `peak_endPoint`, `computePsthSignificance`, `psthComparisonsA`, `psthComparisonsB`, `psthSignificanceAlpha`, `psthBootstrapResamples`, `auc_units`, `selectForComputePsth`, `selectForTransientsComputation`, `moving_window`, `highAmpFilt`, `transientsThresh`, `transient_detection_method`, `transient_minimum_rise`, `computeBinnedMetrics` and `binnedMetricsWidth`. See the [Input parameter reference](parameters.md) for what each one controls.
 
 `removeArtifacts` and `artifactsRemovalMethod` describe what was applied to that run rather than what the form currently holds: each step carries them forward from whatever the run folder already records. Saving artifact windows patches these two keys in place and leaves everything else untouched. In a group directory both take their defaults, since the Group Analysis step removes no artifacts of its own.
+
+---
+
+## Step record: `completed_steps.json`
+
+*Written by: every step except Import Custom Events and Visualization.*
+
+A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `label_groups` and `group_analysis` in a group directory.
+
+The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs.
 
 ---
 
@@ -364,6 +375,7 @@ The first key is `guppy_version`, the installed version of the `guppy-neuro` pac
     storesList.csv                                 step 1
     .npm_params.json                               step 1, NPM only
     GuPPyParamtersUsed.json                        steps 2, 3, 4
+    completed_steps.json                           every step that records its completion
     <store_id>.hdf5                                step 2   store_id, timestamps, data,
                                                             sampling_rate, npoints, channels
     timeCorrection_<site>.hdf5                     step 3   timestampNew, correctionIndex,
@@ -407,6 +419,7 @@ The first key is `guppy_version`, the installed version of the `guppy-neuro` pac
   <group_name>_group/                              Group Analysis step
     group_members.json
     GuPPyParamtersUsed.json
+    completed_steps.json
     storesList.csv
     <event>_<site>_<metric>.h5
     peak_AUC_<event>_<site>_<metric>.h5 and .csv

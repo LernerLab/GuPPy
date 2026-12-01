@@ -4,6 +4,12 @@ from collections.abc import Callable
 import panel as pn
 
 from .step_status import StepStatus
+from ..utils.completed_steps import (
+    StepSummary,
+    read_completed_steps,
+    read_group_completed_steps,
+    summarize_step,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +35,26 @@ PROGRESS_STEPS = ("read_rawData", "preprocess", "remove_artifacts", "psth_comput
 
 # Long-running steps with a results page, opened from a View results button once they are done.
 RESULTS_STEPS = ("read_rawData", "preprocess", "remove_artifacts", "psth_computation")
+
+# The steps that record their completion in the folders they work on, by the name they record it
+# under. The others leave nothing on disk to read back, so they only report what happened while
+# the homepage has been open.
+RECORDED_STEPS = {
+    "open_label_stores": "label_stores",
+    "read_rawData": "read_raw_data",
+    "preprocess": "preprocess",
+    "select_artifact_windows": "select_artifact_windows",
+    "remove_artifacts": "remove_artifacts",
+    "tonic_analysis": "tonic_analysis",
+    "psth_computation": "psth",
+    "label_groups": "label_groups",
+    "group_analysis": "group_analysis",
+    "open_metadata": "input_metadata",
+    "export_nwb": "export_nwb",
+}
+
+# Recorded steps that work on group folders rather than run folders.
+GROUP_STEPS = ("label_groups", "group_analysis")
 
 
 class Sidebar:
@@ -124,6 +150,48 @@ class Sidebar:
         """
         self._open_results[button_name] = open_results
         self.results_buttons[button_name].visible = open_results is not None
+
+    def show_completed_steps(self, *, run_folders: list[str], group_folders: list[str]) -> dict[str, StepSummary]:
+        """Show each recorded step's progress across the selected run and group folders.
+
+        A step that is running keeps showing its progress.
+
+        Parameters
+        ----------
+        run_folders : list of str
+            The selected run folders.
+        group_folders : list of str
+            The selected group folders.
+
+        Returns
+        -------
+        dict of str to StepSummary
+            Each recorded step's summary, keyed by its button name.
+        """
+        summaries = {}
+        runs_completed_steps = [read_completed_steps(folder=folder) for folder in run_folders]
+        groups_completed_steps = [read_group_completed_steps(group_folder=folder) for folder in group_folders]
+        button_names = {step: button_name for button_name, step in RECORDED_STEPS.items()}
+        for button_name, step in RECORDED_STEPS.items():
+            status = self.statuses[button_name]
+            if status.running:
+                continue
+            is_group_step = step in GROUP_STEPS
+            summary = summarize_step(
+                step=step, folders_completed_steps=groups_completed_steps if is_group_step else runs_completed_steps
+            )
+            summaries[button_name] = summary
+            newer_upstream_title = (
+                None
+                if summary.newer_upstream_step is None
+                else getattr(self, button_names[summary.newer_upstream_step]).name
+            )
+            status.show_summary(
+                summary=summary,
+                folder_noun="groups" if is_group_step else "runs",
+                newer_upstream_title=newer_upstream_title,
+            )
+        return summaries
 
     def add_to_template(self) -> None:
         """Append every step's label, button, and status to the template's sidebar in pipeline order."""

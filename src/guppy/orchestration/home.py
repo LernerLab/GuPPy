@@ -26,7 +26,7 @@ from .visualize import visualizeResults
 from ..frontend.header import guppy_header_template
 from ..frontend.input_parameters import ParameterForm
 from ..frontend.page_area import PageArea
-from ..frontend.sidebar import Sidebar
+from ..frontend.sidebar import RECORDED_STEPS, Sidebar
 from ..utils import page_links
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
@@ -127,12 +127,55 @@ def build_homepage(
         if page is not None:
             page_area.show(key=key, name=page.name, content=page.content)
 
+    def _open_saved_results(button_name: str) -> Callable[[], None]:
+        # Opens the results already on disk for whatever is selected when the button is clicked.
+        def open_results() -> None:
+            inputParameters = _getInputParametersOrNotify(require_selected_outputs=True)
+            if inputParameters is None:
+                return
+            open_view = {
+                "read_rawData": open_raw_data_view,
+                "preprocess": open_preprocess_view,
+                "remove_artifacts": open_artifact_view,
+                "psth_computation": open_transients_view,
+            }[button_name]
+            _show(button_name, _collect_page(lambda: open_view(inputParameters["session_folders"], inputParameters)))
+
+        return open_results
+
+    def _show_completed_steps(event: object = None) -> None:
+        # Read back what the selected folders record, so a reopened homepage shows how far the
+        # pipeline got, and offer the results of every step finished in all of them.
+        summaries = sidebar.show_completed_steps(
+            run_folders=list(parameter_form.outputs_selector.value or []),
+            group_folders=list(parameter_form.group_folders_selector.value or []),
+        )
+        for button_name in sidebar.results_buttons:
+            if sidebar.statuses[button_name].running:
+                continue
+            summary = summaries[button_name]
+            finished_everywhere = 0 < summary.completed_count == summary.folder_count
+            sidebar.show_results(
+                button_name=button_name,
+                open_results=_open_saved_results(button_name) if finished_everywhere else None,
+            )
+
+    def _on_folder_saved(button_name: str) -> Callable[[], None]:
+        # Label Stores and Label Groups create a folder the selection may not include yet, so the
+        # step is marked done for this session whatever the selected folders record.
+        def on_saved() -> None:
+            _show_completed_steps()
+            sidebar.statuses[button_name].set_done()
+
+        return on_saved
+
     def _opens_page(button_name: str, open_page: Callable[[], page_links.Page | None]) -> Callable[[object], None]:
-        # A click handler that shows the page open_page returns, if any, on the homepage.
+        # A click handler that shows the page open_page returns, if any, on the homepage. A step
+        # that records its completion shows that record instead of when its page was opened.
         def onclick(event: object = None) -> None:
             page = open_page()
             _show(button_name, page)
-            if page is not None:
+            if page is not None and button_name not in RECORDED_STEPS:
                 sidebar.statuses[button_name].set_opened()
 
         return onclick
@@ -195,6 +238,8 @@ def build_homepage(
                     status.set_failed()
                     pn.state.notifications.error(step.error_message, duration=0)
                 else:
+                    # Steps downstream of this one may now be out of date.
+                    _show_completed_steps()
                     status.set_done()
                     if on_success is not None:
                         # e.g. offer the step's result view once compute succeeded.
@@ -216,11 +261,15 @@ def build_homepage(
         inputParameters = _getInputParametersOrNotify()
         if inputParameters is None:
             return None
-        # Each Save on a Label Stores page creates a run folder; re-list the runs so it appears here.
+        mark_saved = _on_folder_saved("open_label_stores")
+
+        def on_saved() -> None:
+            # Each Save on a Label Stores page creates a run folder; re-list the runs so it appears here.
+            parameter_form.refresh_individual_outputs()
+            mark_saved()
+
         return _collect_page(
-            lambda: orchestrate_store_labeling_page(
-                inputParameters, on_saved=parameter_form.refresh_individual_outputs
-            ),
+            lambda: orchestrate_store_labeling_page(inputParameters, on_saved=on_saved),
             title="Label Stores",
             plural_noun="sessions",
         )
@@ -247,7 +296,9 @@ def build_homepage(
         if inputParameters is None:
             return None
         try:
-            return _collect_page(lambda: orchestrate_select_artifact_windows(inputParameters))
+            return _collect_page(
+                lambda: orchestrate_select_artifact_windows(inputParameters, on_saved=_show_completed_steps)
+            )
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
             return None
@@ -257,7 +308,7 @@ def build_homepage(
         if inputParameters is None:
             return None
         try:
-            return _collect_page(lambda: orchestrate_tonic_analysis(inputParameters))
+            return _collect_page(lambda: orchestrate_tonic_analysis(inputParameters, on_saved=_show_completed_steps))
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
             return None
@@ -266,9 +317,15 @@ def build_homepage(
         inputParameters = _getInputParametersOrNotify()
         if inputParameters is None:
             return None
+        mark_saved = _on_folder_saved("label_groups")
+
+        def on_saved() -> None:
+            parameter_form.refresh_group_folders()
+            mark_saved()
+
         page = None
         try:
-            page = _collect_page(lambda: orchestrate_group_labeling_page(inputParameters))
+            page = _collect_page(lambda: orchestrate_group_labeling_page(inputParameters, on_saved=on_saved))
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
         # A group defined just now becomes selectable without re-navigating the browser.
@@ -281,7 +338,7 @@ def build_homepage(
             return None
         try:
             return _collect_page(
-                lambda: orchestrate_metadata_page(inputParameters),
+                lambda: orchestrate_metadata_page(inputParameters, on_saved=_show_completed_steps),
                 title="Input Metadata",
                 plural_noun="sessions",
             )
@@ -386,6 +443,9 @@ def build_homepage(
     }
     sidebar.attach_callbacks(button_name_to_onclick_fn=button_name_to_onclick_fn)
     sidebar.add_to_template()
+    parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
+    parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
+    _show_completed_steps()
 
     # Expose minimal hooks and widgets to enable programmatic testing
     template._hooks = {
@@ -406,6 +466,7 @@ def build_homepage(
     }
     template._widgets = {
         "files_1": parameter_form.files_1,
+        "outputs_selector": parameter_form.outputs_selector,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
         "group_folders_selector": parameter_form.group_folders_selector,

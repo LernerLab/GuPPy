@@ -23,7 +23,7 @@ class TestOrchestrateSelectArtifactWindows:
         window_page = pn.pane.Markdown("windows")
         calls = []
 
-        def build_artifact_window_page(*, run_folders):
+        def build_artifact_window_page(*, run_folders, on_saved):
             calls.append(run_folders)
             return window_page
 

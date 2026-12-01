@@ -508,6 +508,27 @@ def selected_session_runs(*, inputParameters: dict[str, object]) -> list[tuple[s
     return [(session_path, run_name) for session_path, run_names in selected_runs.items() for run_name in run_names]
 
 
+def selected_run_folders(*, inputParameters: dict[str, object]) -> list[str]:
+    """Return every selected run folder across the selected sessions.
+
+    Parameters
+    ----------
+    inputParameters : dict
+        Full pipeline input parameters; uses ``session_folders`` and what
+        :func:`select_run_folders` reads.
+
+    Returns
+    -------
+    list of str
+        Absolute paths of the selected run folders, session by session.
+    """
+    return [
+        run_folder
+        for session_path in inputParameters["session_folders"]
+        for run_folder in select_run_folders(session_path, inputParameters=inputParameters)
+    ]
+
+
 def select_run_folders(session_path: str, *, inputParameters: dict[str, object]) -> list[str]:
     """Return the output directories the run selection names for one session.
 

@@ -168,6 +168,13 @@ Saving the parameters is not a step of its own. `orchestration/save_parameters.p
 worker, so `GuPPyParamtersUsed.json` in an output folder always reflects the configuration that
 produced it.
 
+Each step that leaves results on disk also records when it finished in the `completed_steps.json` of
+every folder it worked on, through `utils/completed_steps.py`. A worker clears its entry when it
+starts and writes it when it succeeds, and the pages that save from the main area write theirs on
+save. `UPSTREAM_STEPS` in that module says which steps read each step's outputs. The sidebar reads
+the records of the selected run and group folders whenever the selection changes or a step finishes,
+and marks a step out of date when any step upstream of it finished more recently.
+
 ## Adding a new acquisition format
 
 The most common extension is a new reader. See

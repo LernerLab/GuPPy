@@ -9,6 +9,7 @@ saved YAML is a reusable, hand-editable source of truth for the Step 7 export.
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import panel as pn
@@ -19,6 +20,7 @@ from ..utils.acquisition_format import (
     acquisition_supplies_session_start_time,
     resolve_session_source,
 )
+from ..utils.completed_steps import record_step_completion
 from ..utils.nwb_metadata import (
     Channel,
     build_metadata_dict,
@@ -43,11 +45,13 @@ def build_metadata_template(
     metadata: dict,
     metadata_yaml_path: str,
     require_session_start_time: bool = False,
+    on_saved: Callable[[], None] | None = None,
 ) -> pn.template.BootstrapTemplate:
     """Build one session's metadata page (without serving it).
 
     ``require_session_start_time`` marks the session start time as a required field, for the
-    acquisition formats whose raw files do not record one.
+    acquisition formats whose raw files do not record one. ``on_saved`` is called with no
+    arguments after the metadata is saved.
     """
     selector = MetadataSelector(
         channels=channels,
@@ -93,15 +97,20 @@ def build_metadata_template(
             return
         Path(metadata_yaml_path).parent.mkdir(parents=True, exist_ok=True)
         dump_yaml(metadata=to_save, path=metadata_yaml_path)
+        record_step_completion(folders=[str(Path(metadata_yaml_path).parent)], step="input_metadata")
         selector.set_path(metadata_yaml_path)
         selector.set_alert_message("#### No alerts !!", is_error=False)
+        if on_saved is not None:
+            on_saved()
 
     selector.attach_callbacks({"build_config": build_config, "save": save})
     template.main.append(selector.widget)
     return template
 
 
-def build_metadata_templates(*, inputParameters: dict[str, object]) -> dict[str, pn.template.BootstrapTemplate]:
+def build_metadata_templates(
+    *, inputParameters: dict[str, object], on_saved: Callable[[], None] | None = None
+) -> dict[str, pn.template.BootstrapTemplate]:
     """Build one metadata form template per selected session that needs one.
 
     Each template edits that session's ``nwb_metadata.yaml`` (in its output
@@ -114,6 +123,8 @@ def build_metadata_templates(*, inputParameters: dict[str, object]) -> dict[str,
     ----------
     inputParameters : dict
         Full pipeline input parameters; uses ``combine_data`` and ``selected_runs``.
+    on_saved : callable, optional
+        Called with no arguments after any session's metadata is saved.
 
     Returns
     -------
@@ -170,18 +181,23 @@ def build_metadata_templates(*, inputParameters: dict[str, object]) -> dict[str,
             require_session_start_time=not acquisition_supplies_session_start_time(
                 session_folder_path=session_path, acquisition_format=acquisition_format
             ),
+            on_saved=on_saved,
         )
         templates[session_label] = template
     return templates
 
 
-def orchestrate_metadata_page(inputParameters: dict[str, object]) -> None:
+def orchestrate_metadata_page(
+    inputParameters: dict[str, object], *, on_saved: Callable[[], None] | None = None
+) -> None:
     """Build one metadata form per selected session that needs one, and offer each one.
 
     Parameters
     ----------
     inputParameters : dict
         Full pipeline input parameters; see :func:`build_metadata_templates`.
+    on_saved : callable, optional
+        Called with no arguments after any session's metadata is saved.
 
     Raises
     ------
@@ -189,5 +205,5 @@ def orchestrate_metadata_page(inputParameters: dict[str, object]) -> None:
         If the pipeline was run with ``combine_data`` enabled, or if a selected session's source
         cannot be resolved.
     """
-    for session_label, template in build_metadata_templates(inputParameters=inputParameters).items():
+    for session_label, template in build_metadata_templates(inputParameters=inputParameters, on_saved=on_saved).items():
         page_links.offer_template(name=session_label, template=template)

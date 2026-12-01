@@ -32,6 +32,7 @@ from ..analysis.tonic import (
     compute_tonic_means,
     validate_tonic_epochs,
 )
+from ..utils.completed_steps import record_step_completion
 from ..visualization.palette import EPOCH_COLORS, REFERENCE_LINE
 from ..visualization.preprocessing import build_stacked_traces, make_spans_pipe
 
@@ -164,10 +165,16 @@ class TonicEpochConfig:
     """
 
     def __init__(
-        self, filepath: str, site_traces: dict[str, dict[str, np.ndarray]], *, run_field: pn.viewable.Viewable
+        self,
+        filepath: str,
+        site_traces: dict[str, dict[str, np.ndarray]],
+        *,
+        run_field: pn.viewable.Viewable,
+        on_saved: Callable[[], None] | None = None,
     ) -> None:
         self.filepath = filepath
         self.site_traces = site_traces
+        self.on_saved = on_saved
         self.sites = list(site_traces.keys())
 
         self.site_to_rows: dict[str, list[TonicEpochRow]] = {
@@ -307,6 +314,7 @@ class TonicEpochConfig:
                 site,
             )
             logger.info("Saved %s tonic epoch(s) and means for recording site %s.", len(complete), site)
+        record_step_completion(folders=[self.filepath], step="tonic_analysis")
 
     def _remove_row(self, row: TonicEpochRow) -> None:
         self.site_to_rows[self.site_select.value].remove(row)
@@ -337,17 +345,23 @@ class TonicEpochConfig:
             if pn.state.notifications is not None:
                 pn.state.notifications.error(str(error), duration=0)
             return
+        if self.on_saved is not None:
+            self.on_saved()
         if pn.state.notifications is not None:
             pn.state.notifications.success("Tonic epoch windows saved.", duration=4000)
 
 
-def build_tonic_epoch_page(*, run_folders: list[str]) -> pn.viewable.Viewable:
+def build_tonic_epoch_page(
+    *, run_folders: list[str], on_saved: Callable[[], None] | None = None
+) -> pn.viewable.Viewable:
     """Compose the Tonic Analysis page across all run folders.
 
     Parameters
     ----------
     run_folders : list of str
         Session output (run) directories to offer for epoch definition.
+    on_saved : callable, optional
+        Called with no arguments after a run folder's epochs are saved.
 
     Returns
     -------
@@ -358,7 +372,7 @@ def build_tonic_epoch_page(*, run_folders: list[str]) -> pn.viewable.Viewable:
     return build_run_folder_page(
         run_folders=run_folders,
         build_folder_page=lambda filepath, run_field: TonicEpochConfig(
-            filepath, load_site_traces(filepath), run_field=run_field
+            filepath, load_site_traces(filepath), run_field=run_field, on_saved=on_saved
         ).widget,
     )
 

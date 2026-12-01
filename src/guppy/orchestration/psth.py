@@ -31,6 +31,7 @@ from ..analysis.standard_io import (
     write_peak_and_area_to_hdf5,
 )
 from ..utils import progress
+from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.process_pool import run_starmap
 from ..utils.progress import step_error_handler
 from ..utils.stores_list import read_stores_list
@@ -41,6 +42,7 @@ from ..utils.utils import (
     read_Df,
     resolve_run_folders,
     select_run_folders,
+    selected_run_folders,
     transient_event_labels,
 )
 from ..utils.validation import (
@@ -519,6 +521,7 @@ def psthForEachStore(inputParameters: dict[str, object]) -> None:
         execute_psth_combined(inputParameters)
     else:
         orchestrate_psth(inputParameters)
+    record_step_completion(folders=selected_run_folders(inputParameters=inputParameters), step="psth")
     logger.info("PSTH, Area and Peak are computed for all events.")
 
 
@@ -556,6 +559,8 @@ def run_psth_step(input_parameters: dict[str, object]) -> None:
     _validate_psth_window_parameters(input_parameters)
     _validate_psth_significance_parameters(input_parameters)
     _validate_events_overlap_signal(input_parameters)
+    # Cleared before the transients run, since they are the first outputs this step replaces.
+    clear_step_completion(folders=selected_run_folders(inputParameters=input_parameters), step="psth")
     _start_step4_progress(input_parameters)
     executeFindFreqAndAmp(input_parameters)
     psthForEachStore(input_parameters)

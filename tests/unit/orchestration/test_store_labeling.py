@@ -19,6 +19,7 @@ from guppy.orchestration.store_labeling import (
     show_dir,
 )
 from guppy.utils import page_links
+from guppy.utils.completed_steps import read_completed_steps, record_step_completion
 from guppy_test_data import STUBBED_TESTING_DATA
 
 # ---------------------------------------------------------------------------
@@ -256,6 +257,7 @@ def test_save_overwrites_clears_all_files_in_existing_dir(isolated_cache):
     stale_files = ["signal_DMS.hdf5", "control_DMS.hdf5", "z_score_DMS.hdf5", "storesList.csv", "old_data.h5"]
     for filename in stale_files:
         (select_location / filename).write_bytes(b"stale")
+    record_step_completion(folders=[str(select_location)], step="preprocess")
 
     store_labeling_config = {
         "store_ids": ["Dv3A", "Dv4A"],
@@ -269,9 +271,10 @@ def test_save_overwrites_clears_all_files_in_existing_dir(isolated_cache):
     )
 
     assert result == "#### No alerts !!"
-    # Only the freshly written storesList.csv should remain.
+    # Only the freshly written storesList.csv and the record of this save should remain.
     remaining = set([entry.name for entry in Path(str(select_location)).iterdir()])
-    assert remaining == {"storesList.csv"}, f"Expected only storesList.csv, found: {remaining}"
+    assert remaining == {"storesList.csv", "completed_steps.json"}, f"Found: {remaining}"
+    assert list(read_completed_steps(folder=str(select_location))) == ["label_stores"]
 
 
 def test_save_overwrites_removes_subdirectories(isolated_cache):
