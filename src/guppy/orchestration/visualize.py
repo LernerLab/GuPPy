@@ -13,8 +13,8 @@ from ..frontend.visualization_dashboard import (
     whole_session_result_tabs,
 )
 from ..utils import page_links
-from ..utils.group_definitions import compared_group_folders
 from ..utils.group_comparisons import comparison_folder_for
+from ..utils.group_definitions import compared_group_folders
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,

@@ -362,7 +362,9 @@ def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
         base_dir=base_dir, column="condition", values={selected_folders[0]: "drug", selected_folders[1]: "saline"}
     )
 
-    group_analysis(base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="condition")
+    group_analysis(
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="condition"
+    )
 
     drug_group = _group_folder(base_dir=base_dir, column="condition", group_name="drug")
     saline_group = _group_folder(base_dir=base_dir, column="condition", group_name="saline")
