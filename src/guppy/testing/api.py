@@ -29,15 +29,17 @@ from guppy.orchestration.group_labeling import build_group_labeling_page
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.import_custom_events import orchestrate_custom_events_page
 from guppy.orchestration.metadata import build_metadata_templates
-from guppy.orchestration.preprocess import extractTsAndSignal, removeArtifactsFromSignal
-from guppy.orchestration.psth import psthForEachStore
-from guppy.orchestration.read_raw_data import orchestrate_read_raw_data
+from guppy.orchestration.preprocess import (
+    run_preprocess_step,
+    run_remove_artifacts_step,
+)
+from guppy.orchestration.psth import run_psth_step
+from guppy.orchestration.read_raw_data import run_read_raw_data_step
 from guppy.orchestration.save_parameters import save_parameters
 from guppy.orchestration.store_labeling import (
     build_store_labeling_template,
     read_header,
 )
-from guppy.orchestration.transients import executeFindFreqAndAmp
 from guppy.orchestration.visualize import visualizeResults
 from guppy.utils.utils import (
     discover_run_folders,
@@ -623,7 +625,7 @@ def step2(
     This builds the template headlessly (rooting the file selectors at
     ``base_dir``), sets the FileSelector to ``selected_folders``, retrieves
     the full input parameters via ``getInputParameters()``, and calls the
-    underlying worker ``guppy.readTevTsq.readRawData(input_params)`` that the
+    Step 2 entry point ``run_read_raw_data_step(input_params)`` that the
     UI invokes on its background worker thread. No GUI is spawned.
 
     Parameters
@@ -697,8 +699,8 @@ def step2(
     else:
         input_params["mode"] = "local"
 
-    # Call the underlying Step 2 worker directly, as the GUI does
-    orchestrate_read_raw_data(input_params)
+    # Call the Step 2 entry point the GUI runs
+    run_read_raw_data_step(input_params)
 
 
 def _build_preprocess_input_parameters(
@@ -839,7 +841,7 @@ def step3(
     This builds the template headlessly (rooting the file selectors at
     ``base_dir``), sets the FileSelector to ``selected_folders``, retrieves
     the full input parameters via ``getInputParameters()``, and calls the
-    underlying worker ``guppy.preprocess.extractTsAndSignal(input_params)`` that the
+    Step 3 entry point ``run_preprocess_step(input_params)`` that the
     UI invokes on its background worker thread. No GUI is spawned.
 
     Parameters
@@ -921,8 +923,8 @@ def step3(
         selected_runs=selected_runs,
     )
 
-    # Call the underlying Step 3 worker directly, as the GUI does
-    extractTsAndSignal(input_params)
+    # Call the Step 3 entry point the GUI runs
+    run_preprocess_step(input_params)
 
 
 def tonic_analysis(
@@ -1138,7 +1140,7 @@ def remove_artifacts(
         selected_runs=selected_runs,
     )
 
-    removeArtifactsFromSignal(input_params)
+    run_remove_artifacts_step(input_params)
 
 
 def step4(
@@ -1174,7 +1176,7 @@ def step4(
     This builds the template headlessly (rooting the file selectors at
     ``base_dir``), sets the FileSelector to ``selected_folders``, retrieves
     the full input parameters via ``getInputParameters()``, and calls the
-    underlying worker ``guppy.computePsth.psthForEachStore(input_params)`` that the
+    Step 4 entry point ``run_psth_step(input_params)`` that the
     UI invokes on its background worker thread. No GUI is spawned.
 
     Parameters
@@ -1319,10 +1321,8 @@ def step4(
     input_params["psthSignificanceAlpha"] = psth_significance_alpha
     input_params["psthBootstrapResamples"] = psth_bootstrap_resamples
 
-    # Call the underlying Step 4 workers directly, in the order the GUI runs them:
-    # transients first, so their timestamps are available as events for the PSTH.
-    executeFindFreqAndAmp(input_params)
-    psthForEachStore(input_params)
+    # Call the Step 4 entry point the GUI runs: transients, then PSTH, session by session.
+    run_psth_step(input_params)
 
 
 def label_groups(
