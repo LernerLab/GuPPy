@@ -339,9 +339,9 @@ A group gets these tables only when its members hold the matching results, and G
 
 ## Group analysis: comparison directories
 
-*Written by: the Group Analysis step, for every pair of the groups it analyzed together.*
+*Written by: the Group Analysis step, for every pair of values of the compare-by column.*
 
-A comparison directory is named `<nameA>_vs_<nameB>_comparison`, after the two groups in the order they were selected, and sits beside group A. Differences are taken as A minus B.
+A comparison directory is named `<valueA>_vs_<valueB>_comparison`, after the two groups' values in alphabetical order, and sits beside the groups in `groups/<column>/`. Differences are taken as A minus B.
 
 | File | Contents |
 |------|----------|
@@ -469,7 +469,7 @@ The sidebar reads this file from the selected run and group folders to show whic
     group_tonic_summary_<site>.h5 and .csv
     group_covariate_correlations_<site>.h5 and .csv
     group_covariate_correlations_summary_<site>.h5 and .csv
-  <nameA>_vs_<nameB>_comparison/                   Group Analysis step, two or more groups
+  <valueA>_vs_<valueB>_comparison/                 Group Analysis step, two or more values
     group_comparison.json
     significance_<event>_<site>_<metric>_<site>.h5 and .csv
 ```
