@@ -1,7 +1,8 @@
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -90,22 +91,91 @@ def load_npm_params(run_folder: str) -> dict[str, object]:
     return npm_params
 
 
-def write_group_members(*, group_folder: str, member_run_folders: list[str]) -> None:
-    """Persist the run folders a group was averaged from.
+@dataclass(frozen=True)
+class GroupMember:
+    """One recording a group averages: a whole run folder, or some of its recording sites.
+
+    A session folder can hold several animals recorded together. Each animal then joins a
+    group as its own member covering only its recording sites, and those sites take the names
+    the group uses for them, so ``DMS_A`` from a two-animal session averages with the ``DMS``
+    of single-animal sessions.
+
+    Parameters
+    ----------
+    run_folder : str
+        Absolute path of the member's run folder.
+    recording_sites : dict of str to str, optional
+        The run's recording sites this member covers, each mapped to the name the group gives
+        it. ``None`` covers every recording site of the run under its own name.
+    """
+
+    run_folder: str
+    recording_sites: dict[str, str] | None = None
+
+    def group_sites(self, run_sites: Iterable[str]) -> dict[str, str]:
+        """Return the group name of each of ``run_sites`` this member covers.
+
+        Parameters
+        ----------
+        run_sites : iterable of str
+            Recording sites present in the member's run folder.
+
+        Returns
+        -------
+        dict of str to str
+            Group site name keyed by run site name, for the covered sites only.
+        """
+        if self.recording_sites is None:
+            return {site: site for site in run_sites}
+        return {site: self.recording_sites[site] for site in run_sites if site in self.recording_sites}
+
+    def label(self, *, root: str) -> str:
+        """Return the member's column label in the group's result files.
+
+        Parameters
+        ----------
+        root : str
+            Folder the run folder's label is relative to, normally the output root folder.
+
+        Returns
+        -------
+        str
+            The run folder's path below ``root``, followed by the covered run sites in
+            parentheses when the member covers only some of them.
+        """
+        run_label = output_label_under(path=self.run_folder, root=root)
+        if self.recording_sites is None:
+            return run_label
+        return f"{run_label} ({', '.join(self.recording_sites)})"
+
+
+def write_group_members(*, group_folder: str, members: Sequence[GroupMember]) -> None:
+    """Persist the members a group is averaged from.
+
+    A member covering every recording site of its run is written as the run folder's path;
+    one covering some of them as ``{"run_folder": ..., "recording_sites": {...}}``.
 
     Parameters
     ----------
     group_folder : str
         Group output directory receiving the manifest.
-    member_run_folders : list of str
-        Absolute paths of the member run folders, in averaging order.
+    members : sequence of GroupMember
+        The group's members, in averaging order.
     """
+    entries = [
+        (
+            member.run_folder
+            if member.recording_sites is None
+            else {"run_folder": member.run_folder, "recording_sites": dict(member.recording_sites)}
+        )
+        for member in members
+    ]
     with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open("w") as file:
-        json.dump({"member_run_folders": list(member_run_folders)}, file, indent=4)
+        json.dump({"member_run_folders": entries}, file, indent=4)
 
 
-def read_group_members(*, group_folder: str) -> list[str]:
-    """Return the run folders recorded in a group's manifest.
+def read_group_members(*, group_folder: str) -> list[GroupMember]:
+    """Return the members recorded in a group's manifest.
 
     Parameters
     ----------
@@ -114,8 +184,8 @@ def read_group_members(*, group_folder: str) -> list[str]:
 
     Returns
     -------
-    list of str
-        Absolute paths of the member run folders, in averaging order.
+    list of GroupMember
+        The group's members, in averaging order.
 
     Raises
     ------
@@ -131,7 +201,31 @@ def read_group_members(*, group_folder: str) -> list[str]:
         logger.error(message)
         raise ValueError(message)
     with manifest_path.open() as file:
-        return json.load(file)["member_run_folders"]
+        entries = json.load(file)["member_run_folders"]
+    return [
+        (
+            GroupMember(run_folder=entry)
+            if isinstance(entry, str)
+            else GroupMember(run_folder=entry["run_folder"], recording_sites=entry["recording_sites"])
+        )
+        for entry in entries
+    ]
+
+
+def group_member_run_folders(*, members: Sequence[GroupMember]) -> list[str]:
+    """Return the distinct run folders of a group's members, in first-seen order.
+
+    Parameters
+    ----------
+    members : sequence of GroupMember
+        A group's members.
+
+    Returns
+    -------
+    list of str
+        Run folders, each listed once even when several members share it.
+    """
+    return list(dict.fromkeys(member.run_folder for member in members))
 
 
 def takeOnlyDirs(paths: list[str]) -> list[str]:

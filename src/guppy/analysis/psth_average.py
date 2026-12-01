@@ -8,26 +8,30 @@ import pandas as pd
 
 from .io_utils import (
     make_dir_for_cross_correlation,
+    member_preprocessed_basenames,
     recording_site_from_preprocessed_label,
 )
 from .psth_utils import create_Df_for_psth, getCorrCombinations
-from ..utils.utils import output_label_under, read_Df
+from ..utils.utils import GroupMember, read_Df
 
 logger = logging.getLogger(__name__)
 
 
 def average_psth_for_group(
-    *, member_run_folders: list[str], event: str, group_folder: str, inputParameters: dict[str, object]
+    *, members: list[GroupMember], event: str, group_folder: str, inputParameters: dict[str, object]
 ) -> bool:
     """
-    Average PSTH, peak/AUC, and cross-correlation results across a group's member runs.
+    Average PSTH, peak/AUC, and cross-correlation results across a group's members.
+
+    Each member contributes the recording sites it covers, under the names the group gives
+    them, and each group recording site is averaged over the members holding it.
 
     Parameters
     ----------
-    member_run_folders : list of str
-        Output (run) directories holding the precomputed PSTH files to average.
+    members : list of GroupMember
+        The group's members, whose run folders hold the precomputed PSTH files to average.
     event : str
-        Event label to average across the member runs.
+        Event label to average across the members.
     group_folder : str
         Group output directory the averaged results are written into.
     inputParameters : dict
@@ -36,7 +40,7 @@ def average_psth_for_group(
     Returns
     -------
     bool
-        Whether a PSTH average was written for ``event``. False when no member run
+        Whether a PSTH average was written for ``event``. False when no member
         holds a PSTH for it.
     """
 
@@ -44,74 +48,47 @@ def average_psth_for_group(
     event = event.replace("/", "_")
 
     logger.debug("Averaging group of data...")
-    path = []
     selectForComputePsth = inputParameters["selectForComputePsth"]
-    run_folder = group_folder
     # One column per member, and the columns are written to disk, so the label is anchored
     # to the output directory rather than to whichever members happen to be selected.
-    member_labels = {
-        str(folder): output_label_under(path=folder, root=inputParameters["output_root_folder"])
-        for folder in member_run_folders
-    }
+    member_labels = [member.label(root=inputParameters["output_root_folder"]) for member in members]
 
-    # combining paths to all the selected folders for doing average
-    for i in range(len(member_run_folders)):
-        if selectForComputePsth == "z_score":
-            matched_paths = list(Path(member_run_folders[i]).glob("z_score_*"))
-        elif selectForComputePsth == "dff":
-            matched_paths = list(Path(member_run_folders[i]).glob("dff_*"))
-        else:
-            matched_paths = list(Path(member_run_folders[i]).glob("z_score_*")) + list(
-                Path(member_run_folders[i]).glob("dff_*")
+    # Every member's (label, run folder, run basename), bucketed by the basename the group writes.
+    entries_by_group_basename = {}
+    for member, member_label in zip(members, member_labels, strict=True):
+        basenames = member_preprocessed_basenames(member=member, metric_selection=selectForComputePsth)
+        for group_basename, run_basename in basenames.items():
+            entries_by_group_basename.setdefault(group_basename, []).append(
+                (member_label, member.run_folder, run_basename)
             )
-
-        for j in range(len(matched_paths)):
-            basename = matched_paths[j].name.split(".")[0]
-            name_1 = recording_site_from_preprocessed_label(basename)
-            entry = [member_run_folders[i], event + "_" + name_1, basename]
-            path.append(entry)
-
-    # processing of all the paths
-    naming = []
-    for i in range(len(path)):
-        naming.append(path[i][2])
-    naming = np.unique(np.asarray(naming))
-
-    # Size by the number of unique basenames across all folders so that mismatched
-    # or non-overlapping store_ids across sessions do not cause an IndexError.
-    new_path = [[] for _ in range(len(naming))]
-    for i in range(len(path)):
-        index = np.where(naming == path[i][2])[0][0]
-        new_path[index].append(path[i])
 
     # read PSTH for each event and make the average of it. Save the final output to the group folder.
     wrote_psth = False
-    for i in range(len(new_path)):
+    for group_basename in sorted(entries_by_group_basename):
+        group_event = event + "_" + recording_site_from_preprocessed_label(group_basename)
         psth, psth_bins = [], []
         columns = []
         bin_columns = []
-        session_entries = new_path[i]
-        for j in range(len(session_entries)):
-            psth_path = Path(session_entries[j][0]) / (session_entries[j][1] + f"_{session_entries[j][2]}.h5")
+        for member_label, run_folder, run_basename in entries_by_group_basename[group_basename]:
+            run_event = event + "_" + recording_site_from_preprocessed_label(run_basename)
+            psth_path = Path(run_folder) / (run_event + f"_{run_basename}.h5")
             if not psth_path.exists():
                 continue
-            else:
-                # read_Df arguments are filepath, event, name
-                df = read_Df(session_entries[j][0], session_entries[j][1], session_entries[j][2])
-                column_names = list(df.columns)
-                regex = re.compile("bin_[(]")
-                bin_columns = [column_names[i] for i in range(len(column_names)) if regex.match(column_names[i])]
-                psth.append(np.asarray(df["mean"]))
-                columns.append(member_labels[str(session_entries[j][0])])
-                if len(bin_columns) > 0:
-                    psth_bins.append(df[bin_columns])
+            df = read_Df(run_folder, run_event, run_basename)
+            column_names = list(df.columns)
+            regex = re.compile("bin_[(]")
+            bin_columns = [column_names[i] for i in range(len(column_names)) if regex.match(column_names[i])]
+            psth.append(np.asarray(df["mean"]))
+            columns.append(member_label)
+            if len(bin_columns) > 0:
+                psth_bins.append(df[bin_columns])
 
         if len(psth) == 0:
             logger.warning(
                 "No PSTH files found for event %r (basename %r, selectForComputePsth=%r) across the selected folders; "
                 "skipping average for this event.",
                 event,
-                session_entries[0][2],
+                group_basename,
                 selectForComputePsth,
             )
             continue
@@ -137,82 +114,62 @@ def average_psth_for_group(
         timestamps = np.asarray(df["timestamps"]).reshape(1, -1)
         psth = np.concatenate((psth, timestamps), axis=0)
         columns = columns + ["timestamps"]
-        create_Df_for_psth(run_folder, session_entries[j][1], session_entries[j][2], psth, columns=columns)
+        create_Df_for_psth(group_folder, group_event, group_basename, psth, columns=columns)
         wrote_psth = True
 
     # read PSTH peak and area for each event and combine them. Save the final output to an average folder
-    for i in range(len(new_path)):
+    for group_basename in sorted(entries_by_group_basename):
+        group_name = event + "_" + recording_site_from_preprocessed_label(group_basename) + "_" + group_basename
         peak_area_frames = []
         row_indices = []
-        session_entries = new_path[i]
-        for j in range(len(session_entries)):
-            peak_auc_path = Path(session_entries[j][0]) / (
-                "peak_AUC_" + session_entries[j][1] + "_" + session_entries[j][2] + ".h5"
-            )
-            if not peak_auc_path.exists():
+        for _, run_folder, run_basename in entries_by_group_basename[group_basename]:
+            run_name = event + "_" + recording_site_from_preprocessed_label(run_basename) + "_" + run_basename
+            if not (Path(run_folder) / ("peak_AUC_" + run_name + ".h5")).exists():
                 continue
-            else:
-                df = read_Df_area_peak(session_entries[j][0], session_entries[j][1] + "_" + session_entries[j][2])
-                peak_area_frames.append(df)
-                row_indices.append(list(df.index))
+            df = read_Df_area_peak(run_folder, run_name)
+            peak_area_frames.append(df)
+            row_indices.append(list(df.index))
 
         if len(peak_area_frames) == 0:
             logger.warning(
                 "No peak/AUC files found for event %r (basename %r) across the selected folders; skipping peak/AUC "
                 "average for this event.",
                 event,
-                session_entries[0][2],
+                group_basename,
             )
             continue
         row_indices = list(np.concatenate(row_indices))
         new_df = pd.concat(peak_area_frames, axis=0)
-        new_df.to_csv(
-            Path(run_folder) / f"peak_AUC_{session_entries[j][1]}_{session_entries[j][2]}.csv",
-            index=row_indices,
-        )
-        new_df.to_hdf(
-            Path(run_folder) / f"peak_AUC_{session_entries[j][1]}_{session_entries[j][2]}.h5",
-            key="df",
-            mode="w",
-            index=row_indices,
-        )
+        new_df.to_csv(Path(group_folder) / f"peak_AUC_{group_name}.csv", index=row_indices)
+        new_df.to_hdf(Path(group_folder) / f"peak_AUC_{group_name}.h5", key="df", mode="w", index=row_indices)
 
-    # read cross-correlation files and combine them. Save the final output to an average folder
-    type = []
-    for i in range(len(member_run_folders)):
-        _, session_types = getCorrCombinations(member_run_folders[i], inputParameters)
-        type.append(session_types)
-
-    type = np.unique(np.array(type))
-    for i in range(len(type)):
-        corr = []
-        columns = []
-        df = None
-        for j in range(len(member_run_folders)):
-            corr_info, _ = getCorrCombinations(member_run_folders[j], inputParameters)
+    # Each member's cross-correlations between two of its covered sites, bucketed by the name
+    # the pair takes in the group.
+    correlations_by_group_name = {}
+    for member, member_label in zip(members, member_labels, strict=True):
+        corr_info, session_types = getCorrCombinations(member.run_folder, inputParameters)
+        group_sites = member.group_sites(corr_info)
+        correlation_folder = Path(member.run_folder) / "cross_correlation_output"
+        for correlation_type in session_types:
             for k in range(1, len(corr_info)):
-                correlation_folder = Path(member_run_folders[j]) / "cross_correlation_output"
-                name = type[i] + "_" + corr_info[k - 1] + "_" + corr_info[k]
-                if not (correlation_folder / ("corr_" + event + "_" + name + ".h5")).exists():
+                first_site, second_site = corr_info[k - 1], corr_info[k]
+                if first_site not in group_sites or second_site not in group_sites:
                     continue
-                else:
-                    df = read_Df(correlation_folder, "corr_" + event, name)
-                    corr.append(df["mean"])
-                    columns.append(member_labels[str(member_run_folders[j])])
+                run_name = correlation_type + "_" + first_site + "_" + second_site
+                if not (correlation_folder / ("corr_" + event + "_" + run_name + ".h5")).exists():
+                    continue
+                group_name = correlation_type + "_" + group_sites[first_site] + "_" + group_sites[second_site]
+                correlations_by_group_name.setdefault(group_name, []).append(
+                    (member_label, read_Df(correlation_folder, "corr_" + event, run_name))
+                )
 
-        if not isinstance(df, pd.DataFrame):
-            break
-
-        corr = np.array(corr)
-        timestamps = np.array(df["timestamps"]).reshape(1, -1)
+    for group_name, correlations in sorted(correlations_by_group_name.items()):
+        corr = np.array([df["mean"] for _, df in correlations])
+        timestamps = np.array(correlations[-1][1]["timestamps"]).reshape(1, -1)
         corr = np.concatenate((corr, timestamps), axis=0)
-        columns.append("timestamps")
+        columns = [member_label for member_label, _ in correlations] + ["timestamps"]
         create_Df_for_psth(
-            make_dir_for_cross_correlation(run_folder),
-            "corr_" + event,
-            type[i] + "_" + corr_info[k - 1] + "_" + corr_info[k],
-            corr,
-            columns=columns,
+            make_dir_for_cross_correlation(group_folder), "corr_" + event, group_name, corr, columns=columns
         )
 
     logger.info("Group of data averaged.")

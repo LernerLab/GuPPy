@@ -14,9 +14,12 @@ import panel as pn
 
 from .frontend_utils import browser_root, default_root_path
 from ..utils.completed_steps import record_step_completion
+from ..utils.session_table import group_members_for_run_folders
 from ..utils.utils import (
     GROUP_MEMBERS_FILENAME,
+    GroupMember,
     group_folder_for_group,
+    group_member_run_folders,
     is_group_folder,
     read_group_members,
     validate_group_name,
@@ -43,13 +46,22 @@ class GroupLabelingPage:
     selected_group_folders : list of str
         Group directories selected on the homepage. Used only to open the edit browser
         near a group already in play; editing never depends on this being non-empty.
+    output_root_folder : str, optional
+        The project's output root folder. When its session table lists a session on one row
+        per animal, each of that session's runs joins the group as one member per animal.
     on_saved : callable, optional
         Called with no arguments after a group is saved.
     """
 
     def __init__(
-        self, *, start_path: str, selected_group_folders: list[str], on_saved: Callable[[], None] | None = None
+        self,
+        *,
+        start_path: str,
+        selected_group_folders: list[str],
+        output_root_folder: str | None = None,
+        on_saved: Callable[[], None] | None = None,
     ) -> None:
+        self.output_root_folder = output_root_folder
         self.on_saved = on_saved
         self.start_path = start_path if start_path and Path(start_path).is_dir() else default_root_path()
         self.selected_group_folders = list(selected_group_folders)
@@ -173,7 +185,7 @@ group — run **Group Analysis** afterwards to compute the averages.
             return
         if not (Path(selected[0]) / GROUP_MEMBERS_FILENAME).exists():
             return
-        self._show_members(read_group_members(group_folder=selected[0]))
+        self._show_members(group_member_run_folders(members=read_group_members(group_folder=selected[0])))
 
     def _show_members(self, member_run_folders: list[str]) -> None:
         """Load members into the browser so they appear in its selected pane.
@@ -223,7 +235,13 @@ group — run **Group Analysis** afterwards to compute the averages.
             group_folder = self._resolve_group_folder()
             member_run_folders = list(self.members_selector.value or [])
             validate_group_member_run_folders(member_run_folders=member_run_folders)
-            save_group_definition(group_folder=group_folder, member_run_folders=member_run_folders)
+            if self.output_root_folder:
+                members = group_members_for_run_folders(
+                    run_folders=member_run_folders, output_root_folder=self.output_root_folder
+                )
+            else:
+                members = [GroupMember(run_folder=run_folder) for run_folder in member_run_folders]
+            save_group_definition(group_folder=group_folder, members=members)
         except ValueError as error:
             self.alert.object = str(error)
             self.alert.visible = True
@@ -249,7 +267,7 @@ group — run **Group Analysis** afterwards to compute the averages.
         return template
 
 
-def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -> None:
+def save_group_definition(*, group_folder: str, members: list[GroupMember]) -> None:
     """Create a group directory holding its membership manifest and the Label Groups completion record.
 
     The directory carries no averaged results until the Group Analysis step runs against
@@ -259,10 +277,10 @@ def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -
     ----------
     group_folder : str
         Path of the group output directory.
-    member_run_folders : list of str
-        Output (run) directories to record as the group's members.
+    members : list of GroupMember
+        The group's members.
     """
     Path(group_folder).mkdir(parents=True, exist_ok=True)
-    write_group_members(group_folder=group_folder, member_run_folders=member_run_folders)
+    write_group_members(group_folder=group_folder, members=members)
     record_step_completion(folders=[group_folder], step="label_groups")
-    logger.info("Group definition saved at %s with %s member run(s).", group_folder, len(member_run_folders))
+    logger.info("Group definition saved at %s with %s member(s).", group_folder, len(members))

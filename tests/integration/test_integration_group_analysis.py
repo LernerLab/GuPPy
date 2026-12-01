@@ -400,3 +400,72 @@ class TestGroupTonicAndCovariateTables:
                 filepath=member_run_folders[0], recording_site=COVARIATE_RECORDING_SITE
             )
         )
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_analysis_two_animals_in_one_session(copied_sessions):
+    """A session holding two animals joins a group as one member per animal.
+
+    The second session's two fibers stand for two animals recorded together, labeled
+    ``dms_a`` and ``dms_b``. Its two session-table rows name each animal's site and give it
+    the group name ``dms``, so both are averaged with the first session's ``dms`` as three
+    members of one recording site.
+    """
+    base_dir, selected_folders = copied_sessions
+    single_session, pair_session = selected_folders
+    store_id_to_store_label = {
+        single_session: {"Dv1A": "control_dms", "Dv2A": "signal_dms", "PrtN": "port_entries"},
+        pair_session: {
+            "Dv1A": "control_dms_a",
+            "Dv2A": "signal_dms_a",
+            "Dv3B": "control_dms_b",
+            "Dv4B": "signal_dms_b",
+            "PrtN": "port_entries",
+        },
+    }
+    for session_folder in selected_folders:
+        step1(
+            base_dir=base_dir,
+            selected_folders=[session_folder],
+            store_id_to_store_label=store_id_to_store_label[session_folder],
+        )
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    step4(**common_kwargs, selected_runs=selected_runs)
+
+    output_root_folder = default_output_root_folder(base_dir=base_dir)
+    single_name, pair_name = Path(single_session).name, Path(pair_session).name
+    (Path(output_root_folder) / "guppy_session_table.csv").write_text(
+        "session,subject,recording_sites\n"
+        f"{single_name},mouse1,\n"
+        f"{pair_name},mouse2,dms_a=dms\n"
+        f"{pair_name},mouse3,dms_b=dms\n"
+    )
+    single_run, pair_run = (locate_run_folder(session=folder) for folder in selected_folders)
+    label_groups(
+        member_run_folders=[single_run, pair_run],
+        destination_directory=base_dir,
+        group_name="pairs",
+        output_root_folder=output_root_folder,
+    )
+    group_analysis(base_dir=base_dir, selected_group_folders=[Path(base_dir) / "pairs_group"])
+
+    group_directory = Path(base_dir) / "pairs_group"
+    assert sorted(path.name for path in group_directory.glob("port_entries_*.h5")) == [
+        "port_entries_dms_z_score_dms.h5"
+    ]
+    group_psth = pd.read_hdf(group_directory / "port_entries_dms_z_score_dms.h5", key="df")
+    single_label = output_label_under(path=single_run, root=output_root_folder)
+    pair_label = output_label_under(path=pair_run, root=output_root_folder)
+    member_columns = [single_label, f"{pair_label} (dms_a)", f"{pair_label} (dms_b)"]
+    for column, run_folder, site in zip(
+        member_columns, [single_run, pair_run, pair_run], ["dms", "dms_a", "dms_b"], strict=True
+    ):
+        member_psth = pd.read_hdf(Path(run_folder) / f"port_entries_{site}_z_score_{site}.h5", key="df")
+        np.testing.assert_allclose(group_psth[column].values, member_psth["mean"].values)
+    np.testing.assert_allclose(group_psth["mean"].values, group_psth[member_columns].mean(axis=1).values)
+
+    stores = pd.read_csv(group_directory / "storesList.csv", header=None).values
+    assert sorted(stores[1]) == ["control_dms", "control_dms", "port_entries", "signal_dms", "signal_dms"]

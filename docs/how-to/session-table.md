@@ -32,11 +32,16 @@ whole project.
 **Remove Column** deletes a column you added, along with its values. The `session` column cannot be
 edited or removed.
 
+If a session folder holds several animals recorded together, check its row and click **Split Checked
+Rows** to give each animal a row of its own, then name each row's recording sites in the
+`recording_sites` column. See
+[Sessions holding several animals](group-analysis.md#sessions-holding-several-animals).
+
 ## Editing the table elsewhere
 
 `guppy_session_table.csv` is an ordinary CSV, and the file is what GuPPy reads. You can fill it in
 a spreadsheet program, or write it from a script, as long as it keeps a `session` column that lists
-each session once. Every value is read back as the text you wrote. Reopen the Session Table page
+each session once, or once per animal with a `recording_sites` column. Every value is read back as the text you wrote. Reopen the Session Table page
 after editing the file elsewhere, since saving from a page opened earlier writes over those edits.
 
 GuPPy never removes a row. A session whose folder has been moved or deleted keeps its row and its

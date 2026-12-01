@@ -38,7 +38,7 @@ One file sits directly in the `output_root_folder`:
 |------|------------|
 | `guppy_session_table.csv` | the Session Table step |
 
-The session table has one row per session folder selected for the project, now or on an earlier visit to the Session Table page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and never removes one. See [Record what each session is](../how-to/session-table.md).
+The session table has one row per session folder selected for the project, now or on an earlier visit to the Session Table page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. A session holding several animals is listed once per animal, and each of its rows names the animal's recording sites in a `recording_sites` column, written `DMS_A=DMS; NAc_A=NAc` (each run site, then `=` and the name it takes in groups; a site without `=` keeps its name). An empty `recording_sites` cell covers every site of the session. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and never removes one. See [Record what each session is](../how-to/session-table.md).
 
 ---
 
@@ -306,11 +306,11 @@ A group directory is named `<group_name>_group` and sits in the destination dire
 
 | File | Contents |
 |------|----------|
-| `group_members.json` | The run folders this group averaged, in averaging order |
+| `group_members.json` | The members this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
 | `completed_steps.json` | When Label Groups and Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
-| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
+| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
 | `freqAndAmp_<metric>.h5` and `.csv` | One row per member run |
 | `cross_correlation_output/corr_<event>_<metric-prefix>_<siteA>_<siteB>.h5` | One column per member run |
@@ -320,9 +320,9 @@ A group directory is named `<group_name>_group` and sits in the destination dire
 | `group_covariate_correlations_<site>.h5` and `.csv` | Every member's covariate correlations |
 | `group_covariate_correlations_summary_<site>.h5` and `.csv` | Covariate correlations summarized across members |
 
-The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member run, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
+The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
 
-`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. It is the group's definition: the Label Groups step writes it, and the Group Analysis step reads it to know what to average. A group directory holding only this file and `completed_steps.json` is a defined group with no results yet, in the same way a run folder holds `storesList.csv` before Step 2 fills it.
+`group_members.json` has a single key, `member_run_folders`, listing the group's members. A member covering every recording site of its run is the run's absolute path. A member covering only one animal's sites of a run holding several is `{"run_folder": <absolute path>, "recording_sites": {<run site>: <group site>, ...}}`, and its results are read from those run sites and written under the group site names. Each group site is averaged over the members that record it. It is the group's definition: the Label Groups step writes it, and the Group Analysis step reads it to know what to average. A group directory holding only this file and `completed_steps.json` is a defined group with no results yet, in the same way a run folder holds `storesList.csv` before Step 2 fills it.
 
 Because the step averages what its members already hold, `storesList.csv` lists only the events a PSTH was actually written for. An event that no member recorded is dropped rather than listed.
 

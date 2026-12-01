@@ -12,7 +12,7 @@ from guppy.utils.completed_steps import (
     record_step_completion,
     summarize_step,
 )
-from guppy.utils.utils import write_group_members
+from guppy.utils.utils import GroupMember, write_group_members
 
 
 def at_hour(hour: int) -> datetime:
@@ -80,7 +80,9 @@ class TestReadGroupCompletedSteps:
         write_record(run_folders[1], {"psth": at_hour(12)})
         group_folder = tmp_path / "control_group"
         group_folder.mkdir()
-        write_group_members(group_folder=str(group_folder), member_run_folders=[str(f) for f in run_folders])
+        write_group_members(
+            group_folder=str(group_folder), members=[GroupMember(run_folder=str(f)) for f in run_folders]
+        )
         write_record(group_folder, {"label_groups": at_hour(8), "group_analysis": at_hour(11)})
 
         assert read_group_completed_steps(group_folder=str(group_folder)) == {

@@ -1330,6 +1330,7 @@ def label_groups(
     member_run_folders: Iterable[str],
     destination_directory: str,
     group_name: str,
+    output_root_folder: str | None = None,
 ) -> None:
     """Define a group headlessly, as the Label Groups page does.
 
@@ -1345,6 +1346,9 @@ def label_groups(
         Directory the group output directory is written into.
     group_name : str
         Name of the group. Becomes the ``<group_name>_group`` directory name.
+    output_root_folder : str, optional
+        The project's output root folder, whose session table splits a session holding
+        several animals into one member per animal.
 
     Raises
     ------
@@ -1353,7 +1357,13 @@ def label_groups(
         the page's alert).
     """
     destination = str(Path(destination_directory).resolve())
-    page = build_group_labeling_page(inputParameters={"abspath": destination, "selected_group_folders": []})
+    page = build_group_labeling_page(
+        inputParameters={
+            "abspath": destination,
+            "selected_group_folders": [],
+            "output_root_folder": output_root_folder,
+        }
+    )
     page.group_name.value = group_name
     page.destination_selector.value = [destination]
     page.members_selector.value = [str(Path(run_folder).resolve()) for run_folder in member_run_folders]

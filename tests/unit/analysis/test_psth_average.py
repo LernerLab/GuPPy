@@ -11,6 +11,7 @@ from guppy.analysis.psth_utils import (
     create_Df_for_cross_correlation,
     create_Df_for_psth,
 )
+from guppy.utils.utils import GroupMember
 
 
 def test_psth_shape_check_all_same_length_returns_unchanged():
@@ -122,7 +123,7 @@ def test_average_psth_for_group_averages_the_members_means(tmp_path, group_folde
 
     input_parameters = {"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)}
     wrote_psth = average_psth_for_group(
-        member_run_folders=[str(session1), str(session2)],
+        members=[GroupMember(run_folder=str(session1)), GroupMember(run_folder=str(session2))],
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters=input_parameters,
@@ -152,7 +153,7 @@ def test_average_psth_for_group_writes_into_the_given_group_folder(tmp_path, gro
     )
 
     average_psth_for_group(
-        member_run_folders=[str(session)],
+        members=[GroupMember(run_folder=str(session))],
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -169,7 +170,7 @@ def test_average_psth_for_group_reports_false_when_no_member_has_the_event(tmp_p
     (session / "z_score_dms.hdf5").touch()
 
     wrote_psth = average_psth_for_group(
-        member_run_folders=[str(session)],
+        members=[GroupMember(run_folder=str(session))],
         event="event_never_recorded",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -199,7 +200,7 @@ def test_average_psth_for_group_dff_mode_averages_the_dff_files(tmp_path, group_
     )
 
     wrote_psth = average_psth_for_group(
-        member_run_folders=[str(session1), str(session2)],
+        members=[GroupMember(run_folder=str(session1)), GroupMember(run_folder=str(session2))],
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "dff", "output_root_folder": str(tmp_path)},
@@ -226,7 +227,7 @@ def test_average_psth_for_group_both_modes_averages_z_score_and_dff(tmp_path, gr
     )
 
     wrote_psth = average_psth_for_group(
-        member_run_folders=[str(session)],
+        members=[GroupMember(run_folder=str(session))],
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "both", "output_root_folder": str(tmp_path)},
@@ -260,7 +261,7 @@ def test_average_psth_for_group_averages_the_members_cross_correlations(tmp_path
         )
 
     average_psth_for_group(
-        member_run_folders=[str(session1), str(session2)],
+        members=[GroupMember(run_folder=str(session1)), GroupMember(run_folder=str(session2))],
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -300,7 +301,7 @@ def test_average_psth_for_group_handles_non_overlapping_stores_without_indexerro
     create_Df_for_psth(str(session2), "event_lever_regionB", "z_score_regionB", psth, columns=columns)
 
     average_psth_for_group(
-        member_run_folders=[str(session1), str(session2)],
+        members=[GroupMember(run_folder=str(session1)), GroupMember(run_folder=str(session2))],
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -308,3 +309,111 @@ def test_average_psth_for_group_handles_non_overlapping_stores_without_indexerro
 
     assert (group_folder / "event_lever_regionA_z_score_regionA.h5").exists()
     assert (group_folder / "event_lever_regionB_z_score_regionB.h5").exists()
+
+
+def test_average_psth_for_group_pools_two_animals_of_one_run_with_another_runs_site(tmp_path, group_folder):
+    """Each animal of a two-animal run is its own member, averaged with a single-animal run's site."""
+    pair = tmp_path / "pair" / "output_1"
+    single = tmp_path / "single" / "output_1"
+    pair.mkdir(parents=True)
+    single.mkdir(parents=True)
+    (pair / "z_score_dms_a.hdf5").touch()
+    (pair / "z_score_dms_b.hdf5").touch()
+    (single / "z_score_dms.hdf5").touch()
+
+    columns = ["trial1", "timestamps"]
+    timestamps = [0.0, 1.0, 2.0]
+    create_Df_for_psth(
+        str(pair), "event_lever_dms_a", "z_score_dms_a", np.array([[1.0, 1.0, 1.0], timestamps]), columns=columns
+    )
+    create_Df_for_psth(
+        str(pair), "event_lever_dms_b", "z_score_dms_b", np.array([[2.0, 2.0, 2.0], timestamps]), columns=columns
+    )
+    create_Df_for_psth(
+        str(single), "event_lever_dms", "z_score_dms", np.array([[6.0, 6.0, 6.0], timestamps]), columns=columns
+    )
+
+    wrote_psth = average_psth_for_group(
+        members=[
+            GroupMember(run_folder=str(pair), recording_sites={"dms_a": "dms"}),
+            GroupMember(run_folder=str(pair), recording_sites={"dms_b": "dms"}),
+            GroupMember(run_folder=str(single)),
+        ],
+        event="event_lever",
+        group_folder=str(group_folder),
+        inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
+    )
+
+    assert wrote_psth is True
+    assert sorted(path.name for path in group_folder.iterdir()) == ["event_lever_dms_z_score_dms.h5"]
+    result = pd.read_hdf(group_folder / "event_lever_dms_z_score_dms.h5", key="df", mode="r")
+    np.testing.assert_allclose(result["pair/output_1 (dms_a)"].values, np.array([1.0, 1.0, 1.0]))
+    np.testing.assert_allclose(result["pair/output_1 (dms_b)"].values, np.array([2.0, 2.0, 2.0]))
+    np.testing.assert_allclose(result["single/output_1"].values, np.array([6.0, 6.0, 6.0]))
+    # Three members, not two runs: mean of [1, 2, 6] = 3
+    np.testing.assert_allclose(result["mean"].values, np.full(3, 3.0), atol=1e-6)
+
+
+def test_average_psth_for_group_correlates_only_sites_of_one_animal(tmp_path, group_folder):
+    """A two-animal run's cross-animal correlation is left out; each animal's own pair is renamed."""
+    pair = tmp_path / "pair" / "output_1"
+    pair.mkdir(parents=True)
+    correlation_folder = pair / "cross_correlation_output"
+    correlation_folder.mkdir()
+    for site in ["dms_a", "dms_b", "nac_a"]:
+        (pair / f"z_score_{site}.hdf5").touch()
+    # Three sites give the circular pairs (dms_a, dms_b), (dms_b, nac_a) and (nac_a, dms_a).
+    for name, value in [("dms_a_dms_b", 1.0), ("dms_b_nac_a", 2.0), ("nac_a_dms_a", 3.0)]:
+        create_Df_for_cross_correlation(
+            str(correlation_folder),
+            "corr_event_lever",
+            "z_score_" + name,
+            np.array([[value, value, value], [0.0, 1.0, 2.0]]),
+            columns=["trial1", "timestamps"],
+        )
+
+    average_psth_for_group(
+        members=[GroupMember(run_folder=str(pair), recording_sites={"nac_a": "nac", "dms_a": "dms"})],
+        event="event_lever",
+        group_folder=str(group_folder),
+        inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
+    )
+
+    assert sorted(path.name for path in (group_folder / "cross_correlation_output").iterdir()) == [
+        "corr_event_lever_z_score_nac_dms.h5"
+    ]
+    averaged = pd.read_hdf(
+        group_folder / "cross_correlation_output" / "corr_event_lever_z_score_nac_dms.h5", key="df", mode="r"
+    )
+    np.testing.assert_allclose(averaged["mean"].values, np.full(3, 3.0), atol=1e-6)
+
+
+def test_average_psth_for_group_keeps_each_correlated_pair_in_its_own_file(tmp_path, group_folder):
+    """With three recording sites, each correlated pair is averaged into a file of its own."""
+    session = tmp_path / "session1" / "output_1"
+    session.mkdir(parents=True)
+    correlation_folder = session / "cross_correlation_output"
+    correlation_folder.mkdir()
+    for site in ["a", "b", "c"]:
+        (session / f"z_score_{site}.hdf5").touch()
+    for name, value in [("a_b", 1.0), ("b_c", 2.0), ("c_a", 3.0)]:
+        create_Df_for_cross_correlation(
+            str(correlation_folder),
+            "corr_event_lever",
+            "z_score_" + name,
+            np.array([[value, value, value], [0.0, 1.0, 2.0]]),
+            columns=["trial1", "timestamps"],
+        )
+
+    average_psth_for_group(
+        members=[GroupMember(run_folder=str(session))],
+        event="event_lever",
+        group_folder=str(group_folder),
+        inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
+    )
+
+    for name, value in [("a_b", 1.0), ("b_c", 2.0), ("c_a", 3.0)]:
+        averaged = pd.read_hdf(
+            group_folder / "cross_correlation_output" / f"corr_event_lever_z_score_{name}.h5", key="df", mode="r"
+        )
+        np.testing.assert_allclose(averaged["session1/output_1"].values, np.full(3, value), atol=1e-6)

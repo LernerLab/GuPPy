@@ -6,13 +6,17 @@ import pytest
 from guppy.utils.session_table import (
     SESSION_TABLE_FILENAME,
     add_sessions,
+    group_members_for_run_folders,
+    parse_recording_sites,
     read_session_table,
     session_folder,
     session_key,
     session_table_path,
+    split_rows,
     update_session_table,
     write_session_table,
 )
+from guppy.utils.utils import GroupMember
 
 
 @pytest.fixture
@@ -123,6 +127,15 @@ class TestReadSessionTable:
             ("subject\nmouse1\n", "has no 'session' column"),
             ("session,subject\na,mouse1\na,mouse2\n", r"lists these sessions more than once: \['a'\]"),
             ("session,subject\n,mouse1\n", "has a row with an empty 'session' value"),
+            (
+                "session,subject,recording_sites\na,mouse1,DMS_A=DMS\na,mouse2,\n",
+                "has 2 rows for session 'a', but not every one names its 'recording_sites'",
+            ),
+            (
+                "session,subject,recording_sites\na,mouse1,DMS_A\na,mouse2,DMS_A=DMS\n",
+                r"gives recording sites \['DMS_A'\] of session 'a' to more than one row",
+            ),
+            ("session,recording_sites\na,DMS_A==DMS\n", "unreadable entry 'DMS_A==DMS'"),
         ],
     )
     def test_rejects_an_invalid_table(self, output_root, contents, message):
@@ -161,3 +174,90 @@ def test_add_sessions_appends_only_unlisted_sessions_sorted():
 
     expected = pd.DataFrame({"session": ["b", "a", "c"], "subject": ["mouse1", "", ""]})
     pd.testing.assert_frame_equal(result, expected)
+
+
+class TestParseRecordingSites:
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            ("", None),
+            ("  ", None),
+            ("DMS_A", {"DMS_A": "DMS_A"}),
+            ("DMS_A=DMS", {"DMS_A": "DMS"}),
+            (" DMS_A = DMS ; NAc_A=NAc", {"DMS_A": "DMS", "NAc_A": "NAc"}),
+        ],
+    )
+    def test_parses(self, value, expected):
+        assert parse_recording_sites(value=value) == expected
+
+    @pytest.mark.parametrize(
+        "value, message",
+        [
+            ("DMS_A;;NAc_A", "unreadable entry ''"),
+            ("DMS_A=", "unreadable entry 'DMS_A='"),
+            ("=DMS", "unreadable entry '=DMS'"),
+            ("DMS_A=DMS; DMS_A=NAc", "lists recording site 'DMS_A' twice"),
+            ("DMS_A=DMS; DMS_B=DMS", "gives two recording sites the same name"),
+        ],
+    )
+    def test_rejects(self, value, message):
+        with pytest.raises(ValueError, match=message):
+            parse_recording_sites(value=value)
+
+
+def test_a_session_split_into_one_row_per_animal_round_trips(output_root):
+    output_root.mkdir()
+    table = pd.DataFrame(
+        {
+            "session": ["pair", "pair", "single"],
+            "subject": ["mouse1", "mouse2", "mouse3"],
+            "recording_sites": ["DMS_A=DMS", "DMS_B=DMS", ""],
+        }
+    )
+
+    write_session_table(output_root_folder=str(output_root), table=table)
+
+    pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), table)
+
+
+def test_split_rows_copies_each_row_below_itself_and_adds_the_recording_sites_column():
+    table = pd.DataFrame({"session": ["a", "b", "c"], "subject": ["mouse1", "mouse2", "mouse3"]})
+
+    result = split_rows(table=table, rows=[0, 2])
+
+    expected = pd.DataFrame(
+        {
+            "session": ["a", "a", "b", "c", "c"],
+            "subject": ["mouse1", "mouse1", "mouse2", "mouse3", "mouse3"],
+            "recording_sites": ["", "", "", "", ""],
+        }
+    )
+    pd.testing.assert_frame_equal(result, expected)
+
+
+class TestGroupMembersForRunFolders:
+    def test_every_run_is_one_member_without_a_session_table(self, output_root):
+        run_folder = str(output_root / "pair" / "output_1")
+
+        members = group_members_for_run_folders(run_folders=[run_folder], output_root_folder=str(output_root))
+
+        assert members == [GroupMember(run_folder=run_folder)]
+
+    def test_a_run_of_a_split_session_is_one_member_per_row(self, output_root):
+        output_root.mkdir()
+        (output_root / SESSION_TABLE_FILENAME).write_text(
+            "session,subject,recording_sites\n"
+            "shared/pair,mouse1,DMS_A=DMS; NAc_A=NAc\n"
+            "shared/pair,mouse2,DMS_B=DMS\n"
+            "single,mouse3,\n"
+        )
+        pair_run = str(output_root / "shared" / "pair" / "output_1")
+        single_run = str(output_root / "single" / "output_1")
+
+        members = group_members_for_run_folders(run_folders=[single_run, pair_run], output_root_folder=str(output_root))
+
+        assert members == [
+            GroupMember(run_folder=single_run),
+            GroupMember(run_folder=pair_run, recording_sites={"DMS_A": "DMS", "NAc_A": "NAc"}),
+            GroupMember(run_folder=pair_run, recording_sites={"DMS_B": "DMS"}),
+        ]
