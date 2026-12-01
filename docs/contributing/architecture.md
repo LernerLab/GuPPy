@@ -166,7 +166,11 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 
 Saving the parameters is not a step of its own. `orchestration/save_parameters.py` is called by each
 worker, so `GuPPyParamtersUsed.json` in an output folder always reflects the configuration that
-produced it.
+produced it. It also saves each selected run name's parameters as
+`<output root folder>/parameter_sets/<run name>.json`. When the selected run names carry two or
+more saved sets, `split_by_parameter_set` in `orchestration/parameter_sets.py` divides a step's input
+parameters into one copy per run name, and the Preprocess, Remove Artifacts, transient and PSTH
+workers run once per copy.
 
 Each step that leaves results on disk also records when it finished in the `completed_steps.json` of
 every folder it worked on, through `utils/completed_steps.py`. A worker clears its entry when it
