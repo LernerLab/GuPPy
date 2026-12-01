@@ -82,7 +82,9 @@ them all.
 2. Under **Values That Differ by Session**, pick the session-table column each
    per-session field is read from. The session table is the project's
    `guppy_session_table.csv` in the output root folder, one row per session,
-   with columns of your own such as the subject, its sex and its date of birth.
+   with columns of your own such as the subject, its sex and its date of birth;
+   see [Record what each session is](session-table.md). Columns added to the
+   table appear here the next time you open Input Metadata.
    For example, read *Subject ID* from a `subject` column and *Sex* from a
    `sex` column, and every session exports with its own subject. A session
    whose cell is empty, and every field with no column picked, uses the value
