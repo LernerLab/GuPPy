@@ -15,16 +15,23 @@ Run from the project root:
 
 import socket
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 import panel as pn
 from playwright.sync_api import sync_playwright
 
 from guppy.frontend.frontend_utils import scanPortsAndFind
-from guppy.orchestration.metadata import build_metadata_template
+from guppy.orchestration.metadata import (
+    MetadataSession,
+    build_metadata_template,
+    metadata_yaml_path,
+)
 from guppy.utils.nwb_metadata import (
     Channel,
     build_metadata_dict,
+    dump_yaml,
     load_yaml,
     parse_metadata_dict,
 )
@@ -73,11 +80,18 @@ def main() -> None:
         }
         metadata = build_metadata_dict(devices=devices, channel_rows=rows, scalars=scalars, channels=channels)
 
-    template = build_metadata_template(
-        session_label="Photo_63 (1)",
+    # The form opens on the project's saved metadata, so the prefill goes through a scratch project.
+    output_root_folder = tempfile.mkdtemp()
+    dump_yaml(metadata=metadata, path=metadata_yaml_path(output_root_folder=output_root_folder))
+    session = MetadataSession(
+        session_path=str(Path(output_root_folder) / "Photo_63"),
+        run_folder=str(Path(output_root_folder) / "Photo_63" / "output_1"),
+        label="Photo_63 (1)",
         channels=channels,
-        metadata=metadata,
-        metadata_yaml_path="/tmp/nwb_metadata.yaml",
+        require_session_start_time=False,
+    )
+    template = build_metadata_template(
+        sessions=[session], input_root_folder=output_root_folder, output_root_folder=output_root_folder
     )
     port = scanPortsAndFind(start_port=5000, end_port=5200)
     pn.serve(template, port=port, show=False, threaded=True)

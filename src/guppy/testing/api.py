@@ -28,7 +28,7 @@ from guppy.orchestration.group_analysis import run_group_analysis_step
 from guppy.orchestration.group_labeling import build_group_labeling_page
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.import_custom_events import orchestrate_custom_events_page
-from guppy.orchestration.metadata import build_metadata_templates
+from guppy.orchestration.metadata import orchestrate_metadata_page
 from guppy.orchestration.preprocess import extractTsAndSignal, removeArtifactsFromSignal
 from guppy.orchestration.psth import psthForEachStore
 from guppy.orchestration.read_raw_data import orchestrate_read_raw_data
@@ -39,6 +39,7 @@ from guppy.orchestration.store_labeling import (
 )
 from guppy.orchestration.transients import executeFindFreqAndAmp
 from guppy.orchestration.visualize import visualizeResults
+from guppy.utils import page_links
 from guppy.utils.utils import (
     discover_run_folders,
     resolve_run_folders,
@@ -1580,13 +1581,13 @@ def step6(
     """
     Run pipeline Step 6 (Input Metadata) via the Panel-backed logic, headlessly.
 
-    Builds one metadata page per selected session that needs one, without serving any of them.
-    Sessions GuPPy processed out of an NWB file are skipped entirely, as in the GUI.
+    Builds the one metadata page for every selected session that needs it, without serving it.
+    Sessions GuPPy processed out of an NWB file are left out, as in the GUI.
 
     Because nothing is served, this writes no ``nwb_metadata.yaml``; it exercises the page
     construction and the session-source resolution. Tests that need a saved metadata file should
-    build one with :func:`guppy.utils.nwb_metadata.build_metadata_dict` and
-    :func:`guppy.utils.nwb_metadata.dump_yaml`.
+    build one with :func:`guppy.utils.nwb_metadata.build_metadata_dict` and write it to
+    :func:`guppy.orchestration.metadata.metadata_yaml_path` with :func:`guppy.utils.nwb_metadata.dump_yaml`.
 
     Parameters
     ----------
@@ -1612,8 +1613,9 @@ def step6(
     input_params["combine_data"] = combine_data
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
 
-    # Build the pages the GUI would serve, without serving them
-    build_metadata_templates(inputParameters=input_params)
+    # Build the page the GUI would serve, without serving it
+    with page_links.collect():
+        orchestrate_metadata_page(input_params)
 
 
 def step7(
@@ -1627,7 +1629,7 @@ def step7(
     Run pipeline Step 7 (Export to NWB) via the Panel-backed logic, headlessly.
 
     Writes one ``.nwb`` file per selected ``(session, run)`` into that run's output directory,
-    picking up the session's ``nwb_metadata.yaml`` overlay when one is present.
+    picking up the project's ``nwb_metadata.yaml`` from the output root folder when one is present.
 
     One failed session is skipped without aborting the rest of the batch, matching the GUI. Since
     no progress channel is bound headlessly, those failures are reported only through the log --

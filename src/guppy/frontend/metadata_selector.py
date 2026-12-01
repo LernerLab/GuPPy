@@ -1,8 +1,9 @@
-"""Panel widget for editing one session's NWB metadata (channel-centric, schema-driven).
+"""Panel widget for editing the NWB metadata of every selected session at once (channel-centric, schema-driven).
 
-GuPPy fixes the fiber-photometry channels (rows) from ``storesList.csv``; the user
+GuPPy fixes the fiber-photometry channels (rows) from the sessions' ``storesList.csv`` files; the user
 annotates each channel with wavelengths and device links (dropdowns), and defines a
-device library once. Field labels, required markers, and help text come from the
+device library once. Fields that differ from one session to the next can each be read
+from a column of the project's session table. Field labels, required markers, and help text come from the
 installed ndx specs via :func:`guppy.utils.nwb_metadata.field_specs`. Structured
 widgets feed a YAML ``CodeEditor`` that is the authoritative serialized artifact.
 
@@ -23,6 +24,7 @@ from ..utils.nwb_metadata import (
     CATEGORIES,
     CHANNEL_LINKS,
     CHANNEL_REQUIRED_LINKS,
+    PER_SESSION_KEYS,
     Channel,
     FieldSpec,
     build_metadata_dict,
@@ -30,6 +32,7 @@ from ..utils.nwb_metadata import (
     field_specs,
     loads_yaml,
     parse_metadata_dict,
+    session_table_column_mapping,
 )
 
 logger = logging.getLogger(__name__)
@@ -82,15 +85,30 @@ def _sheets(required: bool) -> list[str]:
 
 
 class MetadataSelector:
-    """Editor for one session's complete NWB metadata overlay."""
+    """Editor for the NWB metadata overlay shared by every selected session.
+
+    Parameters
+    ----------
+    channels : list of Channel
+        Every channel found across the selected sessions.
+    initial_metadata : dict
+        Metadata to fill the form with; empty for a blank form.
+    require_session_start_time : bool, optional
+        Whether to mark the session start time as required. Default = False.
+    session_table_columns : list of str, optional
+        The session table's own columns, offered as sources for the fields that differ by session.
+        Default = no columns.
+    """
 
     def __init__(
         self,
         channels: list[Channel],
         initial_metadata: dict,
         require_session_start_time: bool = False,
+        session_table_columns: list[str] | None = None,
     ) -> None:
         self.channels = channels
+        self.session_table_columns = session_table_columns or []
         # Only the formats whose raw files carry no recording start time make the user supply one,
         # so the required mark is per-session rather than a property of the field.
         self.required_scalars = _REQUIRED_SCALARS | ({"session_start_time"} if require_session_start_time else set())
@@ -118,6 +136,7 @@ class MetadataSelector:
         self.device_link_selects: list[tuple[pn.widgets.Select, str, bool]] = []
 
         scalar_card = self._build_scalar_section(scalars)
+        per_session_card = self._build_per_session_section(session_table_column_mapping(initial_metadata))
         library_section = self._build_device_library(devices)
         channel_card = self._build_channel_table(channel_rows)
 
@@ -178,14 +197,17 @@ class MetadataSelector:
         self.widget = pn.Column(
             pn.pane.Markdown("## NWB Metadata", sizing_mode="stretch_width"),
             style.intro_note(
-                "Provide the metadata needed to export this session to NWB. Define each piece of hardware and "
-                "biology once under <strong>Optical Hardware</strong> and <strong>Biological Reagents</strong>, link "
-                "them to each channel under <strong>Fiber Photometry Channels</strong>, then "
-                "<strong>Build &amp; Preview YAML</strong> and <strong>Save</strong>. The channels themselves are "
-                "fixed by your <code>storesList.csv</code>."
+                "Provide the metadata needed to export the selected sessions to NWB. Everything entered here "
+                "applies to every session; read the values that differ by session, such as the subject, from "
+                "your session table under <strong>Values That Differ by Session</strong>. Define each piece of "
+                "hardware and biology once under <strong>Optical Hardware</strong> and <strong>Biological "
+                "Reagents</strong>, link them to each channel under <strong>Fiber Photometry Channels</strong>, "
+                "then <strong>Build &amp; Preview YAML</strong> and <strong>Save</strong>. The channels themselves "
+                "are fixed by your <code>storesList.csv</code> files."
             ),
             load_strip,
             scalar_card,
+            per_session_card,
             library_section,
             channel_card,
             advanced_card,
@@ -201,6 +223,7 @@ class MetadataSelector:
                 channel_rows=self.get_channel_rows(),
                 scalars=self.get_scalars(),
                 channels=channels,
+                session_table_columns=self.get_session_table_columns(),
             )
         )
 
@@ -318,6 +341,81 @@ class MetadataSelector:
         by_age = self.age_or_dob.value == "Age"
         self.age.visible = by_age
         self.date_of_birth.visible = not by_age
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # Values that differ by session
+    # ------------------------------------------------------------------------------------------------------------------
+    def _build_per_session_section(self, mapping: dict[str, dict[str, str]]) -> pn.Card:
+        # One dropdown per field that can differ by session, offering the session table's columns.
+        # A column a saved mapping names stays selectable even once the table drops it, so the
+        # mapping is shown as saved and Build reports the missing column.
+        self.per_session_selects: dict[tuple[str, str], pn.widgets.Select] = {}
+        boxes = []
+        for section, keys in PER_SESSION_KEYS.items():
+            selects = []
+            for key in keys:
+                saved_column = mapping.get(section, {}).get(key, "")
+                select = pn.widgets.Select(
+                    name=style.humanize(key),
+                    options=list(dict.fromkeys(["", *self.session_table_columns, saved_column])),
+                    value=saved_column,
+                    width=_FIELD_WIDTH,
+                )
+                select.param.watch(lambda event: self._show_column_hints(), "value")
+                self.per_session_selects[(section, key)] = select
+                selects.append(select)
+            boxes.append(style.section_box("Session" if section == "NWBFile" else section, _fields(*selects)))
+        if self.session_table_columns:
+            note = (
+                "Pick the session-table column each field is read from. A session whose cell is filled uses "
+                "that value; one whose cell is empty, or a field with no column picked, uses the value entered "
+                "under <strong>Core NWB Metadata</strong>."
+            )
+        else:
+            note = (
+                "This project has no session table columns yet. Add columns such as the subject and its sex "
+                "to the session table to give each session its own values; until then every session uses the "
+                "values entered under <strong>Core NWB Metadata</strong>."
+            )
+        # Each text field's own placeholder, restored when its field stops being read from the table.
+        self.default_placeholders = {
+            key: getattr(self, key).placeholder
+            for keys in PER_SESSION_KEYS.values()
+            for key in keys
+            if isinstance(getattr(self, key), (pn.widgets.TextInput, pn.widgets.TextAreaInput))
+        }
+        self._show_column_hints()
+        return pn.Card(
+            style.help_note(note),
+            *boxes,
+            title="Values That Differ by Session",
+            collapsed=False,
+            sizing_mode="stretch_width",
+            styles=CARD_STYLES,
+        )
+
+    def _show_column_hints(self) -> None:
+        # A field read from the table says so in its placeholder, since its shared value is only
+        # the fallback for sessions whose cell is empty.
+        for (_section, key), select in self.per_session_selects.items():
+            if key in self.default_placeholders:
+                getattr(self, key).placeholder = (
+                    f"from session-table column '{select.value}'" if select.value else self.default_placeholders[key]
+                )
+
+    def get_session_table_columns(self) -> dict[str, dict[str, str]]:
+        """Return the session-table column picked for each per-session field, leaving out fields with none."""
+        mapping: dict[str, dict[str, str]] = {}
+        for (section, key), select in self.per_session_selects.items():
+            if select.value:
+                mapping.setdefault(section, {})[key] = select.value
+        return mapping
+
+    def _set_session_table_columns(self, mapping: dict[str, dict[str, str]]) -> None:
+        for (section, key), select in self.per_session_selects.items():
+            column = mapping.get(section, {}).get(key, "")
+            select.options = list(dict.fromkeys(["", *self.session_table_columns, column]))
+            select.value = column
 
     # ------------------------------------------------------------------------------------------------------------------
     # Device library
@@ -638,6 +736,7 @@ class MetadataSelector:
         """Rebuild the whole form from a saved metadata dict."""
         devices, channel_rows, scalars = parse_metadata_dict(metadata=metadata, channels=self.channels)
         self._remember_table_identity(scalars)
+        self._set_session_table_columns(session_table_column_mapping(metadata))
         # Scalars.
         self.session_description.value = scalars.get("session_description", "")
         self.identifier.value = scalars.get("identifier", "")

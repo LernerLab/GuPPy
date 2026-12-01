@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from guppy.frontend.frontend_utils import scanPortsAndFind
-from guppy.orchestration.metadata import build_metadata_template
+from guppy.orchestration.metadata import MetadataSession, build_metadata_template
 from guppy.utils.nwb_metadata import Channel
 
 
@@ -15,11 +15,15 @@ def metadata_server_url(panel_extension, ui_base_dir, tmp_path_factory):
     """Serve the Input Metadata page on a free local port (two fixed dms channels)."""
     temporary_folder = tmp_path_factory.mktemp("metadata_session")
     channels = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
-    template = build_metadata_template(
-        session_label="Photo_63 (1)",
+    session = MetadataSession(
+        session_path=str(temporary_folder / "Photo_63"),
+        run_folder=str(temporary_folder / "Photo_63" / "output_1"),
+        label="Photo_63 (1)",
         channels=channels,
-        metadata={},
-        metadata_yaml_path=str(temporary_folder / "nwb_metadata.yaml"),
+        require_session_start_time=False,
+    )
+    template = build_metadata_template(
+        sessions=[session], input_root_folder=str(temporary_folder), output_root_folder=str(temporary_folder)
     )
     port = scanPortsAndFind()
     pn.serve(template, port=port, show=False, threaded=True)

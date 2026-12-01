@@ -20,6 +20,8 @@ This module knows nothing about Panel or neuroconv. It provides:
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -98,6 +100,29 @@ def derive_channels(*, output_dir: str | Path) -> list[Channel]:
         )
         channels.append(Channel(recording_site=recording_site, role="signal", store_name=label_to_store_name[label]))
     return channels
+
+
+def union_channels(*, channel_lists: Iterable[list[Channel]]) -> list[Channel]:
+    """Return every channel found across several sessions, one per FiberPhotometryTable row.
+
+    Channels are matched by recording site and role. The first session to have a channel
+    decides its place in the order and its store name.
+
+    Parameters
+    ----------
+    channel_lists : iterable of list of Channel
+        Each session's channels, as returned by :func:`derive_channels`.
+
+    Returns
+    -------
+    list of Channel
+        The channels in first-seen order.
+    """
+    channel_by_key: dict[str, Channel] = {}
+    for channels in channel_lists:
+        for channel in channels:
+            channel_by_key.setdefault(channel.table_row_key, channel)
+    return list(channel_by_key.values())
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -370,6 +395,15 @@ def field_specs(category_key: str) -> list[FieldSpec]:
 NWBFILE_KEYS = ("session_description", "identifier", "session_start_time", "lab", "institution", "experimenter")
 SUBJECT_KEYS = ("subject_id", "sex", "age", "date_of_birth", "species", "genotype", "strain")
 
+# Top-level key of the GuPPy-only section naming the session-table column each per-session field is
+# read from. It is removed before the metadata reaches the converter.
+SESSION_TABLE_COLUMNS_KEY = "SessionTableColumns"
+# The fields that can differ from one session to the next, and so can be read from the session table.
+PER_SESSION_KEYS = {
+    "NWBFile": ("session_description", "identifier", "session_start_time"),
+    "Subject": SUBJECT_KEYS,
+}
+
 
 def _is_empty(value: object) -> bool:
     if value is None:
@@ -469,14 +503,20 @@ _ROLE_SERIES_DESCRIPTIONS = {
 
 
 def build_metadata_dict(
-    *, devices: dict[str, list[dict]], channel_rows: list[dict], scalars: dict, channels: list[Channel]
+    *,
+    devices: dict[str, list[dict]],
+    channel_rows: list[dict],
+    scalars: dict,
+    channels: list[Channel],
+    session_table_columns: dict[str, dict[str, str]] | None = None,
 ) -> dict:
-    """Assemble the full session metadata overlay from the form state.
+    """Assemble the full metadata overlay from the form state.
 
     Every entry is keyed by its user-entered ``name``, which doubles as its metadata_key --
     the handle other entries reference it by. Generates the FiberPhotometryTable rows (one per
     channel, ``location`` = recording site) and one response-series entry per role, each naming
-    its rows in recording-site order.
+    its rows in recording-site order. ``session_table_columns`` maps ``{"NWBFile" | "Subject":
+    {field: column}}`` and is stored under :data:`SESSION_TABLE_COLUMNS_KEY` when not empty.
     """
     metadata: dict = {}
     nwbfile = _drop_empty({key: scalars.get(key) for key in NWBFILE_KEYS})
@@ -496,7 +536,6 @@ def build_metadata_dict(
         for entry in entries:
             collection[entry["name"]] = _serialize_device(category=category, entry=entry)
 
-    recording_sites = list(dict.fromkeys(channel.recording_site for channel in channels))
     table_rows: dict[str, dict] = {}
     for index, channel in enumerate(channels):
         row = {"location": channel.recording_site}
@@ -512,19 +551,29 @@ def build_metadata_dict(
             "description": scalars.get("fiber_photometry_table_description") or "Fiber photometry table.",
             "rows": table_rows,
         }
-        # One series per role, stacking that role's store from every recording site. The region
-        # names one row per stacked column, so it must run in the same recording-site order.
-        for role in dict.fromkeys(channel.role for channel in channels):
-            fiber_photometry[role] = {
-                "description": _ROLE_SERIES_DESCRIPTIONS[role],
-                "fiber_photometry_table_region": [f"{site}_{role}" for site in recording_sites],
-                "fiber_photometry_table_region_description": (
-                    f"FiberPhotometryTable rows for the {role} channels, in recording-site order: "
-                    f"{', '.join(recording_sites)}."
-                ),
-            }
+        fiber_photometry.update(_role_series(channels=channels))
+
+    if session_table_columns:
+        metadata[SESSION_TABLE_COLUMNS_KEY] = session_table_columns
 
     return metadata
+
+
+def _role_series(*, channels: list[Channel]) -> dict[str, dict]:
+    # One series per role, stacking that role's store from every recording site. The region
+    # names one row per stacked column, so it must run in the same recording-site order.
+    recording_sites = list(dict.fromkeys(channel.recording_site for channel in channels))
+    return {
+        role: {
+            "description": _ROLE_SERIES_DESCRIPTIONS[role],
+            "fiber_photometry_table_region": [f"{site}_{role}" for site in recording_sites],
+            "fiber_photometry_table_region_description": (
+                f"FiberPhotometryTable rows for the {role} channels, in recording-site order: "
+                f"{', '.join(recording_sites)}."
+            ),
+        }
+        for role in dict.fromkeys(channel.role for channel in channels)
+    }
 
 
 def parse_metadata_dict(*, metadata: dict, channels: list[Channel]) -> tuple[dict[str, list[dict]], list[dict], dict]:
@@ -555,6 +604,71 @@ def parse_metadata_dict(*, metadata: dict, channels: list[Channel]) -> tuple[dic
     scalars["fiber_photometry_table_name"] = table.get("name", "")
     scalars["fiber_photometry_table_description"] = table.get("description", "")
     return devices, channel_rows, scalars
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# One session's metadata from the metadata shared by all of them
+# ----------------------------------------------------------------------------------------------------------------------
+def session_table_column_mapping(metadata: dict) -> dict[str, dict[str, str]]:
+    """Return which session-table column each per-session field is read from.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form.
+
+    Returns
+    -------
+    dict
+        ``{"NWBFile" | "Subject": {field: column}}``; empty when no field is read from the table.
+    """
+    return metadata.get(SESSION_TABLE_COLUMNS_KEY, {})
+
+
+def session_metadata(*, metadata: dict, channels: list[Channel], session_values: dict[str, str]) -> dict:
+    """Return the metadata overlay for one session from the metadata shared by every session.
+
+    Each field mapped to a session-table column takes that session's cell when the cell is filled,
+    and keeps the shared value otherwise. The FiberPhotometryTable and the response series are cut
+    down to the session's own channels.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form, covering the channels of every session.
+    channels : list of Channel
+        The session's fiber-photometry channels.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    dict
+        The overlay for the converter, without the :data:`SESSION_TABLE_COLUMNS_KEY` section. A
+        session start time read from the session table is left as the string the cell holds.
+    """
+    resolved = copy.deepcopy(metadata)
+    mapping = resolved.pop(SESSION_TABLE_COLUMNS_KEY, {})
+    for section, field_to_column in mapping.items():
+        for field_name, column in field_to_column.items():
+            value = session_values[column]
+            if not _is_empty(value):
+                resolved.setdefault(section, {})[field_name] = value
+
+    fiber_photometry = resolved.get(FIBER_PHOTOMETRY_KEY)
+    if fiber_photometry is not None:
+        for role in _ROLE_SERIES_DESCRIPTIONS:
+            fiber_photometry.pop(role, None)
+        table = fiber_photometry.get("FiberPhotometryTable")
+        if table is not None:
+            rows = table.get("rows", {})
+            table["rows"] = {
+                channel.table_row_key: rows[channel.table_row_key]
+                for channel in channels
+                if channel.table_row_key in rows
+            }
+        fiber_photometry.update(_role_series(channels=channels))
+    return resolved
 
 
 # ----------------------------------------------------------------------------------------------------------------------

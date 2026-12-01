@@ -1,6 +1,6 @@
 """Unit tests for the channel-centric, schema-driven NWB-metadata core."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -179,6 +179,94 @@ class TestBuildMetadata:
         assert metadata["Subject"] == {"subject_id": "63", "sex": "M", "age": "P90D", "species": "Mus musculus"}
 
 
+class TestUnionChannels:
+    def test_keeps_the_first_session_order_and_appends_new_channels(self):
+        first = [m.Channel("dms", "control", "Dv1A"), m.Channel("dms", "signal", "Dv2A")]
+        second = [
+            m.Channel("dms", "control", "Dv3B"),
+            m.Channel("dms", "signal", "Dv4B"),
+            m.Channel("dls", "control", "Dv5C"),
+            m.Channel("dls", "signal", "Dv6C"),
+        ]
+
+        assert m.union_channels(channel_lists=[first, second]) == [
+            m.Channel("dms", "control", "Dv1A"),
+            m.Channel("dms", "signal", "Dv2A"),
+            m.Channel("dls", "control", "Dv5C"),
+            m.Channel("dls", "signal", "Dv6C"),
+        ]
+
+
+class TestSessionMetadata:
+    @pytest.fixture
+    def shared_metadata(self) -> dict:
+        # Two recording sites shared across the project; the session under test has only dms.
+        channels = [
+            m.Channel("dms", "control", "Dv1A"),
+            m.Channel("dms", "signal", "Dv2A"),
+            m.Channel("dls", "control", "Dv3A"),
+            m.Channel("dls", "signal", "Dv4A"),
+        ]
+        rows = [
+            {"excitation_wavelength_in_nm": 405.0},
+            {"excitation_wavelength_in_nm": 465.0},
+            {"excitation_wavelength_in_nm": 406.0},
+            {"excitation_wavelength_in_nm": 466.0},
+        ]
+        return m.build_metadata_dict(
+            devices={},
+            channel_rows=rows,
+            scalars={"session_description": "Shared", "subject_id": "shared", "species": "Mus musculus"},
+            channels=channels,
+            session_table_columns={
+                "Subject": {"subject_id": "animal", "sex": "sex"},
+                "NWBFile": {"session_start_time": "start"},
+            },
+        )
+
+    def test_filled_cells_override_and_empty_cells_fall_back(self, shared_metadata, channels):
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            channels=channels,
+            session_values={"animal": "m1", "sex": "", "start": "2018-10-30T10:33:32-05:00"},
+        )
+
+        assert resolved["Subject"] == {"subject_id": "m1", "species": "Mus musculus"}
+        assert resolved["NWBFile"] == {
+            "session_description": "Shared",
+            "session_start_time": "2018-10-30T10:33:32-05:00",
+        }
+        assert m.SESSION_TABLE_COLUMNS_KEY not in resolved
+
+    def test_the_fiber_photometry_table_keeps_only_the_sessions_channels(self, shared_metadata, channels):
+        resolved = m.session_metadata(
+            metadata=shared_metadata, channels=channels, session_values={"animal": "", "sex": "", "start": ""}
+        )
+
+        fiber_photometry = resolved["FiberPhotometry"]
+        assert fiber_photometry["FiberPhotometryTable"]["rows"] == {
+            "dms_control": {"location": "dms", "excitation_wavelength_in_nm": 405.0},
+            "dms_signal": {"location": "dms", "excitation_wavelength_in_nm": 465.0},
+        }
+        assert fiber_photometry["signal"]["fiber_photometry_table_region"] == ["dms_signal"]
+        assert fiber_photometry["control"]["fiber_photometry_table_region"] == ["dms_control"]
+
+    def test_the_shared_metadata_is_left_unchanged(self, shared_metadata, channels):
+        before = m.dumps_yaml(shared_metadata)
+
+        m.session_metadata(
+            metadata=shared_metadata, channels=channels, session_values={"animal": "m1", "sex": "F", "start": ""}
+        )
+
+        assert m.dumps_yaml(shared_metadata) == before
+
+    def test_build_stores_the_column_mapping(self, shared_metadata):
+        assert shared_metadata[m.SESSION_TABLE_COLUMNS_KEY] == {
+            "Subject": {"subject_id": "animal", "sex": "sex"},
+            "NWBFile": {"session_start_time": "start"},
+        }
+
+
 class TestSessionStartTime:
     def test_build_normalizes_the_form_string_to_a_datetime(self, channels):
         # NWBFile rejects a string, so the value must not survive as one through the YAML.
@@ -336,7 +424,7 @@ class TestValidateMetadata:
 
     def test_supplied_session_start_time_satisfies_the_requirement(self, channels):
         metadata = self._complete_metadata(channels)
-        metadata["NWBFile"]["session_start_time"] = datetime(2018, 10, 30, 10, 33, 32, tzinfo=timezone.utc)
+        metadata["NWBFile"]["session_start_time"] = datetime(2018, 10, 30, 10, 33, 32, tzinfo=UTC)
         assert m.validate_metadata_dict(metadata=metadata, channels=channels, require_session_start_time=True) == []
 
     def test_unparseable_session_start_time_is_reported(self, channels):
