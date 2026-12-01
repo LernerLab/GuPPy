@@ -8,6 +8,7 @@ from guppy.frontend.group_labeling import (
     GroupLabelingPage,
     save_group_definition,
 )
+from guppy.utils.completed_steps import COMPLETED_STEPS_FILENAME, read_completed_steps
 from guppy.utils.utils import GROUP_MEMBERS_FILENAME, read_group_members
 
 
@@ -36,12 +37,16 @@ def page(tmp_path, panel_extension):
 
 
 class TestSaveGroupDefinition:
-    def test_writes_only_the_manifest(self, tmp_path, member_run_folder):
+    def test_writes_only_the_manifest_and_completion_record(self, tmp_path, member_run_folder):
         group_folder = tmp_path / "saline_group"
 
         save_group_definition(group_folder=str(group_folder), member_run_folders=[str(member_run_folder)])
 
-        assert [entry.name for entry in group_folder.iterdir()] == [GROUP_MEMBERS_FILENAME]
+        assert sorted(entry.name for entry in group_folder.iterdir()) == [
+            COMPLETED_STEPS_FILENAME,
+            GROUP_MEMBERS_FILENAME,
+        ]
+        assert list(read_completed_steps(folder=str(group_folder))) == ["label_groups"]
         with (group_folder / GROUP_MEMBERS_FILENAME).open() as manifest:
             assert json.load(manifest) == {"member_run_folders": [str(member_run_folder)]}
 

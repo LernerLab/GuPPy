@@ -1,8 +1,10 @@
 import re
+from datetime import datetime, timedelta
 
 import pytest
 
 from guppy.frontend.step_status import StepStatus
+from guppy.utils.completed_steps import StepSummary
 
 
 @pytest.fixture
@@ -58,6 +60,83 @@ class TestStepStatus:
         status.set_opened()
 
         assert re.fullmatch(r"✓ Opened at \d\d:\d\d", message_text(status))
+
+    def test_a_step_without_progress_can_be_done(self, panel_extension):
+        status = StepStatus(has_progress=False, has_results=False)
+
+        status.set_done()
+
+        assert re.fullmatch(r"✓ Done at \d\d:\d\d", message_text(status))
+
+    def test_running_until_done_or_failed(self, status):
+        assert status.running is False
+        status.set_running()
+        assert status.running is True
+        status.set_done()
+        assert status.running is False
+        status.set_running()
+        status.set_failed()
+        assert status.running is False
+
+
+class TestShowSummary:
+    def test_finished_nowhere_is_not_run_yet(self, status):
+        status.set_done()
+
+        status.show_summary(
+            summary=StepSummary(completed_count=0, folder_count=2, finished_at=None, newer_upstream_step=None),
+            folder_noun="runs",
+            newer_upstream_title=None,
+        )
+
+        assert message_text(status) == "Not run yet"
+
+    def test_finished_in_some_folders_says_how_many(self, status):
+        status.show_summary(
+            summary=StepSummary(
+                completed_count=2, folder_count=3, finished_at=datetime.now().astimezone(), newer_upstream_step=None
+            ),
+            folder_noun="runs",
+            newer_upstream_title=None,
+        )
+
+        assert message_text(status) == "Done for 2 of 3 runs"
+
+    def test_finished_today_says_the_time(self, status):
+        finished_at = datetime.now().astimezone().replace(hour=0, minute=5)
+
+        status.show_summary(
+            summary=StepSummary(completed_count=1, folder_count=1, finished_at=finished_at, newer_upstream_step=None),
+            folder_noun="runs",
+            newer_upstream_title=None,
+        )
+
+        assert message_text(status) == "✓ Done at 00:05"
+
+    def test_finished_another_day_says_the_date(self, status):
+        finished_at = datetime(2026, 11, 30, 14, 2).astimezone()
+
+        status.show_summary(
+            summary=StepSummary(completed_count=1, folder_count=1, finished_at=finished_at, newer_upstream_step=None),
+            folder_noun="groups",
+            newer_upstream_title=None,
+        )
+
+        assert message_text(status) == "✓ Done Nov 30 at 14:02"
+
+    def test_out_of_date_names_the_newer_step(self, status):
+        status.show_summary(
+            summary=StepSummary(
+                completed_count=1,
+                folder_count=2,
+                finished_at=datetime.now().astimezone() - timedelta(hours=1),
+                newer_upstream_step="preprocess",
+            ),
+            folder_noun="runs",
+            newer_upstream_title="Preprocess",
+        )
+
+        assert message_text(status) == "⚠ Out of date: Preprocess ran after it"
 
 
 class TestProgressGradient:

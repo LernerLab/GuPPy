@@ -44,8 +44,8 @@ step that touches them.
    :width: 100%
    ```
 
-This writes `<destination>/<name>_group/` containing a single file, `group_members.json`, which
-records the group's membership. The group has no results at this point, much like a run folder
+This writes `<destination>/<name>_group/` containing `group_members.json`, which records the
+group's membership, and `completed_steps.json`, which records that the group was defined. The group has no results at this point, much like a run folder
 that holds `storesList.csv` before Step 2 fills it.
 
 To change a group later, open Label Groups again and switch the mode to **edit_existing_group**.
@@ -90,6 +90,7 @@ In the `<name>_group/` directory:
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
+| `completed_steps.json` | When Label Groups and Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing the events the group actually holds |
 | `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
 | `peak_AUC_<event>_<site>_<metric>.h5` / `.csv` | Every member's peak/AUC rows concatenated |

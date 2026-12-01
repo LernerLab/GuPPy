@@ -19,9 +19,10 @@ from guppy.extractors.base_recording_extractor import _pool_initializer
 from guppy.extractors.npm_recording_extractor import DEFAULT_NUM_CHANNELS
 from guppy.orchestration.save_parameters import save_parameters
 from guppy.utils import progress
+from guppy.utils.completed_steps import clear_step_completion, record_step_completion
 from guppy.utils.progress import step_error_handler
 from guppy.utils.stores_list import read_stores_list
-from guppy.utils.utils import load_npm_params, select_run_folders
+from guppy.utils.utils import load_npm_params, select_run_folders, selected_run_folders
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,8 @@ def orchestrate_read_raw_data(inputParameters: dict[str, object]) -> None:
     # Snapshot the parameters being executed into each selected output dir so the
     # on-disk GuPPyParamtersUsed.json always reflects the last-run configuration.
     save_parameters(inputParameters=inputParameters)
+    run_folders = selected_run_folders(inputParameters=inputParameters)
+    clear_step_completion(folders=run_folders, step="read_raw_data")
     # get input parameters
     inputParameters = inputParameters
     session_folders = inputParameters["session_folders"]
@@ -232,6 +235,7 @@ def orchestrate_read_raw_data(inputParameters: dict[str, object]) -> None:
             pool.close()
             pool.join()
     logger.info("### Raw data fetched for all sessions")
+    record_step_completion(folders=run_folders, step="read_raw_data")
 
     logger.info("Raw data fetched and saved.")
     logger.info("#" * 400)

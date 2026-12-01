@@ -28,6 +28,7 @@ from guppy.frontend.store_labeling_instructions import (
 )
 from guppy.frontend.store_labeling_selector import StoreLabelingSelector
 from guppy.utils import page_links
+from guppy.utils.completed_steps import record_step_completion
 from guppy.utils.stores_list import write_stores_list
 from guppy.utils.utils import (
     NPM_PARAM_KEYS,
@@ -301,6 +302,7 @@ def _save(
     write_stores_list(run_folder=select_location, store_array=store_array)
     if npm_params is not None:
         write_npm_params(run_folder=select_location, npm_params=npm_params)
+    record_step_completion(folders=[select_location], step="label_stores")
     logger.info("Storeslist file saved at %s", select_location)
     logger.info("Storeslist : \n%s", store_array)
     return "#### No alerts !!"

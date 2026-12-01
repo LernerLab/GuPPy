@@ -1333,7 +1333,7 @@ def label_groups(
 ) -> None:
     """Define a group headlessly, as the Label Groups page does.
 
-    Writes only ``group_members.json`` into ``<destination_directory>/<group_name>_group/``.
+    Writes ``group_members.json`` into ``<destination_directory>/<group_name>_group/``.
     The group holds no averaged results until :func:`group_analysis` runs against it.
 
     Parameters

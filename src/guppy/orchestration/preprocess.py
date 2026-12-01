@@ -37,12 +37,14 @@ from ..analysis.standard_io import (
 from ..analysis.timestamp_correction import correct_timestamps
 from ..analysis.z_score import compute_z_score
 from ..utils import progress
+from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.progress import step_error_handler
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     get_all_stores_for_combining_data,
     resolve_run_folders,
     select_run_folders,
+    selected_run_folders,
 )
 from ..utils.validation import validate_artifact_coords_present
 
@@ -428,6 +430,8 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     # Snapshot the parameters being executed into each selected output dir so the
     # on-disk GuPPyParamtersUsed.json always reflects the last-run configuration.
     save_parameters(inputParameters=inputParameters, remove_artifacts=False)
+    run_folders = selected_run_folders(inputParameters=inputParameters)
+    clear_step_completion(folders=run_folders, step="preprocess")
 
     session_folders = inputParameters["session_folders"]
     logger.info("Combine Data : %s", inputParameters["combine_data"])
@@ -436,6 +440,7 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     _start_progress(inputParameters, passes_per_folder=2)
     folders = _correct_and_maybe_combine(session_folders, inputParameters)
     execute_zscore(folders, inputParameters, remove_artifacts=False)
+    record_step_completion(folders=run_folders, step="preprocess")
 
 
 def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
@@ -459,6 +464,8 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
     validate_artifact_coords_present(run_folders=resolve_run_folders(session_folders, inputParameters))
 
     save_parameters(inputParameters=inputParameters, remove_artifacts=True)
+    run_folders = selected_run_folders(inputParameters=inputParameters)
+    clear_step_completion(folders=run_folders, step="remove_artifacts")
 
     logger.info("Combine Data : %s", inputParameters["combine_data"])
     logger.info("Isosbestic Control Channel : %s", inputParameters["isosbestic_control"])
@@ -467,6 +474,7 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
     folders = _correct_and_maybe_combine(session_folders, inputParameters)
     execute_zscore(folders, inputParameters, remove_artifacts=True)
     execute_artifact_removal(folders, inputParameters)
+    record_step_completion(folders=run_folders, step="remove_artifacts")
 
 
 @step_error_handler

@@ -8,6 +8,7 @@ from guppy.orchestration.preprocess import (
     extractTsAndSignal,
     removeArtifactsFromSignal,
 )
+from guppy.utils.completed_steps import read_completed_steps
 
 # ── error paths ───────────────────────────────────────────────────────────────
 
@@ -180,6 +181,10 @@ def stub_entry_point_io(monkeypatch, recorded_calls, marked_run_folder):
         lambda session, *, inputParameters: ["/tmp/session_1/run_1"],
     )
     monkeypatch.setattr(
+        "guppy.orchestration.preprocess.selected_run_folders",
+        lambda *, inputParameters: [marked_run_folder],
+    )
+    monkeypatch.setattr(
         "guppy.orchestration.preprocess.execute_timestamp_correction",
         lambda folders, params: recorded_calls.append(("correction", folders)),
     )
@@ -247,6 +252,16 @@ class TestExtractTsAndSignal:
         extractTsAndSignal(base_input_parameters)
 
         assert started_totals == [2]
+
+    def test_records_its_completion_in_the_selected_runs(
+        self, base_input_parameters, stub_entry_point_io, marked_run_folder
+    ):
+        base_input_parameters["session_folders"] = ["/tmp/session_1"]
+        base_input_parameters["combine_data"] = False
+
+        extractTsAndSignal(base_input_parameters)
+
+        assert list(read_completed_steps(folder=marked_run_folder)) == ["preprocess"]
 
 
 class TestRemoveArtifactsFromSignal:

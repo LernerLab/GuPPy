@@ -123,7 +123,7 @@ def _sidebar_clip(
     """
     top = page.get_by_text(top_label, exact=True).first.bounding_box()["y"] - 14
     if bottom_label is None:
-        status_lines = page.get_by_text(re.compile(r"^(Not run yet|Running…|✓ .*|✗ .*)$")).all()
+        status_lines = page.get_by_text(re.compile(r"^(Not run yet|Running…|Done for .*|✓ .*|✗ .*|⚠ .*)$")).all()
         bottom = max(box["y"] + box["height"] for box in (line.bounding_box() for line in status_lines)) + 16
     else:
         label = page.get_by_text(bottom_label, exact=True).first.bounding_box()

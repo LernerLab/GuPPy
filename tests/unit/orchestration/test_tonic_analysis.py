@@ -23,7 +23,7 @@ class TestOrchestrateTonicAnalysis:
         epoch_page = pn.pane.Markdown("epochs")
         calls = []
 
-        def build_tonic_epoch_page(*, run_folders):
+        def build_tonic_epoch_page(*, run_folders, on_saved):
             calls.append(run_folders)
             return epoch_page
 

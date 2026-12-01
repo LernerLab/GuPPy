@@ -1,17 +1,19 @@
 """Label Groups page: define a group of output runs to average, without computing anything.
 
-The page writes only ``group_members.json`` into ``<destination>/<name>_group/``, mirroring how
-Label Stores writes only ``storesList.csv`` into a new run folder. Averaging into the group is
+The page writes ``group_members.json`` into ``<destination>/<name>_group/``, mirroring how
+Label Stores writes ``storesList.csv`` into a new run folder. Averaging into the group is
 the separate Group Analysis step, which operates on the group directories selected on the
 homepage.
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import panel as pn
 
 from .frontend_utils import browser_root, default_root_path
+from ..utils.completed_steps import record_step_completion
 from ..utils.utils import (
     GROUP_MEMBERS_FILENAME,
     group_folder_for_group,
@@ -41,9 +43,14 @@ class GroupLabelingPage:
     selected_group_folders : list of str
         Group directories selected on the homepage. Used only to open the edit browser
         near a group already in play; editing never depends on this being non-empty.
+    on_saved : callable, optional
+        Called with no arguments after a group is saved.
     """
 
-    def __init__(self, *, start_path: str, selected_group_folders: list[str]) -> None:
+    def __init__(
+        self, *, start_path: str, selected_group_folders: list[str], on_saved: Callable[[], None] | None = None
+    ) -> None:
+        self.on_saved = on_saved
         self.start_path = start_path if start_path and Path(start_path).is_dir() else default_root_path()
         self.selected_group_folders = list(selected_group_folders)
         self.edit_start_path = (
@@ -228,6 +235,8 @@ group — run **Group Analysis** afterwards to compute the averages.
         # on it rather than back at the starting directory.
         self.group_to_edit_selector.directory = str(Path(group_folder).parent)
         self.group_to_edit_selector._update_files()
+        if self.on_saved is not None:
+            self.on_saved()
 
     def build_template(self) -> pn.template.BootstrapTemplate:
         """Return the Panel template hosting this page.
@@ -241,7 +250,7 @@ group — run **Group Analysis** afterwards to compute the averages.
 
 
 def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -> None:
-    """Create a group directory holding only its membership manifest.
+    """Create a group directory holding its membership manifest and the Label Groups completion record.
 
     The directory carries no averaged results until the Group Analysis step runs against
     it, mirroring a run folder that holds ``storesList.csv`` before Step 2.
@@ -255,4 +264,5 @@ def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -
     """
     Path(group_folder).mkdir(parents=True, exist_ok=True)
     write_group_members(group_folder=group_folder, member_run_folders=member_run_folders)
+    record_step_completion(folders=[group_folder], step="label_groups")
     logger.info("Group definition saved at %s with %s member run(s).", group_folder, len(member_run_folders))

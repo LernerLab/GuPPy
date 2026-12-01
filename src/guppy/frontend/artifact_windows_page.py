@@ -26,6 +26,7 @@ from ..utils.artifact_windows import (
     merge_windows,
     windows_to_coords,
 )
+from ..utils.completed_steps import record_step_completion
 from ..utils.utils import parse_run_name, sibling_run_folders
 from ..visualization.labels import trace_title
 from ..visualization.palette import CONTROL, SIGNAL
@@ -232,10 +233,16 @@ class ArtifactWindowSelector:
     """
 
     def __init__(
-        self, filepath: str, pair_traces: dict[str, dict[str, object]], *, run_field: pn.viewable.Viewable
+        self,
+        filepath: str,
+        pair_traces: dict[str, dict[str, object]],
+        *,
+        run_field: pn.viewable.Viewable,
+        on_saved: Callable[[], None] | None = None,
     ) -> None:
         self.filepath = filepath
         self.pair_traces = pair_traces
+        self.on_saved = on_saved
         self.sites = list(pair_traces.keys())
 
         self.site_to_rows: dict[str, list[ArtifactWindowRow]] = {
@@ -489,6 +496,7 @@ class ArtifactWindowSelector:
             logger.info("Saved %s keep-window(s) for recording site %s.", len(keep_windows), site)
 
         record_artifact_provenance(destination=self.filepath, artifacts_removal_method=self.method_select.value)
+        record_step_completion(folders=[self.filepath], step="select_artifact_windows")
         for message in clamped:
             logger.warning(message)
         return clamped
@@ -576,6 +584,8 @@ class ArtifactWindowSelector:
             if pn.state.notifications is not None:
                 pn.state.notifications.error(str(error), duration=0)
             return
+        if self.on_saved is not None:
+            self.on_saved()
         if pn.state.notifications is None:
             return
         if clamped:
@@ -584,13 +594,17 @@ class ArtifactWindowSelector:
         pn.state.notifications.success("Artifact windows saved.", duration=4000)
 
 
-def build_artifact_window_page(*, run_folders: list[str]) -> pn.viewable.Viewable:
+def build_artifact_window_page(
+    *, run_folders: list[str], on_saved: Callable[[], None] | None = None
+) -> pn.viewable.Viewable:
     """Compose the Select Artifact Windows page across all run folders.
 
     Parameters
     ----------
     run_folders : list of str
         Session output (run) directories to offer for marking.
+    on_saved : callable, optional
+        Called with no arguments after a run folder's windows are saved.
 
     Returns
     -------
@@ -601,6 +615,6 @@ def build_artifact_window_page(*, run_folders: list[str]) -> pn.viewable.Viewabl
     return build_run_folder_page(
         run_folders=run_folders,
         build_folder_page=lambda filepath, run_field: ArtifactWindowSelector(
-            filepath, load_pair_traces(filepath), run_field=run_field
+            filepath, load_pair_traces(filepath), run_field=run_field, on_saved=on_saved
         ).widget,
     )

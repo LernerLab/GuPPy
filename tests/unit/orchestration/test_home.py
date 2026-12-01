@@ -10,6 +10,8 @@ import pytest
 import guppy
 from guppy.orchestration.home import build_homepage
 from guppy.utils import page_links, progress
+from guppy.utils.completed_steps import record_step_completion
+from guppy.utils.utils import run_folder_for_run
 
 
 def poll_until_stopped(capture_periodic, timeout=3.0):
@@ -176,7 +178,8 @@ class TestMetadataHook:
     def test_onclick_metadata_invokes_worker_with_input_parameters(self, homepage, selected_session, monkeypatch):
         worker_calls = []
         monkeypatch.setattr(
-            "guppy.orchestration.home.orchestrate_metadata_page", lambda params: worker_calls.append(params)
+            "guppy.orchestration.home.orchestrate_metadata_page",
+            lambda params, on_saved: worker_calls.append(params),
         )
 
         homepage._hooks["onclickMetadata"]()
@@ -189,7 +192,8 @@ class TestMetadataHook:
 
         worker_calls = []
         monkeypatch.setattr(
-            "guppy.orchestration.home.orchestrate_metadata_page", lambda params: worker_calls.append(params)
+            "guppy.orchestration.home.orchestrate_metadata_page",
+            lambda params, on_saved: worker_calls.append(params),
         )
 
         captured = []
@@ -665,7 +669,8 @@ class TestSelectArtifactWindowsHandler:
     def test_opens_the_page_with_the_collected_input_parameters(self, homepage, selected_session, monkeypatch):
         captured = []
         monkeypatch.setattr(
-            "guppy.orchestration.home.orchestrate_select_artifact_windows", lambda params: captured.append(params)
+            "guppy.orchestration.home.orchestrate_select_artifact_windows",
+            lambda params, on_saved: captured.append(params),
         )
 
         homepage._hooks["onclickSelectArtifactWindows"]()
@@ -676,7 +681,7 @@ class TestSelectArtifactWindowsHandler:
     def test_surfaces_value_error_as_panel_notification(self, homepage, selected_session, monkeypatch):
         error_text = "No preprocessing outputs found in '/a/output_1'."
 
-        def _raise(params):
+        def _raise(params, on_saved):
             raise ValueError(error_text)
 
         monkeypatch.setattr("guppy.orchestration.home.orchestrate_select_artifact_windows", _raise)
@@ -695,32 +700,48 @@ class TestSelectArtifactWindowsHandler:
         assert captured_notifications[0]["duration"] == 0
 
 
+# Steps that leave nothing on disk say when their page was opened; steps that record their
+# completion keep showing that record, which opening the page does not change.
 PAGE_OPENING_HANDLERS = [
     (
         "onclickImportCustomEvents",
         "orchestrate_custom_events_page",
         "Import Custom Events — Page",
         "import_custom_events",
+        r"✓ Opened at \d\d:\d\d",
     ),
-    ("onclickVisualization", "visualizeResults", "Visualization — Page", "open_visualization"),
-    ("onclickSelectArtifactWindows", "orchestrate_select_artifact_windows", "Page", "select_artifact_windows"),
-    ("onclickTonicAnalysis", "orchestrate_tonic_analysis", "Page", "tonic_analysis"),
-    ("onclickLabelGroups", "orchestrate_group_labeling_page", "Page", "label_groups"),
-    ("onclickMetadata", "orchestrate_metadata_page", "Input Metadata — Page", "open_metadata"),
+    (
+        "onclickVisualization",
+        "visualizeResults",
+        "Visualization — Page",
+        "open_visualization",
+        r"✓ Opened at \d\d:\d\d",
+    ),
+    (
+        "onclickSelectArtifactWindows",
+        "orchestrate_select_artifact_windows",
+        "Page",
+        "select_artifact_windows",
+        "Not run yet",
+    ),
+    ("onclickTonicAnalysis", "orchestrate_tonic_analysis", "Page", "tonic_analysis", "Not run yet"),
+    ("onclickLabelGroups", "orchestrate_group_labeling_page", "Page", "label_groups", "Not run yet"),
+    ("onclickMetadata", "orchestrate_metadata_page", "Input Metadata — Page", "open_metadata", "Not run yet"),
 ]
 
 
 @pytest.mark.parametrize(
-    "hook_name, orchestrator, tab_name, step_name",
+    "hook_name, orchestrator, tab_name, step_name, status_pattern",
     PAGE_OPENING_HANDLERS,
-    ids=[name for name, _, _, _ in PAGE_OPENING_HANDLERS],
+    ids=[name for name, _, _, _, _ in PAGE_OPENING_HANDLERS],
 )
-def test_a_page_opening_click_shows_its_page_in_a_new_tab_and_marks_it_opened(
-    homepage, page_area, selected_session, monkeypatch, hook_name, orchestrator, tab_name, step_name
+def test_a_page_opening_click_shows_its_page_in_a_new_tab(
+    homepage, page_area, selected_session, monkeypatch, hook_name, orchestrator, tab_name, step_name, status_pattern
 ):
     page = pn.pane.Markdown("Page")
     monkeypatch.setattr(
-        f"guppy.orchestration.home.{orchestrator}", lambda params: page_links.offer_page(name="Page", content=page)
+        f"guppy.orchestration.home.{orchestrator}",
+        lambda params, on_saved=None: page_links.offer_page(name="Page", content=page),
     )
 
     homepage._hooks[hook_name]()
@@ -728,7 +749,7 @@ def test_a_page_opening_click_shows_its_page_in_a_new_tab_and_marks_it_opened(
     assert page_area.tabs._names == ["Home", tab_name]
     assert page_area.tabs.active == 1
     assert page_area.tabs[1][0] is page
-    assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, step_name))
+    assert re.fullmatch(status_pattern, status_text(homepage, step_name))
 
 
 # Import Custom Events builds its pages without validating anything, so it has nothing to refuse.
@@ -736,14 +757,14 @@ REFUSING_HANDLERS = PAGE_OPENING_HANDLERS[1:]
 
 
 @pytest.mark.parametrize(
-    "hook_name, orchestrator, tab_name, step_name",
+    "hook_name, orchestrator, tab_name, step_name, status_pattern",
     REFUSING_HANDLERS,
-    ids=[name for name, _, _, _ in REFUSING_HANDLERS],
+    ids=[name for name, _, _, _, _ in REFUSING_HANDLERS],
 )
 def test_a_refused_page_opening_click_notifies_and_adds_no_tab(
-    homepage, page_area, selected_session, monkeypatch, hook_name, orchestrator, tab_name, step_name
+    homepage, page_area, selected_session, monkeypatch, hook_name, orchestrator, tab_name, step_name, status_pattern
 ):
-    def refuse(params):
+    def refuse(params, on_saved=None):
         raise ValueError("Run Step 3 first.")
 
     monkeypatch.setattr(f"guppy.orchestration.home.{orchestrator}", refuse)
@@ -755,3 +776,78 @@ def test_a_refused_page_opening_click_notifies_and_adds_no_tab(
     assert notifications == ["Run Step 3 first."]
     assert page_area.tabs._names == ["Home"]
     assert status_text(homepage, step_name) == "Not run yet"
+
+
+class TestCompletedStepsOnReopen:
+    """A homepage reads back the steps the selected runs record, as one would after relaunching GuPPy."""
+
+    @pytest.fixture
+    def run_folder(self, homepage, selected_session, tmp_path):
+        run_folder = run_folder_for_run(
+            str(selected_session),
+            "1",
+            output_root_folder=str(tmp_path / "guppy_output"),
+            input_root_folder=str(tmp_path),
+        )
+        Path(run_folder).mkdir(parents=True)
+        return run_folder
+
+    def test_selecting_a_run_shows_the_steps_it_records(self, homepage, run_folder):
+        record_step_completion(folders=[run_folder], step="label_stores")
+        record_step_completion(folders=[run_folder], step="read_raw_data")
+        record_step_completion(folders=[run_folder], step="preprocess")
+
+        homepage._widgets["outputs_selector"].value = [run_folder]
+
+        for step_name in ("open_label_stores", "read_rawData", "preprocess"):
+            assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, step_name))
+        assert status_text(homepage, "psth_computation") == "Not run yet"
+        results_buttons = homepage._widgets["results_buttons"]
+        assert results_buttons["read_rawData"].visible is True
+        assert results_buttons["preprocess"].visible is True
+        assert results_buttons["psth_computation"].visible is False
+
+    def test_deselecting_the_run_clears_its_steps(self, homepage, run_folder):
+        record_step_completion(folders=[run_folder], step="label_stores")
+        homepage._widgets["outputs_selector"].value = [run_folder]
+
+        homepage._widgets["outputs_selector"].value = []
+
+        assert status_text(homepage, "open_label_stores") == "Not run yet"
+
+    def test_finishing_a_step_marks_the_steps_after_it_out_of_date(
+        self, homepage, run_folder, monkeypatch, capture_periodic
+    ):
+        record_step_completion(folders=[run_folder], step="preprocess")
+        record_step_completion(folders=[run_folder], step="psth")
+        homepage._widgets["outputs_selector"].value = [run_folder]
+        assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "psth_computation"))
+
+        monkeypatch.setattr(
+            "guppy.orchestration.home.run_preprocess_step",
+            lambda params: record_step_completion(folders=[run_folder], step="preprocess"),
+        )
+        monkeypatch.setattr("guppy.orchestration.home.open_preprocess_view", lambda session_folders, params: None)
+        homepage._hooks["onclickpreprocess"]()
+        poll_until_stopped(capture_periodic)
+
+        assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "preprocess"))
+        assert status_text(homepage, "psth_computation") == "⚠ Out of date: Preprocess ran after it"
+
+    def test_saving_a_page_shows_the_step_done(self, homepage, run_folder, monkeypatch):
+        homepage._widgets["outputs_selector"].value = [run_folder]
+
+        def save_on_open(params, on_saved):
+            record_step_completion(folders=[run_folder], step="tonic_analysis")
+            on_saved()
+            page_links.offer_page(name="Page", content=pn.pane.Markdown("Page"))
+
+        monkeypatch.setattr("guppy.orchestration.home.orchestrate_tonic_analysis", save_on_open)
+        monkeypatch.setattr("guppy.orchestration.home.orchestrate_store_labeling_page", save_on_open)
+
+        homepage._hooks["onclickTonicAnalysis"]()
+        homepage._hooks["onclickLabelStores"]()
+
+        assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "tonic_analysis"))
+        # A new run folder Label Stores creates is not selected yet, but the save still shows.
+        assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))

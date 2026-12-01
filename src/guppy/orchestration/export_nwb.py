@@ -25,6 +25,7 @@ from ..extractors.dandi_nwb_recording_extractor import (
 )
 from ..utils import progress
 from ..utils.acquisition_format import resolve_session_source
+from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.nwb_io import open_nwbfile_io, write_nwbfile_from_source
 from ..utils.progress import step_error_handler
 from ..utils.utils import (
@@ -309,6 +310,7 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
         # from multiple runs/sessions stay distinct and can be aggregated into one folder
         # without renaming.
         nwbfile_path = Path(guppy_folder_path) / f"{run_folder_label(guppy_folder_path)}.nwb"
+        clear_step_completion(folders=[guppy_folder_path], step="export_nwb")
 
         try:
             acquisition_format, nwb_source = resolve_session_source(
@@ -322,6 +324,7 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
                 nwbfile_path=nwbfile_path,
                 nwb_source=nwb_source,
             )
+            record_step_completion(folders=[guppy_folder_path], step="export_nwb")
             logger.info("Exported %s (%s) to NWB.", session_basename, run_name)
         except Exception as exception:
             # logger.exception so the traceback survives: the user-facing summary below is only the

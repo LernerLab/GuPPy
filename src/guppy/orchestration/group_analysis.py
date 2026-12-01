@@ -29,6 +29,7 @@ from ..analysis.standard_io import (
 )
 from ..analysis.transients_average import average_transients_for_group
 from ..utils import progress
+from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.progress import step_error_handler
 from ..utils.stores_list import read_stores_list, write_stores_list
 from ..utils.utils import (
@@ -472,8 +473,10 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     """
     group_folders = list(inputParameters["selected_group_folders"])
     validate_group_folders_selected(group_folders=group_folders)
+    clear_step_completion(folders=group_folders, step="group_analysis")
     for group_folder in group_folders:
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
+        record_step_completion(folders=[group_folder], step="group_analysis")
 
 
 @step_error_handler
