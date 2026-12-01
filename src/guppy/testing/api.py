@@ -378,6 +378,7 @@ def _drive_store_labeling_page(
     run_name_policy: str,
     output_root_folder: str | None,
     input_root_folder: str | None,
+    save_hook_name: str = "save_button",
 ) -> None:
     """Drive one session's Label Stores page to save storesList.csv.
 
@@ -403,6 +404,8 @@ def _drive_store_labeling_page(
         Directory the mirrored output tree is written into, as the page resolves it.
     input_root_folder : str or None
         Input root folder the session was selected under, as the page resolves it.
+    save_hook_name : {"save_button", "save_to_all_sessions_button"}, optional
+        The page's save hook to click: Save, or Save to All Selected Sessions.
     """
     selector = template._widgets["selector"]
 
@@ -460,7 +463,7 @@ def _drive_store_labeling_page(
             selector.run_name.value = run_name
             _raise_on_alert(selector=selector)
 
-    template._hooks["save_button"]()
+    template._hooks[save_hook_name]()
     _raise_on_alert(selector=selector)
 
 
@@ -476,6 +479,7 @@ def step1(
     dandi_uri_map: dict[str, str] | None = None,
     run_name: str | None = None,
     run_name_policy: Literal["create", "overwrite"] = "create",
+    save_to_all_sessions: bool = False,
 ) -> None:
     """
     Run pipeline Step 1 (Label Stores) by driving the real Panel pages headlessly.
@@ -506,6 +510,10 @@ def step1(
         file in the folder. None defaults to seconds.
     npm_split_events : list[bool] | None
         List of booleans indicating whether to split events for NPM files, one per CSV file. None if not applicable.
+    save_to_all_sessions : bool
+        When True, drive only the first session's page and click its "Save to all selected
+        sessions" button, which labels every other session with the same mapping. When
+        False, drive each session's page and click Save.
 
     Raises
     ------
@@ -573,8 +581,14 @@ def step1(
 
     # Drive each session's Label Stores page exactly as the GUI does.
     num_ch = input_params.get("noChannels", DEFAULT_NUM_CHANNELS)
-    for session in abs_sessions:
-        events, flags, npm_interactive = read_header(input_params, num_ch, session)
+    headers = {session: read_header(input_params, num_ch, session) for session in abs_sessions}
+    store_ids_by_session = {
+        session: (events if npm_interactive is None else None)
+        for session, (events, _, npm_interactive) in headers.items()
+    }
+    sessions_to_drive = abs_sessions[:1] if save_to_all_sessions else abs_sessions
+    for session in sessions_to_drive:
+        events, flags, npm_interactive = headers[session]
         template = build_store_labeling_template(
             events,
             flags,
@@ -582,6 +596,11 @@ def step1(
             isosbestic_control=isosbestic_control,
             inputParameters=input_params,
             npm_interactive=npm_interactive,
+            store_ids_by_other_session={
+                other_session: store_ids
+                for other_session, store_ids in store_ids_by_session.items()
+                if other_session != session
+            },
         )
         if npm_interactive is not None:
             _drive_npm_configuration_form(
@@ -603,6 +622,7 @@ def step1(
             run_name_policy=run_name_policy,
             output_root_folder=input_params["output_root_folder"],
             input_root_folder=input_params["input_root_folder"],
+            save_hook_name="save_to_all_sessions_button" if save_to_all_sessions else "save_button",
         )
 
 
