@@ -157,6 +157,7 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 | 3 — Preprocess | `orchestration/preprocess.py` | `extractTsAndSignal` |
 | 4 — PSTH Computation | `orchestration/psth.py`, `orchestration/transients.py` | `orchestrate_psth`, `executeFindFreqAndAmp` |
 | 5 — Visualization | `orchestration/visualize.py` | `visualizeResults` |
+| *optional* — Session Table | `orchestration/session_table.py` | `orchestrate_session_table_page` |
 | *optional* — Import Custom Events | `orchestration/import_custom_events.py` | `orchestrate_custom_events_page` |
 | *optional* — Select Artifact Windows | `orchestration/select_artifact_windows.py` | `orchestrate_select_artifact_windows` |
 | *optional* — Remove Artifacts | `orchestration/preprocess.py` | `removeArtifactsFromSignal` |

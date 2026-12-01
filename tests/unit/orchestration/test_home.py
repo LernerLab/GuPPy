@@ -851,3 +851,32 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "tonic_analysis"))
         # A new run folder Label Stores creates is not selected yet, but the save still shows.
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
+
+
+class TestSessionTableHandler:
+    """The session table needs the two root folders, not a session selection."""
+
+    def test_opens_the_table_of_sessions_under_the_input_root(self, homepage, page_area, tmp_path):
+        session = tmp_path / "mouse1" / "day1"
+        session.mkdir(parents=True)
+        (session / "recording.ppd").write_bytes(b"")
+
+        homepage._hooks["onclickSessionTable"]()
+
+        assert page_area.tabs._names == ["Home", "Session Table"]
+        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "session_table"))
+        assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == "session\nmouse1/day1\n"
+
+    def test_without_an_output_root_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
+        homepage._widgets["output_root_selector"].value = []
+        notifications = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: notifications.append(message))
+
+        homepage._hooks["onclickSessionTable"]()
+
+        assert notifications == [
+            "The session table needs both an input root folder and an output root folder. Choose them in the "
+            "Root Folder Selection card first."
+        ]
+        assert page_area.tabs._names == ["Home"]
+        assert status_text(homepage, "session_table") == "Not run yet"
