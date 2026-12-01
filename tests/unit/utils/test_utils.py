@@ -13,6 +13,7 @@ from guppy.utils.utils import (
     discover_group_folders,
     discover_run_folders,
     event_labels_for_analysis,
+    existing_run_folders,
     get_all_stores_for_combining_data,
     group_folder_for_group,
     is_group_folder,
@@ -26,6 +27,7 @@ from guppy.utils.utils import (
     relative_output_labels,
     resolve_run_folders,
     run_folder_for_run,
+    run_names_for_sessions,
     select_run_folders,
     selected_session_runs,
     sibling_run_folders,
@@ -767,6 +769,41 @@ class TestSelectedSessionRuns:
             ("/data/A", "run1"),
             ("/data/A", "run2"),
             ("/data/B", "run1"),
+        ]
+
+
+@pytest.fixture
+def mirrored_sessions(tmp_path):
+    """Two sessions whose runs sit in a mirrored output tree: A has runs 1 and baseline, B has run 1."""
+    input_root = tmp_path / "input"
+    output_root = tmp_path / "output"
+    for session_name, run_names in (("sessionA", ["1", "baseline"]), ("sessionB", ["1"])):
+        (input_root / session_name).mkdir(parents=True)
+        for run_name in run_names:
+            (output_root / session_name / f"output_{run_name}").mkdir(parents=True)
+    return {
+        "session_paths": [str(input_root / "sessionA"), str(input_root / "sessionB")],
+        "output_root_folder": str(output_root),
+        "input_root_folder": str(input_root),
+    }
+
+
+class TestRunNamesForSessions:
+    def test_returns_each_run_name_once_across_sessions(self, mirrored_sessions):
+        assert run_names_for_sessions(**mirrored_sessions) == ["1", "baseline"]
+
+    def test_returns_nothing_for_no_sessions(self):
+        assert run_names_for_sessions(session_paths=[], output_root_folder=None, input_root_folder=None) == []
+
+
+class TestExistingRunFolders:
+    def test_returns_only_the_run_folders_that_exist(self, mirrored_sessions, tmp_path):
+        result = existing_run_folders(run_names=["1", "baseline"], **mirrored_sessions)
+
+        assert result == [
+            str(tmp_path / "output" / "sessionA" / "output_1"),
+            str(tmp_path / "output" / "sessionA" / "output_baseline"),
+            str(tmp_path / "output" / "sessionB" / "output_1"),
         ]
 
 

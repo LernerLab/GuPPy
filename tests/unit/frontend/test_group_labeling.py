@@ -32,7 +32,13 @@ def defined_group(tmp_path, member_run_folder):
 
 @pytest.fixture
 def page(tmp_path, panel_extension):
-    return GroupLabelingPage(start_path=str(tmp_path), selected_group_folders=[])
+    return GroupLabelingPage(
+        start_path=str(tmp_path),
+        selected_group_folders=[],
+        session_folders=[],
+        output_root_folder=None,
+        input_root_folder=None,
+    )
 
 
 class TestSaveGroupDefinition:
@@ -114,7 +120,13 @@ class TestGroupLabelingPage:
 class TestGroupLabelingPageEditMode:
     @pytest.fixture
     def editing_page(self, tmp_path, defined_group, panel_extension):
-        page = GroupLabelingPage(start_path=str(tmp_path), selected_group_folders=[str(defined_group)])
+        page = GroupLabelingPage(
+            start_path=str(tmp_path),
+            selected_group_folders=[str(defined_group)],
+            session_folders=[],
+            output_root_folder=None,
+            input_root_folder=None,
+        )
         page._on_mode_change(type("Event", (), {"new": EDIT_EXISTING_GROUP})())
         return page
 
@@ -139,7 +151,13 @@ class TestGroupLabelingPageEditMode:
         self, tmp_path, defined_group, panel_extension
     ):
         """Editing must not depend on a prior homepage selection."""
-        page = GroupLabelingPage(start_path=str(tmp_path), selected_group_folders=[])
+        page = GroupLabelingPage(
+            start_path=str(tmp_path),
+            selected_group_folders=[],
+            session_folders=[],
+            output_root_folder=None,
+            input_root_folder=None,
+        )
         page._on_mode_change(type("Event", (), {"new": EDIT_EXISTING_GROUP})())
 
         page.group_to_edit_selector.value = [str(defined_group)]
@@ -166,3 +184,45 @@ class TestGroupLabelingPageEditMode:
 
         assert editing_page.alert.visible is True
         assert "Select exactly one group directory to edit" in editing_page.alert.object
+
+
+class TestGroupLabelingPageRunNames:
+    @pytest.fixture
+    def output_root(self, tmp_path):
+        """Mirrored output tree: sessionA has runs 1 and baseline, sessionB has run 1."""
+        output_root = tmp_path / "output"
+        for session_name, run_names in (("sessionA", ["1", "baseline"]), ("sessionB", ["1"])):
+            (tmp_path / "input" / session_name).mkdir(parents=True)
+            for run_name in run_names:
+                (output_root / session_name / f"output_{run_name}").mkdir(parents=True)
+        return output_root
+
+    @pytest.fixture
+    def run_name_page(self, tmp_path, output_root, panel_extension):
+        return GroupLabelingPage(
+            start_path=str(output_root),
+            selected_group_folders=[],
+            session_folders=[str(tmp_path / "input" / "sessionA"), str(tmp_path / "input" / "sessionB")],
+            output_root_folder=str(output_root),
+            input_root_folder=str(tmp_path / "input"),
+        )
+
+    def test_offers_the_run_names_of_the_homepage_sessions(self, run_name_page):
+        assert run_name_page.run_names_for_all_sessions.options == ["1", "baseline"]
+
+    def test_choosing_a_run_name_selects_it_in_every_session_that_has_it(self, run_name_page, output_root):
+        run_name_page.run_names_for_all_sessions.value = ["1"]
+
+        assert run_name_page.members_selector.value == [
+            str(output_root / "sessionA" / "output_1"),
+            str(output_root / "sessionB" / "output_1"),
+        ]
+
+    def test_removing_a_run_name_keeps_hand_picked_runs(self, run_name_page, output_root):
+        hand_picked = str(output_root / "sessionA" / "output_baseline")
+        run_name_page.members_selector.value = [hand_picked]
+        run_name_page.run_names_for_all_sessions.value = ["1"]
+
+        run_name_page.run_names_for_all_sessions.value = []
+
+        assert run_name_page.members_selector.value == [hand_picked]

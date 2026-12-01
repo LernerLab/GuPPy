@@ -491,6 +491,68 @@ def run_folder_for_run(session_path: str, run_name: str, *, output_root_folder: 
     return str(Path(root) / (_RUN_FOLDER_PREFIX + run_name))
 
 
+def run_names_for_sessions(*, session_paths: list[str], output_root_folder: str, input_root_folder: str) -> list[str]:
+    """Return every run name present in at least one of the sessions, in run-name order.
+
+    A name need not exist in every session to be returned.
+
+    Parameters
+    ----------
+    session_paths : list of str
+        Paths to session folders.
+    output_root_folder : str
+        Folder the mirrored output tree is written into.
+    input_root_folder : str
+        Folder the session folders are selected inside.
+
+    Returns
+    -------
+    list of str
+        The distinct run names, in the order :func:`discover_run_folders` finds them.
+    """
+    run_names = []
+    for session_path in session_paths:
+        for run_folder in discover_run_folders(
+            session_path, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+        ):
+            run_name = parse_run_name(run_folder)
+            if run_name not in run_names:
+                run_names.append(run_name)
+    return run_names
+
+
+def existing_run_folders(
+    *, session_paths: list[str], run_names: list[str], output_root_folder: str, input_root_folder: str
+) -> list[str]:
+    """Return the run folders named by ``run_names`` that exist across the sessions.
+
+    Parameters
+    ----------
+    session_paths : list of str
+        Paths to session folders.
+    run_names : list of str
+        Run names to look up in every session.
+    output_root_folder : str
+        Folder the mirrored output tree is written into.
+    input_root_folder : str
+        Folder the session folders are selected inside.
+
+    Returns
+    -------
+    list of str
+        Paths of the existing run folders, session by session.
+    """
+    run_folders = []
+    for session_path in session_paths:
+        for run_name in run_names:
+            run_folder = run_folder_for_run(
+                session_path, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+            )
+            if Path(run_folder).is_dir():
+                run_folders.append(run_folder)
+    return run_folders
+
+
 def selected_session_runs(*, inputParameters: dict[str, object]) -> list[tuple[str, str]]:
     """Flatten ``selected_runs`` into ``(session_path, run_name)`` pairs.
 

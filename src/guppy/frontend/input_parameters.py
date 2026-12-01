@@ -15,11 +15,12 @@ from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCa
 from ..utils.utils import (
     common_parent_directory,
     discover_run_folders,
+    existing_run_folders,
     is_group_folder,
     legacy_run_folders,
     parse_run_name,
     run_directory_root,
-    run_folder_for_run,
+    run_names_for_sessions,
     session_is_under_input_root,
 )
 from ..utils.validation import (
@@ -999,24 +1000,6 @@ class ParameterForm:
             if session_is_under_input_root(session_path=session, input_root_folder=input_root_folder)
         ]
 
-    def _run_names_for_sessions(self, sessions: list[str]) -> list[str]:
-        """Return every run name present in at least one of ``sessions``, in run-name order.
-
-        A name need not exist in every session to be offered: applying it selects the runs
-        that do exist and leaves the remaining sessions to the folder tree.
-        """
-        output_root_folder = self.output_root_folder
-        input_root_folder = self.input_root_folder
-        run_names = []
-        for session in sessions:
-            for directory in discover_run_folders(
-                session, output_root_folder=output_root_folder, input_root_folder=input_root_folder
-            ):
-                run_name = parse_run_name(directory)
-                if run_name not in run_names:
-                    run_names.append(run_name)
-        return run_names
-
     def _apply_selected_run_folders(self, run_folders: list[str]) -> None:
         """Write ``run_folders`` into the outputs FileSelector as its selection.
 
@@ -1070,7 +1053,11 @@ class ParameterForm:
 
     def _refresh_run_name_options(self, sessions: list[str]) -> None:
         """Re-read the run names on disk into the bulk picker, dropping any that no longer exist."""
-        run_names = self._run_names_for_sessions(sessions)
+        run_names = run_names_for_sessions(
+            session_paths=sessions,
+            output_root_folder=self.output_root_folder,
+            input_root_folder=self.input_root_folder,
+        )
         self.run_names_for_all_sessions.options = run_names
         surviving = [run_name for run_name in self.run_names_for_all_sessions.value if run_name in run_names]
         if surviving != list(self.run_names_for_all_sessions.value):
@@ -1094,7 +1081,12 @@ class ParameterForm:
 
         session_by_run_folder = self._session_by_run_folder()
         selected = [path for path in (self.outputs_selector.value or []) if str(Path(path)) in session_by_run_folder]
-        selected += self._run_folders_on_disk(sessions=new_sessions, run_names=self.run_names_for_all_sessions.value)
+        selected += existing_run_folders(
+            session_paths=new_sessions,
+            run_names=self.run_names_for_all_sessions.value,
+            output_root_folder=self.output_root_folder,
+            input_root_folder=self.input_root_folder,
+        )
         self._apply_selected_run_folders(selected)
         self._refresh_run_name_options(sessions)
 
@@ -1120,21 +1112,13 @@ class ParameterForm:
         removed = [run_name for run_name in event.old if run_name not in event.new]
         kept = [path for path in (self.outputs_selector.value or []) if parse_run_name(path) not in removed]
         sessions = self._sessions_for_run_selection()
-        self._apply_selected_run_folders(kept + self._run_folders_on_disk(sessions=sessions, run_names=added))
-
-    def _run_folders_on_disk(self, *, sessions: list[str], run_names: list[str]) -> list[str]:
-        """Return the existing run directories named by ``run_names`` across ``sessions``."""
-        output_root_folder = self.output_root_folder
-        input_root_folder = self.input_root_folder
-        run_folders = []
-        for session in sessions:
-            for run_name in run_names:
-                run_folder = run_folder_for_run(
-                    session, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
-                )
-                if Path(run_folder).is_dir():
-                    run_folders.append(run_folder)
-        return run_folders
+        added_run_folders = existing_run_folders(
+            session_paths=sessions,
+            run_names=added,
+            output_root_folder=self.output_root_folder,
+            input_root_folder=self.input_root_folder,
+        )
+        self._apply_selected_run_folders(kept + added_run_folders)
 
     def _on_same_root_toggled(self, event: object = None) -> None:
         """Hide the output root browser while the two roots are set to match."""

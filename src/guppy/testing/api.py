@@ -1353,7 +1353,15 @@ def label_groups(
         the page's alert).
     """
     destination = str(Path(destination_directory).resolve())
-    page = build_group_labeling_page(inputParameters={"abspath": destination, "selected_group_folders": []})
+    page = build_group_labeling_page(
+        inputParameters={
+            "abspath": destination,
+            "selected_group_folders": [],
+            "session_folders": [],
+            "output_root_folder": None,
+            "input_root_folder": None,
+        }
+    )
     page.group_name.value = group_name
     page.destination_selector.value = [destination]
     page.members_selector.value = [str(Path(run_folder).resolve()) for run_folder in member_run_folders]
