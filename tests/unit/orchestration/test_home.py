@@ -854,29 +854,29 @@ class TestCompletedStepsOnReopen:
 
 
 class TestSessionTableHandler:
-    """The session table needs the two root folders, not a session selection."""
-
-    def test_opens_the_table_of_sessions_under_the_input_root(self, homepage, page_area, tmp_path):
-        session = tmp_path / "mouse1" / "day1"
-        session.mkdir(parents=True)
-        (session / "recording.ppd").write_bytes(b"")
+    def test_opens_the_table_with_a_row_for_each_selected_session(self, homepage, page_area, tmp_path):
+        sessions = [tmp_path / "mouse1" / "day1", tmp_path / "mouse2_day1"]
+        for session in sessions:
+            session.mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session) for session in sessions]
 
         homepage._hooks["onclickSessionTable"]()
 
         assert page_area.tabs._names == ["Home", "Session Table"]
         assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "session_table"))
-        assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == "session\nmouse1/day1\n"
+        assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == (
+            "session\nmouse1/day1\nmouse2_day1\n"
+        )
 
-    def test_without_an_output_root_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
-        homepage._widgets["output_root_selector"].value = []
+    def test_without_a_selected_session_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
         notifications = []
         monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: notifications.append(message))
 
         homepage._hooks["onclickSessionTable"]()
 
         assert notifications == [
-            "The session table needs both an input root folder and an output root folder. Choose them in the "
-            "Root Folder Selection card first."
+            "No folder is selected for analysis. Pick at least one session folder in the "
+            "file selector(s) before running this step."
         ]
         assert page_area.tabs._names == ["Home"]
         assert status_text(homepage, "session_table") == "Not run yet"

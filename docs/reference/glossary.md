@@ -55,8 +55,8 @@ output_root_folder
 
 session_table
   The project's `guppy_session_table.csv` in the {term}`output_root_folder`:
-  one row per {term}`session_folder` under the {term}`input_root_folder`,
-  named in its `session` column by its path below that folder, and one column
+  one row per {term}`session_folder` selected for the project, named in its
+  `session` column by its path below the {term}`input_root_folder`, and one column
   for each fact about the sessions you choose to record.
 
 group

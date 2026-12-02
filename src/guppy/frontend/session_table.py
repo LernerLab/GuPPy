@@ -1,7 +1,6 @@
 """Session Table page: view and edit the project's session table.
 
-The page lists one row per session found under the input root folder, beside the columns the
-user has defined. Cells are edited in place, columns are added and removed by name, and a value
+The page lists one row per session of the project, beside the columns the user has defined. Cells are edited in place, columns are added and removed by name, and a value
 can be filled into every checked row at once. Nothing reaches the CSV until Save.
 """
 
@@ -14,9 +13,6 @@ import panel as pn
 from ..utils.session_table import (
     SESSION_COLUMN,
     SESSION_TABLE_FILENAME,
-    add_sessions,
-    discover_sessions,
-    session_key,
     update_session_table,
     write_session_table,
 )
@@ -26,8 +22,8 @@ logger = logging.getLogger(__name__)
 _INSTRUCTIONS = f"""
 ### Session Table
 
-One row for each session folder under the input root folder, named by its path below that folder.
-Add a column for each fact you want to compare or average by, such as `subject`, `sex`, or
+One row for each session folder selected on the homepage when this table was opened, now or
+before, named by its path below the input root folder. Rows are never removed. Add a column for each fact you want to compare or average by, such as `subject`, `sex`, or
 `condition`, and fill it in. Check several rows to fill a column for all of them at once.
 
 The table is saved as `{SESSION_TABLE_FILENAME}` in the output root folder and can also be edited in
@@ -38,8 +34,8 @@ a spreadsheet program. Reopen this page after editing it elsewhere.
 class SessionTablePage:
     """Panel page for viewing and editing a project's session table.
 
-    Opening the page creates the table, or adds a row for each session found since it was last
-    opened, and writes that to disk. Every other change waits for Save.
+    Opening the page creates the table, or adds a row for each given session folder it does not
+    list yet, and writes that to disk. Every other change waits for Save.
 
     Parameters
     ----------
@@ -47,17 +43,25 @@ class SessionTablePage:
         The project's input root folder.
     output_root_folder : str
         The project's output root folder, which holds the table.
+    session_folders : list of str
+        The session folders selected on the homepage.
     on_saved : callable, optional
         Called with no arguments after the table is saved.
     """
 
     def __init__(
-        self, *, input_root_folder: str, output_root_folder: str, on_saved: Callable[[], None] | None = None
+        self,
+        *,
+        input_root_folder: str,
+        output_root_folder: str,
+        session_folders: list[str],
+        on_saved: Callable[[], None] | None = None,
     ) -> None:
-        self.input_root_folder = input_root_folder
         self.output_root_folder = output_root_folder
         self.on_saved = on_saved
-        table = update_session_table(input_root_folder=input_root_folder, output_root_folder=output_root_folder)
+        table = update_session_table(
+            input_root_folder=input_root_folder, output_root_folder=output_root_folder, session_folders=session_folders
+        )
         self.setup_widgets(table=table)
         self.attach_callbacks()
 
@@ -90,7 +94,6 @@ class SessionTablePage:
         self.fill_value = pn.widgets.TextInput(name="Value", width=200)
         self.fill_button = pn.widgets.Button(name="Fill Checked Rows", width=160, align="end")
 
-        self.find_sessions_button = pn.widgets.Button(name="Find New Sessions", width=160, align="end")
         self.save_button = pn.widgets.Button(name="Save", button_type="primary", width=160, align="end")
 
         self.widget = pn.Column(
@@ -98,7 +101,7 @@ class SessionTablePage:
             pn.Row(self.new_column_name, self.add_column_button, self.remove_column_select, self.remove_column_button),
             pn.Row(self.fill_column_select, self.fill_value, self.fill_button),
             self.table_widget,
-            pn.Row(self.find_sessions_button, self.save_button),
+            self.save_button,
             sizing_mode="stretch_width",
         )
 
@@ -107,7 +110,6 @@ class SessionTablePage:
         self.add_column_button.on_click(self._notify_errors(self.add_column_from_widgets))
         self.remove_column_button.on_click(self._notify_errors(self.remove_column_from_widgets))
         self.fill_button.on_click(self._notify_errors(self.fill_checked_rows))
-        self.find_sessions_button.on_click(self._notify_errors(self.find_new_sessions))
         self.save_button.on_click(self._notify_errors(self.save))
 
     @property
@@ -188,16 +190,6 @@ class SessionTablePage:
         table.loc[rows, column] = self.fill_value.value
         self._show_table(table)
         self.table_widget.selection = rows
-
-    def find_new_sessions(self) -> None:
-        """Add a row for each session folder found under the input root folder since the table was shown."""
-        discovered = [
-            session_key(session_path=session_path, input_root_folder=self.input_root_folder)
-            for session_path in discover_sessions(
-                input_root_folder=self.input_root_folder, output_root_folder=self.output_root_folder
-            )
-        ]
-        self._show_table(add_sessions(table=self.table, sessions=discovered))
 
     def save(self) -> None:
         """Write the shown table to the project's session table file."""

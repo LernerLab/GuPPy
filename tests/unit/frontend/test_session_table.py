@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
@@ -7,18 +5,14 @@ from guppy.frontend.session_table import SessionTablePage
 from guppy.utils.session_table import SESSION_TABLE_FILENAME, read_session_table
 
 
-def make_session(folder: Path) -> None:
-    folder.mkdir(parents=True)
-    (folder / "recording.ppd").write_bytes(b"")
+@pytest.fixture
+def input_root(tmp_path):
+    return tmp_path / "data"
 
 
 @pytest.fixture
-def input_root(tmp_path):
-    root = tmp_path / "data"
-    make_session(root / "mouse1" / "day1")
-    make_session(root / "mouse1" / "day2")
-    make_session(root / "mouse2_day1")
-    return root
+def session_folders(input_root):
+    return [str(input_root / "mouse1" / "day1"), str(input_root / "mouse1" / "day2"), str(input_root / "mouse2_day1")]
 
 
 @pytest.fixture
@@ -27,8 +21,10 @@ def output_root(tmp_path):
 
 
 @pytest.fixture
-def page(panel_extension, input_root, output_root):
-    return SessionTablePage(input_root_folder=str(input_root), output_root_folder=str(output_root))
+def page(panel_extension, input_root, output_root, session_folders):
+    return SessionTablePage(
+        input_root_folder=str(input_root), output_root_folder=str(output_root), session_folders=session_folders
+    )
 
 
 class TestSessionTablePage:
@@ -97,27 +93,19 @@ class TestSessionTablePage:
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
         assert saved == [True]
 
-    def test_find_new_sessions_keeps_unsaved_edits(self, page, input_root):
-        page.add_column(name="subject")
-        page.table_widget.selection = [0]
-        page.fill_column_select.value = "subject"
-        page.fill_value.value = "mouse1"
-        page.fill_checked_rows()
-        make_session(input_root / "mouse3_day1")
-
-        page.find_new_sessions()
-
-        expected = pd.DataFrame(
-            {"session": ["mouse1/day1", "mouse1/day2", "mouse2_day1", "mouse3_day1"], "subject": ["mouse1", "", "", ""]}
-        )
-        pd.testing.assert_frame_equal(page.table, expected)
-
-    def test_reopening_keeps_saved_columns_and_adds_new_sessions(self, panel_extension, page, input_root, output_root):
+    def test_reopening_keeps_saved_columns_and_adds_newly_selected_sessions(
+        self, panel_extension, page, input_root, output_root
+    ):
         page.add_column(name="subject")
         page.save()
-        make_session(input_root / "mouse3_day1")
 
-        reopened = SessionTablePage(input_root_folder=str(input_root), output_root_folder=str(output_root))
+        reopened = SessionTablePage(
+            input_root_folder=str(input_root),
+            output_root_folder=str(output_root),
+            session_folders=[str(input_root / "mouse3_day1")],
+        )
 
-        assert list(reopened.table.columns) == ["session", "subject"]
-        assert list(reopened.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse2_day1", "mouse3_day1"]
+        expected = pd.DataFrame(
+            {"session": ["mouse1/day1", "mouse1/day2", "mouse2_day1", "mouse3_day1"], "subject": ["", "", "", ""]}
+        )
+        pd.testing.assert_frame_equal(reopened.table, expected)

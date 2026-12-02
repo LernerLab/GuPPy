@@ -249,12 +249,15 @@ def build_homepage(
         poller["callback"] = pn.state.add_periodic_callback(poll, period=100)
 
     def _open_session_table() -> page_links.Page | None:
-        # The table belongs to the project, so it needs the root folders but no selected sessions.
+        inputParameters = _getInputParametersOrNotify()
+        if inputParameters is None:
+            return None
         try:
             return _collect_page(
                 lambda: orchestrate_session_table_page(
-                    input_root_folder=parameter_form.input_root_folder,
-                    output_root_folder=parameter_form.output_root_folder,
+                    input_root_folder=inputParameters["input_root_folder"],
+                    output_root_folder=inputParameters["output_root_folder"],
+                    session_folders=list(inputParameters["session_folders"]),
                     on_saved=sidebar.statuses["session_table"].set_done,
                 )
             )

@@ -2,26 +2,23 @@
 
 An experiment's comparisons depend on facts about each session: which subject it came from, the
 subject's sex, the condition it was recorded under. The session table is where GuPPy keeps those
-facts for a whole project. It has one row for each session folder under the input root folder, and
-you add a column for each fact you want to record.
+facts for a whole project. It has one row for each session folder you have selected for the project,
+and you add a column for each fact you want to record.
 
 This is an **optional** step, and it sits at the top of the sidebar because it describes the project
-as a whole. It reads only the two root folders, so no session needs to be selected on the homepage.
+as a whole.
 
 ## Opening the table
 
 1. Choose the input root folder and the output root folder in the **Root Folder Selection** card.
-2. Click **Session Table** in the sidebar. A Session Table tab opens beside the form.
+2. Select the session folders on the homepage as you would for any other step.
+3. Click **Session Table** in the sidebar. A Session Table tab opens beside the form.
 
 Opening the table creates `guppy_session_table.csv` in the output root folder, or adds a row for
-each session found since it was last opened. Each session is named in the `session` column by its
-path below the input root folder, such as `subject1/session1`.
-
-GuPPy finds sessions by looking for the acquisition files it reads, so subjects nested in folders of
-their own, sessions sitting directly in the input root folder, and a folder holding the sessions of
-several subjects are all found in one pass. A folder counts as a session when it holds acquisition
-files and no folder inside it does. Hidden folders, run folders, group folders and an output root
-folder kept inside the input root folder are not searched.
+each selected session it does not list yet. Each session is named in the `session` column by its
+path below the input root folder, such as `subject1/session1`. Sessions selected on an earlier
+visit keep their rows, so you can select a few sessions at a time and the table grows to cover the
+whole project.
 
 ## Adding and filling columns
 
@@ -34,9 +31,6 @@ folder kept inside the input root folder are not searched.
 
 **Remove Column** deletes a column you added, along with its values. The `session` column cannot be
 edited or removed.
-
-If you add session folders while the page is open, click **Find New Sessions** to add their rows
-without losing unsaved edits.
 
 ## Editing the table elsewhere
 
