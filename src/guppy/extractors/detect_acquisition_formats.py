@@ -208,8 +208,9 @@ def find_session_folders(*, folder_path: str) -> list[str]:
     Find the session folders anywhere below a folder.
 
     A session folder is one that directly holds an acquisition file (``.nwb``, ``.tsq``,
-    ``.doric``, ``.ppd``, or ``.csv``). Run folders, group folders, and hidden folders are not
-    searched, and ``folder_path`` itself is never returned.
+    ``.doric``, ``.ppd``, or ``.csv``) and has no session folder below it, so a subject folder
+    holding a stray CSV beside its sessions is not one. Run folders, group folders, and hidden
+    folders are not searched, and ``folder_path`` itself is never returned.
 
     Parameters
     ----------
@@ -221,7 +222,7 @@ def find_session_folders(*, folder_path: str) -> list[str]:
     list of str
         Paths of the session folders found, sorted.
     """
-    session_folders = []
+    candidates = []
     for directory, subdirectory_names, file_names in os.walk(folder_path):
         subdirectory_names[:] = [
             name
@@ -231,5 +232,6 @@ def find_session_folders(*, folder_path: str) -> list[str]:
         if directory == folder_path:
             continue
         if any(Path(name).suffix.lower() in _ACQUISITION_FILE_SUFFIXES for name in file_names):
-            session_folders.append(directory)
-    return sorted(session_folders)
+            candidates.append(directory)
+    folders_holding_a_candidate = {parent for candidate in candidates for parent in Path(candidate).parents}
+    return sorted(candidate for candidate in candidates if Path(candidate) not in folders_holding_a_candidate)

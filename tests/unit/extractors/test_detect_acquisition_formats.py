@@ -276,5 +276,12 @@ class TestFindSessionFolders:
         (lab_tree / "session_table.csv").touch()
         assert str(lab_tree) not in find_session_folders(folder_path=str(lab_tree))
 
+    def test_a_folder_with_sessions_below_it_is_not_a_session(self, lab_tree):
+        (lab_tree / "subject1" / "weights.csv").touch()
+        assert find_session_folders(folder_path=str(lab_tree / "subject1")) == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+        ]
+
     def test_returns_nothing_below_a_session(self, lab_tree):
         assert find_session_folders(folder_path=str(lab_tree / "subject2_day1")) == []
