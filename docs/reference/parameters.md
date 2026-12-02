@@ -39,11 +39,11 @@ The second card on the homepage, open by default. Selects the session data the p
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
 | Data Source | Local-folder mode vs DANDI streaming. | radio | `Local Folder` | `Local Folder`, `DANDI Archive` |
+| Saved Selection / Load Selection | Replaces Selected files with a saved selection. | dropdown | first saved selection | selections saved in the output root folder |
 | (session folders browser) | Session folders to analyze. | list of paths | empty | absolute paths to session directories under the input root folder |
 | Only Sessions Containing | Limits Find Sessions to sessions whose path contains this text. | text | empty | plain text, or a pattern with `*` |
 | Find Sessions | Replaces each selected folder with the session folders inside it. | button | | |
-| Selection Name / Save Selection | Saves Selected files under a name. | text | empty | a plain file name |
-| Saved Selection / Load Selection | Replaces Selected files with a saved selection. | dropdown | | selections saved in the output root folder |
+| Save Selection As / Save Selection | Saves Selected files under a name. | text | empty | a plain file name |
 | (DANDI selector) | DANDI assets to materialize as sessions. | dict | `None` (local mode) | per-session mapping of `dandi://` URIs |
 | Combine Data? | Concatenate two split files into one trace. | bool | `False` | `True`, `False` |
 
@@ -53,7 +53,7 @@ The second card on the homepage, open by default. Selects the session data the p
 
 **Find Sessions** replaces each folder in Selected files with every session folder inside it, at any depth, and searches the whole input root folder when Selected files is empty. A session folder holds a `.tsq`, `.doric`, `.ppd`, `.nwb`, or `.csv` file and has no session folder inside it; run, group, and hidden folders are not searched. **Only Sessions Containing** limits what it adds to sessions whose path below the input root folder contains the text, or matches it when the text has a `*`.
 
-**Saved Selections** keeps named lists of session folders as text files in `guppy_input_folder_selections/` in the output root folder, one session path per line. Loading one replaces Selected files. See [Select many sessions at once](../how-to/select-many-sessions.md).
+**Save Selection** and **Load Selection** keep named lists of session folders as text files in `guppy_input_folder_selections/` in the output root folder, one session path per line. Loading one replaces Selected files. See [Select many sessions at once](../how-to/select-many-sessions.md).
 
 **DANDI selector** replaces the session-folder browser in DANDI mode. Each selected DANDI asset URI is materialized into a session directory inside the output root folder, and the pipeline records the URI that backed each session.
 

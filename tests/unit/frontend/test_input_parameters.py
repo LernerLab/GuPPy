@@ -1769,9 +1769,9 @@ class TestFindSessions:
 
     def test_hidden_in_dandi_mode(self, bare_parameter_form):
         bare_parameter_form.source_mode.value = "dandi"
-        assert bare_parameter_form.find_sessions_section.visible is False
+        assert bare_parameter_form.find_sessions_column.visible is False
         bare_parameter_form.source_mode.value = "local"
-        assert bare_parameter_form.find_sessions_section.visible is True
+        assert bare_parameter_form.find_sessions_column.visible is True
 
 
 class TestSavedSelections:
@@ -1830,13 +1830,15 @@ class TestSavedSelections:
         assert notifications == [
             (
                 "error",
-                "No saved selection is chosen. Save one first, or pick one from Saved Selection.",
+                "No saved selection is chosen. Save one first with Save Selection, or pick one from Saved Selection.",
                 {"duration": 0},
             )
         ]
 
     def test_hidden_in_dandi_mode(self, bare_parameter_form):
         bare_parameter_form.source_mode.value = "dandi"
-        assert bare_parameter_form.saved_selections_section.visible is False
+        assert bare_parameter_form.load_selection_row.visible is False
+        assert bare_parameter_form.save_selection_row.visible is False
         bare_parameter_form.source_mode.value = "local"
-        assert bare_parameter_form.saved_selections_section.visible is True
+        assert bare_parameter_form.load_selection_row.visible is True
+        assert bare_parameter_form.save_selection_row.visible is True

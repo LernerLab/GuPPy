@@ -126,28 +126,6 @@ def _titled_box(*, title: str, read_by: str, contents: list) -> pn.WidgetBox:
     return pn.WidgetBox(heading, read_by_note, controls, sizing_mode="stretch_width", styles=SECTION_STYLES)
 
 
-def _tool_box(*, title: str, explanation: str, contents: list) -> pn.WidgetBox:
-    """Build a section of the Input Folder Selection card, headed by its title and what it does.
-
-    Parameters
-    ----------
-    title : str
-        Heading for the section.
-    explanation : str
-        One or two sentences on what the section's controls do.
-    contents : list
-        Panel objects laid out under the explanation.
-
-    Returns
-    -------
-    panel.WidgetBox
-        The assembled section, stretched to the width of its container.
-    """
-    heading = pn.pane.Markdown(f"### {title}", sizing_mode="stretch_width", styles={"margin-bottom": "0"})
-    explanation_pane = pn.pane.Markdown(explanation, sizing_mode="stretch_width", styles={"margin-top": "0"})
-    return pn.WidgetBox(heading, explanation_pane, *contents, sizing_mode="stretch_width", styles=SECTION_STYLES)
-
-
 def _table_heading(*, label: str, description: str, width: int) -> pn.Row:
     """Label a Tabulator and give it the help icon Tabulator itself cannot carry.
 
@@ -290,21 +268,41 @@ class ParameterForm:
         )
 
         self.session_selector_header = pn.pane.Markdown(
-            "**Session Folders.** Move the session folders to analyze from File Browser into "
-            "Selected files. Each one must sit under the input root folder.",
+            "**Session Folders.** Load a saved selection, or move the session folders to analyze "
+            "from File Browser into Selected files. Each one must sit under the input root folder.",
             sizing_mode="stretch_width",
         )
+
+        self.saved_selection = pn.widgets.Select(
+            name="Saved Selection",
+            options=[],
+            width=320,
+            description=(
+                "Selections saved with Save Selection below, kept as text files in "
+                "guppy_input_folder_selections in the output root folder."
+            ),
+        )
+        self.load_selection_button = pn.widgets.Button(
+            name="Load Selection",
+            button_type="primary",
+            icon="folder-open",
+            width=180,
+            align="end",
+            description="Replaces Selected files with the chosen saved selection.",
+        )
+        self.load_selection_button.on_click(self._load_selection)
+        self.load_selection_row = pn.Row(self.saved_selection, self.load_selection_button)
+
         self.files_1 = pn.widgets.FileSelector(
             self.folder_path,
             root_directory=browser_root(path=self.folder_path),
             name="session_folders",
             sizing_mode="stretch_width",
         )
-
         self.session_filter = pn.widgets.TextInput(
             name="Only Sessions Containing",
             placeholder="e.g. mouse3",
-            width=320,
+            width=200,
             description=(
                 "Adds only the sessions whose path below the input root folder contains this text, "
                 "ignoring case. Use * to stand for any characters: subject1/* adds only the sessions "
@@ -312,51 +310,35 @@ class ParameterForm:
             ),
         )
         self.find_sessions_button = pn.widgets.Button(
-            name="Find Sessions", button_type="primary", icon="folder-search", width=180, align="end"
+            name="Find Sessions",
+            button_type="primary",
+            icon="folder-search",
+            width=200,
+            description=(
+                "Replaces each folder in Selected files with the session folders inside it, at any depth. "
+                "With Selected files empty, searches the whole input root folder."
+            ),
         )
         self.find_sessions_button.on_click(self._find_sessions)
-        self.find_sessions_section = _tool_box(
-            title="Find Sessions",
-            explanation=(
-                "Searches each folder in Selected files, or the whole input root folder when Selected "
-                "files is empty, and puts the session folders inside it in its place. A session folder "
-                "holds the recording files GuPPy reads."
-            ),
-            contents=[pn.Row(self.session_filter, self.find_sessions_button)],
-        )
+        self.find_sessions_column = pn.Column(self.session_filter, self.find_sessions_button, align="center")
+        self.session_browser_row = pn.Row(self.files_1, self.find_sessions_column, sizing_mode="stretch_width")
 
         self.selection_name = pn.widgets.TextInput(
-            name="Selection Name",
+            name="Save Selection As",
             placeholder="e.g. prototype",
             width=320,
             description="The name to save Selected files under. Saving under an existing name replaces it.",
         )
         self.save_selection_button = pn.widgets.Button(
-            name="Save Selection", button_type="primary", icon="device-floppy", width=180, align="end"
+            name="Save Selection",
+            button_type="primary",
+            icon="device-floppy",
+            width=180,
+            align="end",
+            description="Saves Selected files so Load Selection can bring them back after restarting GuPPy.",
         )
         self.save_selection_button.on_click(self._save_selection)
-        self.saved_selection = pn.widgets.Select(
-            name="Saved Selection",
-            options=[],
-            width=320,
-            description="Selections saved for this output root folder.",
-        )
-        self.load_selection_button = pn.widgets.Button(
-            name="Load Selection", button_type="primary", icon="folder-open", width=180, align="end"
-        )
-        self.load_selection_button.on_click(self._load_selection)
-        self.saved_selections_section = _tool_box(
-            title="Saved Selections",
-            explanation=(
-                "Save the session folders in Selected files under a name so you can load them again "
-                "after restarting GuPPy. Loading replaces Selected files. Selections are kept as text "
-                "files, one session per line, in guppy_input_folder_selections in the output root folder."
-            ),
-            contents=[
-                pn.Row(self.selection_name, self.save_selection_button),
-                pn.Row(self.saved_selection, self.load_selection_button),
-            ],
-        )
+        self.save_selection_row = pn.Row(self.selection_name, self.save_selection_button)
 
         self.dandi_file_panel = DandiFilePanel(
             styles=self.styles,
@@ -848,9 +830,9 @@ class ParameterForm:
         self.input_folder_selection_widget = pn.Column(
             self.source_mode,
             self.session_selector_header,
-            self.files_1,
-            self.find_sessions_section,
-            self.saved_selections_section,
+            self.load_selection_row,
+            self.session_browser_row,
+            self.save_selection_row,
             self.dandi_file_panel.panel,
             self.combine_data,
         )
@@ -899,8 +881,9 @@ class ParameterForm:
     def _on_source_mode_change(self, event: object) -> None:
         is_dandi = event.new == "dandi"
         self.files_1.visible = not is_dandi
-        self.find_sessions_section.visible = not is_dandi
-        self.saved_selections_section.visible = not is_dandi
+        self.load_selection_row.visible = not is_dandi
+        self.find_sessions_column.visible = not is_dandi
+        self.save_selection_row.visible = not is_dandi
         # The header describes the browser it sits above, down to the input root the
         # sessions have to sit under, neither of which DANDI mode has.
         self.session_selector_header.visible = not is_dandi
@@ -1058,7 +1041,10 @@ class ParameterForm:
         """Replace Selected files with the chosen saved selection."""
         name = self.saved_selection.value
         if not name:
-            self._notify("error", "No saved selection is chosen. Save one first, or pick one from Saved Selection.")
+            self._notify(
+                "error",
+                "No saved selection is chosen. Save one first with Save Selection, or pick one from Saved Selection.",
+            )
             return
         try:
             session_folders = load_input_folder_selection(

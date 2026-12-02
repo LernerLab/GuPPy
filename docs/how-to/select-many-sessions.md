@@ -3,10 +3,11 @@
 An experiment can hold dozens or hundreds of session folders, and lab folders
 rarely put them all in one place: some subjects keep their sessions in a folder
 of their own, others sit at the top level, and sometimes two subjects share a
-folder. Two sections below the **Session Folders** browser in the
-**Input Folder Selection** card handle this: **Find Sessions** selects every
-session under a folder in one click, and **Saved Selections** keeps a selection
-so you only build it once.
+folder. The **Input Folder Selection** card handles this around its
+**Session Folders** browser: **Find Sessions**, beside **Selected files**,
+selects every session under a folder in one click, and **Save Selection** and
+**Load Selection**, below and above the browser, keep a selection so you only
+build it once.
 
 ## Find every session under a folder
 
@@ -47,10 +48,10 @@ after the first search, change the filter, and click **Find Sessions** again.
 
 ## Save a selection and load it later
 
-Under **Saved Selections**, type a name into **Selection Name** and click
+Below the browser, type a name into **Save Selection As** and click
 **Save Selection** to save the session folders in **Selected files**. After
-restarting GuPPy, pick the name from **Saved Selection** and click
-**Load Selection**; it replaces whatever is in **Selected files**. A project
+restarting GuPPy, pick the name from **Saved Selection** above the browser and
+click **Load Selection**; it replaces whatever is in **Selected files**. A project
 can keep several, for example `prototype` for the one subject you tune
 parameters on and `all sessions` for the full run.
 
