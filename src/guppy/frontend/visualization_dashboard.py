@@ -90,6 +90,8 @@ class VisualizationDashboard:
     available_metrics : list of str
         Metrics step 4 wrote complete results for in this output directory. The options
         of the metric selector the PSTH and Heat Map tabs each carry.
+    trailing_tabs : list of (str, panel.viewable.Viewable), optional
+        Named tabs placed after the dashboard's own, such as a view across output folders.
     """
 
     def __init__(
@@ -101,6 +103,7 @@ class VisualizationDashboard:
         events: list[str],
         metric: str | None,
         available_metrics: list[str],
+        trailing_tabs: list[tuple[str, pn.viewable.Viewable]] = (),
     ) -> None:
         self.filepath = filepath
         self.plotter = plotter
@@ -115,6 +118,7 @@ class VisualizationDashboard:
             tabs_by_name = {"Tonic": self._tonic_tab, "Binned": self._binned_tab, "Covariates": self._covariate_tab}
             self._tabs = pn.Tabs(
                 *[(name, tabs_by_name[name]) for name in whole_session_result_tabs(filepath=filepath)],
+                *trailing_tabs,
                 dynamic=True,
                 sizing_mode="stretch_width",
             )
@@ -130,11 +134,22 @@ class VisualizationDashboard:
             ("Binned", self._binned_tab),
             ("Covariates", self._covariate_tab),
             ("Significance", self._significance_tab),
+            *trailing_tabs,
             # A tab's plots are drawn when it is first opened, so a multi-panel layout sizes
             # itself against the visible page; drawn while hidden, it collapses to zero width.
             dynamic=True,
             sizing_mode="stretch_width",
         )
+
+    @property
+    def tabs(self) -> pn.Tabs:
+        """The dashboard's tabs."""
+        return self._tabs
+
+    @property
+    def tab_names(self) -> list[str]:
+        """The names of the dashboard's tabs, in order."""
+        return list(self._tabs._names)
 
     def _metric_control(self) -> pn.widgets.Select:
         """Return one tab's metric chooser, placed among the controls it drives.

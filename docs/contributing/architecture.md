@@ -87,7 +87,8 @@ name into its plot title, `"Z-Score (dms)"` for `z_score_dms`.
 
 The Panel widget components: the sidebar, the folder and run selectors, the parameter form, the
 store-label configuration page, the artifact-window editor, the three DANDI panels (see [How the
-DANDI browser works](dandi.md)), and the visualization dashboard. Each is a class that builds its
+DANDI browser works](dandi.md)), and the Visualization page, which builds one output folder's
+dashboard at a time and follows it with the Across Runs tab. Each is a class that builds its
 own widgets and exposes their values.
 
 Validation at this layer covers only what the form can judge by itself — a required folder that was

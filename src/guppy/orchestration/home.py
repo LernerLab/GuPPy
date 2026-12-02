@@ -282,11 +282,7 @@ def build_homepage(
         if inputParameters is None:
             return None
         try:
-            return _collect_page(
-                lambda: visualizeResults(inputParameters),
-                title="Visualization",
-                plural_noun="dashboards",
-            )
+            return _collect_page(lambda: visualizeResults(inputParameters), title="Visualization")
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
             return None
