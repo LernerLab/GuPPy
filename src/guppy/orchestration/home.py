@@ -26,7 +26,8 @@ from .visualize import visualizeResults
 from ..frontend.header import guppy_header_template
 from ..frontend.input_parameters import ParameterForm
 from ..frontend.page_area import PageArea
-from ..frontend.sidebar import RECORDED_STEPS, Sidebar
+from ..frontend.session_status import SessionStatusTable
+from ..frontend.sidebar import GROUP_STEPS, RECORDED_STEPS, Sidebar
 from ..utils import page_links
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
@@ -87,7 +88,17 @@ def build_homepage(
         use_bundled_dandi_cache=use_bundled_dandi_cache,
     )
     sidebar = Sidebar(template=template)
-    page_area = PageArea(home=pn.Column(*template.main.objects, sizing_mode="stretch_width"))
+    session_status = SessionStatusTable(
+        step_titles={
+            step: getattr(sidebar, button_name).name
+            for button_name, step in RECORDED_STEPS.items()
+            if step not in GROUP_STEPS
+        },
+        styles=parameter_form.styles,
+    )
+    home_cards = list(template.main.objects)
+    home_cards.insert(home_cards.index(parameter_form.output_folder_selection) + 1, session_status.card)
+    page_area = PageArea(home=pn.Column(*home_cards, sizing_mode="stretch_width"))
     template.main[:] = [page_area.tabs]
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -143,6 +154,13 @@ def build_homepage(
 
         return open_results
 
+    def _show_session_status(event: object = None) -> None:
+        session_status.show(
+            run_folders_by_session=parameter_form.run_folders_by_session(),
+            selected_run_folders=list(parameter_form.outputs_selector.value or []),
+            input_root_folder=parameter_form.input_root_folder,
+        )
+
     def _show_completed_steps(event: object = None) -> None:
         # Read back what the selected folders record, so a reopened homepage shows how far the
         # pipeline got, and offer the results of every step finished in all of them.
@@ -150,6 +168,7 @@ def build_homepage(
             run_folders=list(parameter_form.outputs_selector.value or []),
             group_folders=list(parameter_form.group_folders_selector.value or []),
         )
+        _show_session_status()
         for button_name in sidebar.results_buttons:
             if sidebar.statuses[button_name].running:
                 continue
@@ -444,6 +463,14 @@ def build_homepage(
     sidebar.attach_callbacks(button_name_to_onclick_fn=button_name_to_onclick_fn)
     sidebar.add_to_template()
     parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
+    # The status table lists every run of the selected sessions, so a change of sessions or roots
+    # re-reads it even when the run selection itself stays the same.
+    parameter_form.files_1.param.watch(_show_session_status, "value")
+    parameter_form.dandi_file_panel.attach_asset_selection_watcher(callback=_show_session_status)
+    parameter_form.source_mode.param.watch(_show_session_status, "value")
+    parameter_form.input_root_selector.param.watch(_show_session_status, "value")
+    parameter_form.output_root_selector.param.watch(_show_session_status, "value")
+    parameter_form.same_root_checkbox.param.watch(_show_session_status, "value")
     parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
 
@@ -476,6 +503,7 @@ def build_homepage(
         "statuses": sidebar.statuses,
         "results_buttons": sidebar.results_buttons,
         "page_area": page_area,
+        "session_status": session_status,
     }
 
     return template
