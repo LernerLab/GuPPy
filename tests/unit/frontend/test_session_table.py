@@ -109,3 +109,30 @@ class TestSessionTablePage:
             {"session": ["mouse1/day1", "mouse1/day2", "mouse2_day1", "mouse3_day1"], "subject": ["", "", "", ""]}
         )
         pd.testing.assert_frame_equal(reopened.table, expected)
+
+
+class TestSplitCheckedRows:
+    def test_gives_each_checked_session_a_second_row(self, page):
+        page.table_widget.selection = [1]
+
+        page.split_checked_rows()
+
+        assert list(page.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse1/day2", "mouse2_day1"]
+        assert list(page.table["recording_sites"]) == ["", "", "", ""]
+        assert page.table_widget.selection == []
+
+    def test_with_no_checked_rows_is_refused(self, page):
+        with pytest.raises(ValueError, match="Check the rows of the sessions to split first"):
+            page.split_checked_rows()
+
+    def test_a_split_session_saves_once_each_row_names_its_sites(self, page, output_root):
+        page.table_widget.selection = [2]
+        page.split_checked_rows()
+        page.table_widget.value.loc[2, "recording_sites"] = "DMS_A=DMS"
+        page.table_widget.value.loc[3, "recording_sites"] = "DMS_B=DMS"
+
+        page.save()
+
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
+            "session,recording_sites\nmouse1/day1,\nmouse1/day2,\nmouse2_day1,DMS_A=DMS\nmouse2_day1,DMS_B=DMS\n"
+        )

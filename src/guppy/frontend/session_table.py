@@ -13,6 +13,7 @@ import panel as pn
 from ..utils.session_table import (
     SESSION_COLUMN,
     SESSION_TABLE_FILENAME,
+    split_rows,
     update_session_table,
     write_session_table,
 )
@@ -25,6 +26,10 @@ _INSTRUCTIONS = f"""
 One row for each session folder selected on the homepage when this table was opened, now or
 before, named by its path below the input root folder. Rows are never removed. Add a column for each fact you want to compare or average by, such as `subject`, `sex`, or
 `condition`, and fill it in. Check several rows to fill a column for all of them at once.
+
+If a session folder holds several animals recorded together, check its row and click **Split Checked
+Rows** to give each animal a row, then name each row's sites in the `recording_sites` column, such as
+`DMS_A=DMS`.
 
 The table is saved as `{SESSION_TABLE_FILENAME}` in the output root folder and can also be edited in
 a spreadsheet program. Reopen this page after editing it elsewhere.
@@ -93,13 +98,14 @@ class SessionTablePage:
         self.fill_column_select = pn.widgets.Select(name="Column", options=self.user_columns, width=200)
         self.fill_value = pn.widgets.TextInput(name="Value", width=200)
         self.fill_button = pn.widgets.Button(name="Fill Checked Rows", width=160, align="end")
+        self.split_button = pn.widgets.Button(name="Split Checked Rows", width=160, align="end")
 
         self.save_button = pn.widgets.Button(name="Save", button_type="primary", width=160, align="end")
 
         self.widget = pn.Column(
             self.instructions,
             pn.Row(self.new_column_name, self.add_column_button, self.remove_column_select, self.remove_column_button),
-            pn.Row(self.fill_column_select, self.fill_value, self.fill_button),
+            pn.Row(self.fill_column_select, self.fill_value, self.fill_button, self.split_button),
             self.table_widget,
             self.save_button,
             sizing_mode="stretch_width",
@@ -110,6 +116,7 @@ class SessionTablePage:
         self.add_column_button.on_click(self._notify_errors(self.add_column_from_widgets))
         self.remove_column_button.on_click(self._notify_errors(self.remove_column_from_widgets))
         self.fill_button.on_click(self._notify_errors(self.fill_checked_rows))
+        self.split_button.on_click(self._notify_errors(self.split_checked_rows))
         self.save_button.on_click(self._notify_errors(self.save))
 
     @property
@@ -190,6 +197,20 @@ class SessionTablePage:
         table.loc[rows, column] = self.fill_value.value
         self._show_table(table)
         self.table_widget.selection = rows
+
+    def split_checked_rows(self) -> None:
+        """Give every checked row a copy below it, for a session holding several animals.
+
+        Raises
+        ------
+        ValueError
+            If no row is checked.
+        """
+        rows = list(self.table_widget.selection)
+        if not rows:
+            raise ValueError("Check the rows of the sessions to split first, using the boxes at the left of the table.")
+        self._show_table(split_rows(table=self.table, rows=rows))
+        self.table_widget.selection = []
 
     def save(self) -> None:
         """Write the shown table to the project's session table file."""

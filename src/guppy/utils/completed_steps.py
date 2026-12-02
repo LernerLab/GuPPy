@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .utils import read_group_members
+from .utils import group_member_run_folders, read_group_members
 
 COMPLETED_STEPS_FILENAME = "completed_steps.json"
 
@@ -134,7 +134,7 @@ def read_group_completed_steps(*, group_folder: str) -> dict[str, datetime]:
         Finishing time keyed by step name.
     """
     completed_steps: dict[str, datetime] = {}
-    for member_run_folder in read_group_members(group_folder=group_folder):
+    for member_run_folder in group_member_run_folders(members=read_group_members(group_folder=group_folder)):
         for step, finished_at in read_completed_steps(folder=member_run_folder).items():
             if step not in completed_steps or finished_at > completed_steps[step]:
                 completed_steps[step] = finished_at

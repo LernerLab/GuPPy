@@ -11,6 +11,7 @@ from ..utils.stores_list import (
     read_stores_list,
     write_stores_list,
 )
+from ..utils.utils import GroupMember
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,40 @@ def recording_site_from_preprocessed_label(label: str) -> str:
     if label.startswith(DFF_PREFIX):
         return label[len(DFF_PREFIX) :]
     return label
+
+
+def member_preprocessed_basenames(*, member: GroupMember, metric_selection: str) -> dict[str, str]:
+    """Return the preprocessed basenames a group member contributes, keyed by their group basename.
+
+    Parameters
+    ----------
+    member : GroupMember
+        A group's member.
+    metric_selection : str
+        ``"z_score"``, ``"dff"``, or any other value for both.
+
+    Returns
+    -------
+    dict of str to str
+        Run basename (e.g. ``"z_score_DMS_A"``) keyed by the basename the group writes it under
+        (e.g. ``"z_score_DMS"``), for the recording sites the member covers.
+    """
+    if metric_selection == "z_score":
+        prefixes = [ZSCORE_PREFIX]
+    elif metric_selection == "dff":
+        prefixes = [DFF_PREFIX]
+    else:
+        prefixes = [ZSCORE_PREFIX, DFF_PREFIX]
+    run_basenames = sorted(
+        {path.name.split(".")[0] for prefix in prefixes for path in Path(member.run_folder).glob(prefix + "*")}
+    )
+    run_sites = [recording_site_from_preprocessed_label(basename) for basename in run_basenames]
+    group_sites = member.group_sites(run_sites)
+    return {
+        metric_from_preprocessed_label(basename) + "_" + group_sites[site]: basename
+        for basename, site in zip(run_basenames, run_sites, strict=True)
+        if site in group_sites
+    }
 
 
 def metric_from_preprocessed_label(label: str) -> str:

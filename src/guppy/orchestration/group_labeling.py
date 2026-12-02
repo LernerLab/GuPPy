@@ -26,8 +26,8 @@ def build_group_labeling_page(
     ----------
     inputParameters : dict
         Full pipeline input parameters; starts the page's browsers in the output
-        base directory (falling back to ``abspath``) and uses
-        ``selected_group_folders`` to populate its edit list.
+        base directory (falling back to ``abspath``), uses ``selected_group_folders`` to
+        populate its edit list, and reads the session table in ``output_root_folder``.
     on_saved : callable, optional
         Called with no arguments after a group is saved.
 
@@ -39,6 +39,7 @@ def build_group_labeling_page(
     return GroupLabelingPage(
         start_path=inputParameters.get("output_root_folder") or inputParameters.get("abspath") or "",
         selected_group_folders=list(inputParameters.get("selected_group_folders") or []),
+        output_root_folder=inputParameters.get("output_root_folder"),
         on_saved=on_saved,
     )
 

@@ -13,13 +13,13 @@ from guppy.orchestration.group_analysis import (
     _clear_group_results,
     _filter_stores_list_to_averaged_events,
     _group_event_labels,
+    _member_sites_with_results,
     _merge_group_stores_list,
-    _recording_sites_with_results,
     _validate_covariate_correlations_consistent_for_group,
-    _validate_fiber_recording_sites_consistent_for_group,
+    _validate_group_member_recording_sites,
     _validate_tonic_epochs_consistent_for_group,
 )
-from guppy.utils.utils import GROUP_MEMBERS_FILENAME
+from guppy.utils.utils import GROUP_MEMBERS_FILENAME, GroupMember
 
 
 @pytest.fixture
@@ -35,27 +35,7 @@ def write_stores_list():
     return _write
 
 
-class TestValidateFiberRecordingSitesConsistentForGroup:
-    def test_passes_when_all_match(self, tmp_path, write_stores_list):
-        member_1 = write_stores_list(
-            tmp_path / "session1" / "session1_output_1", ["control_DMS", "signal_DMS", "port_entries"]
-        )
-        member_2 = write_stores_list(
-            tmp_path / "session2" / "session2_output_1", ["control_DMS", "signal_DMS", "port_entries"]
-        )
-
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
-
-    def test_allows_reordered_stores(self, tmp_path, write_stores_list):
-        member_1 = write_stores_list(
-            tmp_path / "session1" / "session1_output_1", ["control_DMS", "signal_DMS", "port_entries"]
-        )
-        member_2 = write_stores_list(
-            tmp_path / "session2" / "session2_output_1", ["signal_DMS", "port_entries", "control_DMS"]
-        )
-
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
-
+class TestValidateGroupMemberRecordingSites:
     def test_allows_same_recording_site_with_different_events(self, tmp_path, write_stores_list):
         # Issue #368: runs from the same fiber recording site (DMS) but under different
         # behavioral conditions must be allowed to average together.
@@ -66,52 +46,68 @@ class TestValidateFiberRecordingSitesConsistentForGroup:
             tmp_path / "session2" / "session2_output_1", ["control_DMS", "signal_DMS", "novelfemale1"]
         )
 
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+        _validate_group_member_recording_sites(
+            members=[GroupMember(run_folder=member_1), GroupMember(run_folder=member_2)]
+        )
 
-    def test_raises_for_non_overlapping_fibers(self, tmp_path, write_stores_list):
+    def test_allows_one_animal_with_an_extra_site(self, tmp_path, write_stores_list):
         member_1 = write_stores_list(
-            tmp_path / "session1" / "session1_output_1", ["control_DMS_A", "signal_DMS_A", "port_entries_A"]
+            tmp_path / "session1" / "session1_output_1", ["control_DMS", "signal_DMS", "control_NAc", "signal_NAc"]
         )
-        member_2 = write_stores_list(
-            tmp_path / "session2" / "session2_output_1", ["control_DMS_B", "signal_DMS_B", "port_entries_B"]
-        )
+        member_2 = write_stores_list(tmp_path / "session2" / "session2_output_1", ["control_DMS", "signal_DMS"])
 
-        with pytest.raises(ValueError, match="mismatched control/signal store_ids"):
-            _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
-
-    def test_raises_for_mismatched_recording_site_labels(self, tmp_path, write_stores_list):
-        member_1 = write_stores_list(
-            tmp_path / "session1" / "session1_output_1", ["control_region1", "signal_region1", "port_entries1"]
-        )
-        member_2 = write_stores_list(
-            tmp_path / "session2" / "session2_output_1", ["control_region2", "signal_region2", "port_entries2"]
+        _validate_group_member_recording_sites(
+            members=[GroupMember(run_folder=member_1), GroupMember(run_folder=member_2)]
         )
 
-        with pytest.raises(ValueError, match="mismatched control/signal store_ids"):
-            _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+    def test_allows_two_animals_from_one_run(self, tmp_path, write_stores_list):
+        shared = write_stores_list(
+            tmp_path / "pair" / "pair_output_1", ["control_DMS_A", "signal_DMS_A", "control_DMS_B", "signal_DMS_B"]
+        )
 
-    def test_error_message_lists_session_name_and_store_ids(self, tmp_path, write_stores_list):
-        member_1 = write_stores_list(tmp_path / "session1" / "session1_output_1", ["control_region1", "signal_region1"])
-        member_2 = write_stores_list(tmp_path / "session2" / "session2_output_1", ["control_region2", "signal_region2"])
+        _validate_group_member_recording_sites(
+            members=[
+                GroupMember(run_folder=shared, recording_sites={"DMS_A": "DMS"}),
+                GroupMember(run_folder=shared, recording_sites={"DMS_B": "DMS"}),
+            ]
+        )
 
-        with pytest.raises(ValueError) as exception_info:
-            _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+    def test_raises_when_a_member_names_a_site_its_run_lacks(self, tmp_path, write_stores_list):
+        shared = write_stores_list(tmp_path / "pair" / "pair_output_1", ["control_DMS_A", "signal_DMS_A"])
 
-        message = str(exception_info.value)
-        for expected in [
-            "session1",
-            "session2",
-            "control_region1",
-            "signal_region1",
-            "control_region2",
-            "signal_region2",
-        ]:
-            assert expected in message
+        with pytest.raises(ValueError, match=r"covers recording sites \['DMS_C'\] of pair"):
+            _validate_group_member_recording_sites(
+                members=[GroupMember(run_folder=shared, recording_sites={"DMS_C": "DMS"})]
+            )
 
-    def test_single_member_does_not_raise(self, tmp_path, write_stores_list):
-        member = write_stores_list(tmp_path / "session1" / "session1_output_1", ["control_DMS", "signal_DMS"])
+    def test_raises_when_two_members_cover_one_site(self, tmp_path, write_stores_list):
+        shared = write_stores_list(
+            tmp_path / "pair" / "pair_output_1", ["control_DMS_A", "signal_DMS_A", "control_DMS_B", "signal_DMS_B"]
+        )
 
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member])
+        with pytest.raises(ValueError, match="Recording site 'DMS_A' of pair belongs to two members"):
+            _validate_group_member_recording_sites(
+                members=[
+                    GroupMember(run_folder=shared, recording_sites={"DMS_A": "DMS"}),
+                    GroupMember(run_folder=shared),
+                ]
+            )
+
+    def test_raises_when_one_member_gives_two_sites_one_name(self, tmp_path, write_stores_list):
+        shared = write_stores_list(
+            tmp_path / "pair" / "pair_output_1", ["control_DMS_A", "signal_DMS_A", "control_DMS_B", "signal_DMS_B"]
+        )
+
+        with pytest.raises(ValueError, match="gives two of its recording sites the same name"):
+            _validate_group_member_recording_sites(
+                members=[GroupMember(run_folder=shared, recording_sites={"DMS_A": "DMS", "DMS_B": "DMS"})]
+            )
+
+    def test_raises_when_a_member_covers_no_site(self, tmp_path, write_stores_list):
+        member = write_stores_list(tmp_path / "session1" / "session1_output_1", ["port_entries"])
+
+        with pytest.raises(ValueError, match="from session1 covers no recording site"):
+            _validate_group_member_recording_sites(members=[GroupMember(run_folder=member)])
 
 
 class TestMergeGroupStoresList:
@@ -119,7 +115,9 @@ class TestMergeGroupStoresList:
         member_1 = write_stores_list(tmp_path / "s1" / "s1_output_1", ["control_dms", "signal_dms", "rewarded"])
         member_2 = write_stores_list(tmp_path / "s2" / "s2_output_1", ["control_dms", "signal_dms", "unrewarded"])
 
-        store_array = _merge_group_stores_list(member_run_folders=[member_1, member_2])
+        store_array = _merge_group_stores_list(
+            members=[GroupMember(run_folder=member_1), GroupMember(run_folder=member_2)]
+        )
 
         assert sorted(store_array[1, :].tolist()) == [
             "control_dms",
@@ -127,6 +125,20 @@ class TestMergeGroupStoresList:
             "signal_dms",
             "unrewarded",
         ]
+
+    def test_renames_and_restricts_a_split_members_sites(self, tmp_path, write_stores_list):
+        shared = write_stores_list(
+            tmp_path / "pair" / "pair_output_1",
+            ["control_DMS_A", "signal_DMS_A", "control_DMS_B", "signal_DMS_B", "rewarded"],
+        )
+
+        store_array = _merge_group_stores_list(
+            members=[GroupMember(run_folder=shared, recording_sites={"DMS_A": "DMS"})]
+        )
+
+        np.testing.assert_array_equal(
+            store_array, np.array([["raw0", "raw1", "raw4"], ["control_DMS", "signal_DMS", "rewarded"]])
+        )
 
 
 class TestGroupEventLabels:
@@ -188,12 +200,19 @@ class TestFilterStoresListToAveragedEvents:
 
 
 @pytest.fixture
-def member_run_folders(tmp_path):
-    """Two empty member run folders."""
-    folders = [tmp_path / "session1" / "session1_output_1", tmp_path / "session2" / "session2_output_1"]
-    for folder in folders:
-        folder.mkdir(parents=True)
-    return [str(folder) for folder in folders]
+def member_run_folders(tmp_path, write_stores_list):
+    """Two member run folders, each recording DMS and NAc."""
+    return [
+        write_stores_list(
+            tmp_path / session / f"{session}_output_1", ["control_DMS", "signal_DMS", "control_NAc", "signal_NAc"]
+        )
+        for session in ["session1", "session2"]
+    ]
+
+
+@pytest.fixture
+def members(member_run_folders):
+    return [GroupMember(run_folder=run_folder) for run_folder in member_run_folders]
 
 
 def write_tonic(run_folder, site, epochs):
@@ -218,70 +237,103 @@ def write_covariate_correlations(run_folder, site, covariates, bin_width):
     (Path(run_folder) / "GuPPyParamtersUsed.json").write_text(json.dumps({"binnedMetricsWidth": bin_width}))
 
 
-class TestRecordingSitesWithResults:
-    def test_no_member_holds_the_result(self, member_run_folders):
-        assert _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_") == []
+class TestMemberSitesWithResults:
+    def test_no_member_holds_the_result(self, members):
+        assert _member_sites_with_results(members=members, prefix="tonic_") == {}
 
-    def test_every_member_holds_the_result(self, member_run_folders):
-        for run_folder in member_run_folders:
-            write_tonic(run_folder, "DMS", ["baseline"])
-            write_tonic(run_folder, "NAc", ["baseline"])
+    def test_every_member_holds_the_result(self, members):
+        for member in members:
+            write_tonic(member.run_folder, "DMS", ["baseline"])
+            write_tonic(member.run_folder, "NAc", ["baseline"])
 
-        sites = _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
+        sites = _member_sites_with_results(members=members, prefix="tonic_")
 
-        assert sites == ["DMS", "NAc"]
+        assert sites == {
+            "DMS": [(members[0], "DMS"), (members[1], "DMS")],
+            "NAc": [(members[0], "NAc"), (members[1], "NAc")],
+        }
 
-    def test_raises_when_only_some_members_hold_the_result(self, member_run_folders):
-        write_tonic(member_run_folders[0], "DMS", ["baseline"])
+    def test_raises_when_only_some_members_hold_the_result(self, members):
+        write_tonic(members[0].run_folder, "DMS", ["baseline"])
 
-        with pytest.raises(ValueError, match=r"tonic_DMS.h5 in some member runs but not in:\n  - session2"):
-            _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
+        with pytest.raises(
+            ValueError, match=r"tonic_DMS.h5 in some member runs recording 'DMS' but not in:\n  - session2"
+        ):
+            _member_sites_with_results(members=members, prefix="tonic_")
 
-    def test_raises_when_members_hold_different_sites(self, member_run_folders):
-        write_tonic(member_run_folders[0], "DMS", ["baseline"])
-        write_tonic(member_run_folders[1], "NAc", ["baseline"])
+    def test_a_site_only_some_members_record_is_summarized_over_them(self, tmp_path, write_stores_list):
+        with_extra_site = write_stores_list(
+            tmp_path / "session1" / "session1_output_1", ["control_DMS", "signal_DMS", "control_NAc", "signal_NAc"]
+        )
+        without = write_stores_list(tmp_path / "session2" / "session2_output_1", ["control_DMS", "signal_DMS"])
+        members = [GroupMember(run_folder=with_extra_site), GroupMember(run_folder=without)]
+        write_tonic(with_extra_site, "DMS", ["baseline"])
+        write_tonic(with_extra_site, "NAc", ["baseline"])
+        write_tonic(without, "DMS", ["baseline"])
 
-        with pytest.raises(ValueError, match="tonic_DMS.h5 in some member runs"):
-            _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
+        sites = _member_sites_with_results(members=members, prefix="tonic_")
 
-    def test_tonic_epoch_definitions_are_not_results(self, member_run_folders):
-        (Path(member_run_folders[0]) / "tonic_epochs_DMS.csv").write_text("label,start,end\n")
+        assert sites == {"DMS": [(members[0], "DMS"), (members[1], "DMS")], "NAc": [(members[0], "NAc")]}
 
-        assert _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_") == []
+    def test_maps_a_split_members_sites(self, tmp_path, write_stores_list):
+        shared = write_stores_list(
+            tmp_path / "pair" / "pair_output_1", ["control_DMS_A", "signal_DMS_A", "control_DMS_B", "signal_DMS_B"]
+        )
+        members = [
+            GroupMember(run_folder=shared, recording_sites={"DMS_A": "DMS"}),
+            GroupMember(run_folder=shared, recording_sites={"DMS_B": "DMS"}),
+        ]
+        write_tonic(shared, "DMS_A", ["baseline"])
+        write_tonic(shared, "DMS_B", ["baseline"])
+
+        sites = _member_sites_with_results(members=members, prefix="tonic_")
+
+        assert sites == {"DMS": [(members[0], "DMS_A"), (members[1], "DMS_B")]}
+
+    def test_tonic_epoch_definitions_are_not_results(self, members):
+        (Path(members[0].run_folder) / "tonic_epochs_DMS.csv").write_text("label,start,end\n")
+
+        assert _member_sites_with_results(members=members, prefix="tonic_") == {}
 
 
 class TestValidateTonicEpochsConsistentForGroup:
-    def test_passes_for_reordered_epochs(self, member_run_folders):
-        write_tonic(member_run_folders[0], "DMS", ["baseline", "drug"])
-        write_tonic(member_run_folders[1], "DMS", ["drug", "baseline"])
+    def test_passes_for_reordered_epochs(self, members):
+        write_tonic(members[0].run_folder, "DMS", ["baseline", "drug"])
+        write_tonic(members[1].run_folder, "DMS", ["drug", "baseline"])
 
-        _validate_tonic_epochs_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+        _validate_tonic_epochs_consistent_for_group(tonic_sites={"DMS": [(members[0], "DMS"), (members[1], "DMS")]})
 
-    def test_raises_for_mismatched_epochs(self, member_run_folders):
-        write_tonic(member_run_folders[0], "DMS", ["baseline", "drug"])
-        write_tonic(member_run_folders[1], "DMS", ["baseline", "saline"])
+    def test_raises_for_mismatched_epochs(self, members):
+        write_tonic(members[0].run_folder, "DMS", ["baseline", "drug"])
+        write_tonic(members[1].run_folder, "DMS", ["baseline", "saline"])
 
         with pytest.raises(ValueError, match="disagree for recording site 'DMS'"):
-            _validate_tonic_epochs_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+            _validate_tonic_epochs_consistent_for_group(tonic_sites={"DMS": [(members[0], "DMS"), (members[1], "DMS")]})
 
 
 class TestValidateCovariateCorrelationsConsistentForGroup:
-    def test_passes_for_matching_members(self, member_run_folders):
-        for run_folder in member_run_folders:
-            write_covariate_correlations(run_folder, "DMS", ["akinesia", "grooming"], 50)
+    def test_passes_for_matching_members(self, members):
+        for member in members:
+            write_covariate_correlations(member.run_folder, "DMS", ["akinesia", "grooming"], 50)
 
-        _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+        _validate_covariate_correlations_consistent_for_group(
+            covariate_sites={"DMS": [(members[0], "DMS"), (members[1], "DMS")]}
+        )
 
-    def test_raises_for_mismatched_bin_width(self, member_run_folders):
-        write_covariate_correlations(member_run_folders[0], "DMS", ["akinesia"], 50)
-        write_covariate_correlations(member_run_folders[1], "DMS", ["akinesia"], 60)
+    def test_raises_for_mismatched_bin_width(self, members):
+        write_covariate_correlations(members[0].run_folder, "DMS", ["akinesia"], 50)
+        write_covariate_correlations(members[1].run_folder, "DMS", ["akinesia"], 60)
 
         with pytest.raises(ValueError, match="binnedMetricsWidth, but the members differ"):
-            _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+            _validate_covariate_correlations_consistent_for_group(
+                covariate_sites={"DMS": [(members[0], "DMS"), (members[1], "DMS")]}
+            )
 
-    def test_raises_for_mismatched_covariates(self, member_run_folders):
-        write_covariate_correlations(member_run_folders[0], "DMS", ["akinesia", "grooming"], 50)
-        write_covariate_correlations(member_run_folders[1], "DMS", ["akinesia"], 50)
+    def test_raises_for_mismatched_covariates(self, members):
+        write_covariate_correlations(members[0].run_folder, "DMS", ["akinesia", "grooming"], 50)
+        write_covariate_correlations(members[1].run_folder, "DMS", ["akinesia"], 50)
 
         with pytest.raises(ValueError, match="covariates akinesia, grooming"):
-            _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+            _validate_covariate_correlations_consistent_for_group(
+                covariate_sites={"DMS": [(members[0], "DMS"), (members[1], "DMS")]}
+            )

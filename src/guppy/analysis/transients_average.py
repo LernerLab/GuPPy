@@ -3,26 +3,27 @@ from pathlib import Path
 
 import numpy as np
 
+from .io_utils import member_preprocessed_basenames
 from .standard_io import (
     read_freq_and_amp_from_hdf5,
     write_freq_and_amp_to_csv,
     write_freq_and_amp_to_hdf5,
 )
-from ..utils.utils import output_label_under
+from ..utils.utils import GroupMember
 
 logger = logging.getLogger(__name__)
 
 
 def average_transients_for_group(
-    *, member_run_folders: list[str], group_folder: str, inputParameters: dict[str, object]
+    *, members: list[GroupMember], group_folder: str, inputParameters: dict[str, object]
 ) -> None:
     """
-    Combine transient frequency and amplitude results across a group's member runs.
+    Combine transient frequency and amplitude results across a group's members.
 
     Parameters
     ----------
-    member_run_folders : list of str
-        Output (run) directories holding the precomputed ``freqAndAmp_*.h5`` files.
+    members : list of GroupMember
+        The group's members, whose run folders hold the precomputed ``freqAndAmp_*.h5`` files.
     group_folder : str
         Group output directory the combined results are written into.
     inputParameters : dict
@@ -31,69 +32,42 @@ def average_transients_for_group(
     """
 
     logger.debug("Combining results for frequency and amplitude of transients in z-score data...")
-    path = []
     selectForTransientsComputation = inputParameters["selectForTransientsComputation"]
 
-    # One column per member, and the columns are written to disk, so the label is anchored
-    # to the output directory rather than to whichever members happen to be selected.
-    member_labels = {
-        str(folder): output_label_under(path=folder, root=inputParameters["output_root_folder"])
-        for folder in member_run_folders
-    }
-
-    for i in range(len(member_run_folders)):
-        if selectForTransientsComputation == "z_score":
-            matched_paths = list(Path(member_run_folders[i]).glob("z_score_*"))
-        elif selectForTransientsComputation == "dff":
-            matched_paths = list(Path(member_run_folders[i]).glob("dff_*"))
-        else:
-            matched_paths = list(Path(member_run_folders[i]).glob("z_score_*")) + list(
-                Path(member_run_folders[i]).glob("dff_*")
+    # Every member's (label, run folder, run basename), bucketed by the basename the group writes.
+    # The label is written to disk, so it is anchored to the output directory rather than to
+    # whichever members happen to be selected.
+    entries_by_group_basename = {}
+    for member in members:
+        member_label = member.label(root=inputParameters["output_root_folder"])
+        basenames = member_preprocessed_basenames(member=member, metric_selection=selectForTransientsComputation)
+        for group_basename, run_basename in basenames.items():
+            entries_by_group_basename.setdefault(group_basename, []).append(
+                (member_label, member.run_folder, run_basename)
             )
 
-        for j in range(len(matched_paths)):
-            basename = matched_paths[j].name.split(".")[0]
-            entry = [member_run_folders[i], basename]
-            path.append(entry)
-
-    naming = []
-    for i in range(len(path)):
-        naming.append(path[i][1])
-    naming = np.unique(np.asarray(naming))
-
-    # Size by the number of unique basenames across all folders so that mismatched
-    # or non-overlapping store_ids across sessions do not cause an IndexError.
-    new_path = [[] for _ in range(len(naming))]
-    for i in range(len(path)):
-        index = np.where(naming == path[i][1])[0][0]
-        new_path[index].append(path[i])
-
-    run_folder = group_folder
-
-    for i in range(len(new_path)):
+    for group_basename in sorted(entries_by_group_basename):
         freq_and_amp_values = []
         fileName = []
-        session_entries = new_path[i]
-        for j in range(len(session_entries)):
-            if not (Path(session_entries[j][0]) / ("freqAndAmp_" + session_entries[j][1] + ".h5")).exists():
+        for member_label, run_folder, run_basename in entries_by_group_basename[group_basename]:
+            if not (Path(run_folder) / ("freqAndAmp_" + run_basename + ".h5")).exists():
                 continue
-            else:
-                df = read_freq_and_amp_from_hdf5(session_entries[j][0], session_entries[j][1])
-                freq_and_amp_values.append(np.array([df["freq (events/min)"].iloc[0], df["amplitude"].iloc[0]]))
-                fileName.append(member_labels[str(session_entries[j][0])])
+            df = read_freq_and_amp_from_hdf5(run_folder, run_basename)
+            freq_and_amp_values.append(np.array([df["freq (events/min)"].iloc[0], df["amplitude"].iloc[0]]))
+            fileName.append(member_label)
 
         freq_and_amp_values = np.asarray(freq_and_amp_values)
         write_freq_and_amp_to_hdf5(
-            run_folder,
+            group_folder,
             freq_and_amp_values,
-            session_entries[j][1],
+            group_basename,
             index=fileName,
             columns=["freq (events/min)", "amplitude"],
         )
         write_freq_and_amp_to_csv(
-            run_folder,
+            group_folder,
             freq_and_amp_values,
-            "freqAndAmp_" + session_entries[j][1] + ".csv",
+            "freqAndAmp_" + group_basename + ".csv",
             index=fileName,
             columns=["freq (events/min)", "amplitude"],
         )

@@ -9,7 +9,7 @@ from guppy.frontend.group_labeling import (
     save_group_definition,
 )
 from guppy.utils.completed_steps import COMPLETED_STEPS_FILENAME, read_completed_steps
-from guppy.utils.utils import GROUP_MEMBERS_FILENAME, read_group_members
+from guppy.utils.utils import GROUP_MEMBERS_FILENAME, GroupMember, read_group_members
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def member_run_folder(tmp_path):
 def defined_group(tmp_path, member_run_folder):
     """An existing group directory holding only its manifest."""
     group_folder = tmp_path / "saline_group"
-    save_group_definition(group_folder=str(group_folder), member_run_folders=[str(member_run_folder)])
+    save_group_definition(group_folder=str(group_folder), members=[GroupMember(run_folder=str(member_run_folder))])
     return group_folder
 
 
@@ -40,7 +40,7 @@ class TestSaveGroupDefinition:
     def test_writes_only_the_manifest_and_completion_record(self, tmp_path, member_run_folder):
         group_folder = tmp_path / "saline_group"
 
-        save_group_definition(group_folder=str(group_folder), member_run_folders=[str(member_run_folder)])
+        save_group_definition(group_folder=str(group_folder), members=[GroupMember(run_folder=str(member_run_folder))])
 
         assert sorted(entry.name for entry in group_folder.iterdir()) == [
             COMPLETED_STEPS_FILENAME,
@@ -52,9 +52,9 @@ class TestSaveGroupDefinition:
 
     def test_overwrites_the_membership_of_an_existing_group(self, tmp_path, member_run_folder):
         group_folder = tmp_path / "saline_group"
-        save_group_definition(group_folder=str(group_folder), member_run_folders=[str(member_run_folder)])
+        save_group_definition(group_folder=str(group_folder), members=[GroupMember(run_folder=str(member_run_folder))])
 
-        save_group_definition(group_folder=str(group_folder), member_run_folders=[])
+        save_group_definition(group_folder=str(group_folder), members=[])
 
         assert read_group_members(group_folder=str(group_folder)) == []
 
@@ -74,7 +74,9 @@ class TestGroupLabelingPage:
 
         assert page.alert.visible is False
         assert page.path.value == str(tmp_path / "saline_group")
-        assert read_group_members(group_folder=str(tmp_path / "saline_group")) == [str(member_run_folder)]
+        assert read_group_members(group_folder=str(tmp_path / "saline_group")) == [
+            GroupMember(run_folder=str(member_run_folder))
+        ]
 
     def test_save_surfaces_an_invalid_name_on_the_alert(self, tmp_path, page, member_run_folder):
         page.group_name.value = "bad/name"
@@ -149,7 +151,9 @@ class TestGroupLabelingPageEditMode:
 
         page.group_to_edit_selector.value = [str(defined_group)]
 
-        assert page.members_selector.value == read_group_members(group_folder=str(defined_group))
+        assert page.members_selector.value == [
+            member.run_folder for member in read_group_members(group_folder=str(defined_group))
+        ]
 
     def test_saving_rewrites_the_membership_in_place(self, editing_page, defined_group, tmp_path):
         other_session = tmp_path / "sessionB"
@@ -162,7 +166,7 @@ class TestGroupLabelingPageEditMode:
         editing_page._on_save()
 
         assert editing_page.alert.visible is False
-        assert read_group_members(group_folder=str(defined_group)) == [str(other_run)]
+        assert read_group_members(group_folder=str(defined_group)) == [GroupMember(run_folder=str(other_run))]
 
     def test_saving_without_choosing_a_group_surfaces_an_alert(self, editing_page, member_run_folder):
         editing_page.members_selector.value = [str(member_run_folder)]

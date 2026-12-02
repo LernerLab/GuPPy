@@ -8,7 +8,7 @@ import pytest
 from guppy.frontend.sidebar import STEP_NAMES, Sidebar
 from guppy.frontend.step_status import StepStatus
 from guppy.utils.completed_steps import COMPLETED_STEPS_FILENAME
-from guppy.utils.utils import write_group_members
+from guppy.utils.utils import GroupMember, write_group_members
 
 
 def sidebar_position(objects, widget):
@@ -229,7 +229,7 @@ class TestShowCompletedSteps:
     def test_group_steps_read_the_groups_and_their_members(self, sidebar, run_folders, tmp_path):
         group_folder = tmp_path / "control_group"
         group_folder.mkdir()
-        write_group_members(group_folder=str(group_folder), member_run_folders=run_folders[:1])
+        write_group_members(group_folder=str(group_folder), members=[GroupMember(run_folder=run_folders[0])])
         write_record(
             group_folder,
             {"label_groups": "2026-11-30T08:00:00+00:00", "group_analysis": "2026-11-30T12:30:00+00:00"},

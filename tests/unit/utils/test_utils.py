@@ -9,12 +9,14 @@ import pytest
 from guppy.utils.utils import (
     GROUP_MEMBERS_FILENAME,
     NPM_PARAM_KEYS,
+    GroupMember,
     common_parent_directory,
     discover_group_folders,
     discover_run_folders,
     event_labels_for_analysis,
     get_all_stores_for_combining_data,
     group_folder_for_group,
+    group_member_run_folders,
     is_group_folder,
     load_npm_params,
     output_label_under,
@@ -869,23 +871,64 @@ class TestValidateGroupName:
 
 class TestGroupMembersManifest:
     def test_write_then_read_round_trips(self, tmp_path):
-        members = ["/data/A/A_output_1", "/data/B/B_output_2"]
-        write_group_members(group_folder=str(tmp_path), member_run_folders=members)
+        members = [GroupMember(run_folder="/data/A/A_output_1"), GroupMember(run_folder="/data/B/B_output_2")]
+        write_group_members(group_folder=str(tmp_path), members=members)
         assert read_group_members(group_folder=str(tmp_path)) == members
 
     def test_write_preserves_member_order(self, tmp_path):
-        members = ["/data/Z/Z_output_1", "/data/A/A_output_1"]
-        write_group_members(group_folder=str(tmp_path), member_run_folders=members)
+        members = [GroupMember(run_folder="/data/Z/Z_output_1"), GroupMember(run_folder="/data/A/A_output_1")]
+        write_group_members(group_folder=str(tmp_path), members=members)
         assert read_group_members(group_folder=str(tmp_path)) == members
 
     def test_manifest_holds_only_the_members_key(self, tmp_path):
-        write_group_members(group_folder=str(tmp_path), member_run_folders=["/data/A/A_output_1"])
+        write_group_members(group_folder=str(tmp_path), members=[GroupMember(run_folder="/data/A/A_output_1")])
         with (tmp_path / GROUP_MEMBERS_FILENAME).open() as file:
             assert json.load(file) == {"member_run_folders": ["/data/A/A_output_1"]}
+
+    def test_a_member_covering_some_sites_round_trips(self, tmp_path):
+        members = [
+            GroupMember(run_folder="/data/pair/output_1", recording_sites={"DMS_A": "DMS"}),
+            GroupMember(run_folder="/data/pair/output_1", recording_sites={"DMS_B": "DMS"}),
+        ]
+        write_group_members(group_folder=str(tmp_path), members=members)
+
+        with (tmp_path / GROUP_MEMBERS_FILENAME).open() as file:
+            assert json.load(file) == {
+                "member_run_folders": [
+                    {"run_folder": "/data/pair/output_1", "recording_sites": {"DMS_A": "DMS"}},
+                    {"run_folder": "/data/pair/output_1", "recording_sites": {"DMS_B": "DMS"}},
+                ]
+            }
+        assert read_group_members(group_folder=str(tmp_path)) == members
 
     def test_read_raises_when_manifest_absent(self, tmp_path):
         with pytest.raises(ValueError, match=GROUP_MEMBERS_FILENAME):
             read_group_members(group_folder=str(tmp_path))
+
+
+class TestGroupMember:
+    def test_a_whole_run_member_covers_every_site_under_its_own_name(self):
+        member = GroupMember(run_folder="/out/pair/output_1")
+        assert member.group_sites(["DMS_A", "DMS_B"]) == {"DMS_A": "DMS_A", "DMS_B": "DMS_B"}
+
+    def test_a_split_member_covers_and_renames_its_own_sites(self):
+        member = GroupMember(run_folder="/out/pair/output_1", recording_sites={"DMS_B": "DMS"})
+        assert member.group_sites(["DMS_A", "DMS_B"]) == {"DMS_B": "DMS"}
+
+    def test_label_names_the_covered_sites_of_a_split_member(self):
+        member = GroupMember(run_folder="/out/pair/output_1", recording_sites={"DMS_A": "DMS", "NAc_A": "NAc"})
+        assert member.label(root="/out") == "pair/output_1 (DMS_A, NAc_A)"
+
+    def test_label_of_a_whole_run_member_is_its_run_label(self):
+        assert GroupMember(run_folder="/out/pair/output_1").label(root="/out") == "pair/output_1"
+
+    def test_group_member_run_folders_lists_each_run_once(self):
+        members = [
+            GroupMember(run_folder="/out/pair/output_1", recording_sites={"DMS_A": "DMS"}),
+            GroupMember(run_folder="/out/single/output_1"),
+            GroupMember(run_folder="/out/pair/output_1", recording_sites={"DMS_B": "DMS"}),
+        ]
+        assert group_member_run_folders(members=members) == ["/out/pair/output_1", "/out/single/output_1"]
 
 
 class TestCommonParentDirectory:
