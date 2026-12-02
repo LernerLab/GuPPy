@@ -70,7 +70,7 @@ Provenance and configuration: `GuPPyParamtersUsed.json`, `completed_steps.json` 
 
 ### `.yaml`
 
-Plain text, written only by Step 6: the NWB metadata overlay `nwb_metadata.yaml`. It is the authoritative artifact behind the metadata form, and is meant to be read, edited and copied between sessions by hand.
+Plain text, written only by Step 6: the project's NWB metadata `nwb_metadata.yaml` in the output root folder. It is the authoritative artifact behind the metadata form, and is meant to be read, edited and copied between projects by hand.
 
 ### `.nwb`
 
@@ -274,11 +274,11 @@ Step 5 writes no data. The **Save As…** buttons deliver the figure to the brow
 
 | File | Contents |
 |------|----------|
-| `nwb_metadata.yaml` | The session's NWB metadata overlay |
+| `<output_root_folder>/nwb_metadata.yaml` | The NWB metadata shared by every session in the project |
 
-**`nwb_metadata.yaml`** holds everything the NWB export needs that the data itself cannot supply. Its top-level keys are `NWBFile` (session description, identifier, start time, lab, institution, experimenter), `Subject`, `DeviceModels` and `Devices` (the optical hardware, models and instances), and `FiberPhotometry` — which nests `FiberPhotometryViruses`, `FiberPhotometryVirusInjections`, `FiberPhotometryIndicators`, the `FiberPhotometryTable` and its `rows` (one per channel, keyed `<recording_site>_<role>`), and the per-role `signal` and `control` entries naming which rows each response series covers.
+**`nwb_metadata.yaml`** holds everything the NWB export needs that the data itself cannot supply. Its top-level keys are `NWBFile` (session description, identifier, start time, lab, institution, experimenter), `Subject`, `DeviceModels` and `Devices` (the optical hardware, models and instances), and `FiberPhotometry` — which nests `FiberPhotometryViruses`, `FiberPhotometryVirusInjections`, `FiberPhotometryIndicators`, the `FiberPhotometryTable` and its `rows` (one per channel, keyed `<recording_site>_<role>`), and the per-role `signal` and `control` entries naming which rows each response series covers. The table has a row for every channel found in any of the sessions. A last, GuPPy-only key, `SessionTableColumns`, names the session-table column each per-session field is read from, as `{NWBFile | Subject: {field: column}}`.
 
-The file is a session-level overlay, not a complete metadata document: at export it is applied on top of what GuPPy and the acquisition files already supply, so it only ever adds or replaces. It is written only for sessions read from raw acquisition files — a session GuPPy processed out of an NWB file never gets one, because its source already carries this information. See [Export a session to NWB](../how-to/export-to-nwb.md).
+There is one file per project, not one per session. At export, each session gets its own copy: fields named in `SessionTableColumns` take the session's cell from the session table when it is filled, the `FiberPhotometryTable` and response series keep only the session's own channels, and `SessionTableColumns` itself is dropped. That copy is an overlay, not a complete metadata document: it is applied on top of what GuPPy and the acquisition files already supply, so it only ever adds or replaces. It applies only to sessions read from raw acquisition files; a session GuPPy processed out of an NWB file is exported without it, because its source already carries this information. See [Export a session to NWB](../how-to/export-to-nwb.md).
 
 ---
 
@@ -378,6 +378,9 @@ The sidebar reads this file from the selected run and group folders to show whic
 <session_folder>/
   <name>.csv                                       imported custom event
 
+<output_root_folder>/
+  nwb_metadata.yaml                                step 6, optional
+
 <output_root_folder>/<session path under the input root folder>/
   output_<run_name>/
     storesList.csv                                 step 1
@@ -420,7 +423,6 @@ The sidebar reads this file from the selected run and group folders to show whic
     psth_significance_output/
       significance_<comparison>.h5                      step 4   DataFrame, key "df"
       significance_<comparison>.csv                     step 4
-    nwb_metadata.yaml                              step 6, optional
     <session_name>_output_<run_name>.nwb           step 7, optional
 
 <group destination directory>/

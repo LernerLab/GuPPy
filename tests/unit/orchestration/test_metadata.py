@@ -9,18 +9,24 @@ without a browser.
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import panel as pn
 import pytest
 
 from guppy.orchestration import metadata as metadata_module
 from guppy.orchestration.metadata import (
-    METADATA_FILENAME,
+    MetadataSession,
     build_metadata_template,
-    build_metadata_templates,
+    metadata_errors,
+    metadata_sessions,
+    metadata_yaml_path,
     orchestrate_metadata_page,
+    session_table_values,
 )
 from guppy.utils import page_links
-from guppy.utils.nwb_metadata import Channel, build_metadata_dict, load_yaml
+from guppy.utils.completed_steps import read_completed_steps
+from guppy.utils.nwb_metadata import Channel, build_metadata_dict, dump_yaml, load_yaml
+from guppy.utils.session_table import write_session_table
 
 CHANNELS = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
 
@@ -56,31 +62,79 @@ COMPLETE_ROWS = [
 COMPLETE_SCALARS = {"session_description": "RI30", "subject_id": "63", "sex": "M", "species": "Mus musculus"}
 
 
-def _complete_metadata() -> dict:
+def _complete_metadata(**keywords) -> dict:
     return build_metadata_dict(
-        devices=COMPLETE_DEVICES, channel_rows=COMPLETE_ROWS, scalars=COMPLETE_SCALARS, channels=CHANNELS
+        devices=COMPLETE_DEVICES, channel_rows=COMPLETE_ROWS, scalars=COMPLETE_SCALARS, channels=CHANNELS, **keywords
     )
+
+
+@pytest.fixture
+def make_session(tmp_path):
+    """Create a session folder under ``tmp_path`` with a run folder holding its ``storesList.csv``.
+
+    The input and output roots are both ``tmp_path``, so the run folder sits inside the session.
+    """
+
+    def make(
+        name: str, *, raw_file: str = "session.tsq", store_labels: tuple[str, ...] = ("control_dms", "signal_dms")
+    ):
+        session = tmp_path / name
+        output_dir = session / "output_run1"
+        output_dir.mkdir(parents=True)
+        (session / raw_file).write_bytes(b"\x00")
+        np.savetxt(
+            output_dir / "storesList.csv",
+            np.array([[f"Store{index}" for index in range(len(store_labels))], list(store_labels)]),
+            delimiter=",",
+            fmt="%s",
+        )
+        return session
+
+    return make
+
+
+def _input_parameters(tmp_path, *sessions) -> dict:
+    return {
+        "selected_runs": {str(session): ["run1"] for session in sessions},
+        "combine_data": False,
+        "input_root_folder": str(tmp_path),
+        "output_root_folder": str(tmp_path),
+    }
+
+
+@pytest.fixture
+def captured(panel_extension, monkeypatch):
+    """Capture the MetadataSelector built inside build_metadata_template so tests can drive it."""
+    instances = []
+    real_selector = metadata_module.MetadataSelector
+
+    def capture(*args, **kwargs):
+        selector = real_selector(*args, **kwargs)
+        instances.append(selector)
+        return selector
+
+    monkeypatch.setattr(metadata_module, "MetadataSelector", capture)
+    return instances
 
 
 class TestBuildMetadataTemplate:
     @pytest.fixture
-    def captured(self, panel_extension, monkeypatch):
-        """Capture the MetadataSelector built inside build_metadata_template so tests can drive it."""
-        instances = []
-        real_selector = metadata_module.MetadataSelector
+    def session(self, tmp_path) -> MetadataSession:
+        (tmp_path / "Photo" / "output_run1").mkdir(parents=True)
+        return MetadataSession(
+            session_path=str(tmp_path / "Photo"),
+            run_folder=str(tmp_path / "Photo" / "output_run1"),
+            label="Photo (run1)",
+            channels=CHANNELS,
+            require_session_start_time=False,
+        )
 
-        def capture(*args, **kwargs):
-            selector = real_selector(*args, **kwargs)
-            instances.append(selector)
-            return selector
+    @pytest.fixture
+    def selector(self, captured, session, tmp_path):
+        build_metadata_template(sessions=[session], input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+        return captured[0]
 
-        monkeypatch.setattr(metadata_module, "MetadataSelector", capture)
-        return instances
-
-    def test_build_config_complete_metadata_clears_alerts(self, captured, tmp_path):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(session_label="Photo (run1)", channels=CHANNELS, metadata={}, metadata_yaml_path=path)
-        selector = captured[0]
+    def test_build_config_complete_metadata_clears_alerts(self, selector):
         selector.set_from_metadata(_complete_metadata())
 
         selector.build_config.clicks += 1
@@ -88,19 +142,12 @@ class TestBuildMetadataTemplate:
         assert selector.get_yaml() != {}
         assert "No alerts" in selector.alert.object
 
-    def test_build_config_incomplete_metadata_lists_missing(self, captured, tmp_path):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(session_label="Photo (run1)", channels=CHANNELS, metadata={}, metadata_yaml_path=path)
-        selector = captured[0]
-
+    def test_build_config_incomplete_metadata_lists_missing(self, selector):
         selector.build_config.clicks += 1
 
         assert "Missing required metadata for NWB export" in selector.alert.object
 
-    def test_build_config_value_error_sets_alert_and_keeps_yaml(self, captured, tmp_path, monkeypatch):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(session_label="Photo (run1)", channels=CHANNELS, metadata={}, metadata_yaml_path=path)
-        selector = captured[0]
+    def test_build_config_value_error_sets_alert_and_keeps_yaml(self, selector, monkeypatch):
         selector.set_yaml({"sentinel": True})
 
         def _raise(*args, **kwargs):
@@ -113,87 +160,70 @@ class TestBuildMetadataTemplate:
         # The previewed YAML must be left untouched when the build fails.
         assert selector.get_yaml() == {"sentinel": True}
 
-    def test_save_writes_complete_metadata(self, captured, tmp_path):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(session_label="Photo (run1)", channels=CHANNELS, metadata={}, metadata_yaml_path=path)
-        selector = captured[0]
+    def test_save_writes_the_project_metadata_to_the_output_root(self, selector, session, tmp_path):
         built = _complete_metadata()
         selector.set_yaml(built)
 
         selector.save.clicks += 1
 
-        assert load_yaml(path) == built
-        assert selector.path.value == path
+        assert load_yaml(tmp_path / "nwb_metadata.yaml") == built
+        assert selector.path.value == str(tmp_path / "nwb_metadata.yaml")
         assert "No alerts" in selector.alert.object
+        assert list(read_completed_steps(folder=session.run_folder)) == ["input_metadata"]
 
-    def test_save_on_a_page_built_for_a_session_shows_the_saved_path(self, captured, tmp_path):
-        # Built the way Step 6 builds it, from a session and run rather than from a path handed in.
-        session = tmp_path / "Photo_session"
-        output_dir = session / "output_run1"
-        output_dir.mkdir(parents=True)
-        (session / "Photo_session.tsq").write_bytes(b"\x00")
-        np.savetxt(
-            output_dir / "storesList.csv",
-            np.array([["Dv1A", "Dv2A"], ["control_dms", "signal_dms"]]),
-            delimiter=",",
-            fmt="%s",
-        )
-        build_metadata_templates(
-            inputParameters={
-                "selected_runs": {str(session): ["run1"]},
-                "combine_data": False,
-                "input_root_folder": str(tmp_path),
-                "output_root_folder": str(tmp_path),
-            }
-        )
-        selector = captured[0]
-        selector.set_yaml(_complete_metadata())
-
-        selector.save.clicks += 1
-
-        assert selector.path.value == str(output_dir / METADATA_FILENAME)
-        assert "No alerts" in selector.alert.object
-
-    def test_save_invalid_yaml_does_not_write(self, captured, tmp_path):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(session_label="Photo (run1)", channels=CHANNELS, metadata={}, metadata_yaml_path=path)
-        selector = captured[0]
+    def test_save_invalid_yaml_does_not_write(self, selector, tmp_path):
         selector.code_editor.value = "*undefined_alias"
 
         selector.save.clicks += 1
 
         assert "Invalid YAML" in selector.alert.object
-        assert not (tmp_path / "out").exists()
+        assert not (tmp_path / "nwb_metadata.yaml").exists()
 
-    def test_save_reports_a_missing_session_start_time_when_required(self, captured, tmp_path):
-        # A format that records no start time makes the form its only source, so Save must refuse
-        # metadata that would otherwise be complete.
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(
-            session_label="Photo (run1)",
+    def test_save_validation_errors_do_not_write(self, selector, tmp_path):
+        selector.set_yaml({})  # valid YAML but missing every required field
+
+        selector.save.clicks += 1
+
+        assert "Missing required metadata for NWB export" in selector.alert.object
+        assert not (tmp_path / "nwb_metadata.yaml").exists()
+
+    def test_the_form_opens_on_the_saved_project_metadata(self, captured, session, tmp_path):
+        dump_yaml(metadata=_complete_metadata(), path=tmp_path / "nwb_metadata.yaml")
+
+        build_metadata_template(sessions=[session], input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+
+        assert captured[0].subject_id.value == "63"
+        assert captured[0].session_description.value == "RI30"
+
+
+class TestRequiredSessionStartTime:
+    @pytest.fixture
+    def session(self, tmp_path) -> MetadataSession:
+        (tmp_path / "Photo" / "output_run1").mkdir(parents=True)
+        return MetadataSession(
+            session_path=str(tmp_path / "Photo"),
+            run_folder=str(tmp_path / "Photo" / "output_run1"),
+            label="Photo (run1)",
             channels=CHANNELS,
-            metadata={},
-            metadata_yaml_path=path,
             require_session_start_time=True,
         )
-        selector = captured[0]
+
+    @pytest.fixture
+    def selector(self, captured, session, tmp_path):
+        build_metadata_template(sessions=[session], input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+        return captured[0]
+
+    def test_save_reports_a_missing_session_start_time(self, selector, tmp_path):
+        # A format that records no start time makes the form its only source, so Save must refuse
+        # metadata that would otherwise be complete.
         selector.set_yaml(_complete_metadata())
 
         selector.save.clicks += 1
 
         assert "NWBFile.session_start_time is required" in selector.alert.object
-        assert not (tmp_path / "out").exists()
+        assert not (tmp_path / "nwb_metadata.yaml").exists()
 
-    def test_save_writes_when_the_required_session_start_time_is_supplied(self, captured, tmp_path):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(
-            session_label="Photo (run1)",
-            channels=CHANNELS,
-            metadata={},
-            metadata_yaml_path=path,
-            require_session_start_time=True,
-        )
-        selector = captured[0]
+    def test_save_writes_when_the_session_start_time_is_supplied(self, selector, tmp_path):
         built = build_metadata_dict(
             devices=COMPLETE_DEVICES,
             channel_rows=COMPLETE_ROWS,
@@ -204,206 +234,176 @@ class TestBuildMetadataTemplate:
 
         selector.save.clicks += 1
 
-        assert load_yaml(path) == built
+        assert load_yaml(tmp_path / "nwb_metadata.yaml") == built
         assert "No alerts" in selector.alert.object
 
-    def test_save_validation_errors_do_not_write(self, captured, tmp_path):
-        path = str(tmp_path / "out" / METADATA_FILENAME)
-        build_metadata_template(session_label="Photo (run1)", channels=CHANNELS, metadata={}, metadata_yaml_path=path)
+
+class TestValuesFromTheSessionTable:
+    """Two sessions of different subjects, sharing one form, with the subject read from the table."""
+
+    @pytest.fixture
+    def sessions(self, tmp_path) -> list[MetadataSession]:
+        for subject in ("mouse1", "mouse2"):
+            (tmp_path / subject / "day1" / "output_run1").mkdir(parents=True)
+        return [
+            MetadataSession(
+                session_path=str(tmp_path / subject / "day1"),
+                run_folder=str(tmp_path / subject / "day1" / "output_run1"),
+                label=f"{subject}/day1 (run1)",
+                channels=CHANNELS,
+                require_session_start_time=False,
+            )
+            for subject in ("mouse1", "mouse2")
+        ]
+
+    @pytest.fixture
+    def session_table(self, tmp_path):
+        write_session_table(
+            output_root_folder=str(tmp_path),
+            table=pd.DataFrame({"session": ["mouse1/day1", "mouse2/day1"], "animal": ["m1", "m2"], "sex": ["F", ""]}),
+        )
+
+    def test_the_form_offers_the_session_table_columns(self, captured, sessions, session_table, tmp_path):
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+
+        assert captured[0].per_session_selects[("Subject", "sex")].options == ["", "animal", "sex"]
+
+    def test_an_empty_cell_falls_back_to_the_shared_value(self, sessions, session_table, tmp_path):
+        metadata = _complete_metadata(session_table_columns={"Subject": {"subject_id": "animal", "sex": "sex"}})
+
+        errors = metadata_errors(
+            metadata=metadata, sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path)
+        )
+
+        assert errors == []
+
+    def test_a_problem_only_some_sessions_have_names_them(self, sessions, session_table, tmp_path):
+        metadata = _complete_metadata(session_table_columns={"Subject": {"subject_id": "animal", "sex": "sex"}})
+        del metadata["Subject"]["sex"]
+
+        errors = metadata_errors(
+            metadata=metadata, sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path)
+        )
+
+        assert errors == ["Subject.sex is required. (mouse2/day1 (run1))"]
+
+    def test_a_problem_every_session_has_is_listed_once(self, sessions, session_table, tmp_path):
+        metadata = _complete_metadata(session_table_columns={"Subject": {"subject_id": "animal"}})
+        del metadata["Subject"]["species"]
+
+        errors = metadata_errors(
+            metadata=metadata, sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path)
+        )
+
+        assert errors == ["Subject.species is required."]
+
+    def test_save_reports_a_column_the_table_lacks(self, captured, sessions, session_table, tmp_path):
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
         selector = captured[0]
-        selector.set_yaml({})  # valid YAML but missing every required field
+        selector.set_yaml(_complete_metadata(session_table_columns={"Subject": {"strain": "strain"}}))
 
         selector.save.clicks += 1
 
-        assert "Missing required metadata for NWB export" in selector.alert.object
-        assert not (tmp_path / "out").exists()
+        assert "reads the session-table columns ['strain']" in selector.alert.object
+        assert not (tmp_path / "nwb_metadata.yaml").exists()
+
+    def test_save_writes_the_column_mapping(self, captured, sessions, session_table, tmp_path):
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+        selector = captured[0]
+        selector.set_from_metadata(_complete_metadata())
+        selector.per_session_selects[("Subject", "subject_id")].value = "animal"
+
+        selector.build_config.clicks += 1
+        selector.save.clicks += 1
+
+        assert load_yaml(tmp_path / "nwb_metadata.yaml")["SessionTableColumns"] == {"Subject": {"subject_id": "animal"}}
 
 
-class TestRequiresSessionStartTime:
-    """Only the formats whose raw files record a start time leave the field optional."""
-
+class TestSessionTableValues:
     @pytest.fixture
-    def required_flags(self, monkeypatch):
-        """Record the ``require_session_start_time`` each built page was given."""
-        flags = []
-        monkeypatch.setattr(
-            metadata_module,
-            "build_metadata_template",
-            lambda *args, require_session_start_time, **kwargs: flags.append(require_session_start_time),
+    def session_table(self, tmp_path):
+        write_session_table(
+            output_root_folder=str(tmp_path),
+            table=pd.DataFrame({"session": ["mouse1/day1"], "animal": ["m1"], "notes": ["fine"]}),
         )
-        return flags
 
-    @pytest.fixture
-    def session_path(self, tmp_path):
-        session = tmp_path / "Photo_session"
-        output_dir = session / "output_run1"
-        output_dir.mkdir(parents=True)
-        np.savetxt(
-            output_dir / "storesList.csv",
-            np.array([["Dv1A", "Dv2A"], ["control_dms", "signal_dms"]]),
-            delimiter=",",
-            fmt="%s",
+    def test_returns_the_mapped_columns_of_each_session(self, session_table, tmp_path):
+        values = session_table_values(
+            metadata={"SessionTableColumns": {"Subject": {"subject_id": "animal"}}},
+            session_paths=[str(tmp_path / "mouse1" / "day1")],
+            input_root_folder=str(tmp_path),
+            output_root_folder=str(tmp_path),
         )
-        return session
 
-    @staticmethod
-    def _input_parameters(session_path):
-        parent = str(Path(session_path).parent)
-        return {
-            "selected_runs": {str(session_path): ["run1"]},
-            "combine_data": False,
-            "input_root_folder": parent,
-            "output_root_folder": parent,
-        }
+        assert values == {str(tmp_path / "mouse1" / "day1"): {"animal": "m1"}}
 
-    def test_tdt_session_does_not_require_one(self, required_flags, session_path):
-        (session_path / "Photo_session.tsq").write_bytes(b"\x00")
+    def test_reads_no_table_when_nothing_is_mapped(self, tmp_path):
+        # The project has no session table at all, which is fine while no field reads one.
+        values = session_table_values(
+            metadata={},
+            session_paths=[str(tmp_path / "mouse1" / "day1")],
+            input_root_folder=str(tmp_path),
+            output_root_folder=str(tmp_path),
+        )
 
-        build_metadata_templates(inputParameters=self._input_parameters(session_path))
+        assert values == {str(tmp_path / "mouse1" / "day1"): {}}
 
-        assert required_flags == [False]
+    def test_a_session_missing_from_the_table_is_reported(self, session_table, tmp_path):
+        with pytest.raises(ValueError, match="The session 'mouse2/day1' is not in the session table"):
+            session_table_values(
+                metadata={"SessionTableColumns": {"Subject": {"subject_id": "animal"}}},
+                session_paths=[str(tmp_path / "mouse2" / "day1")],
+                input_root_folder=str(tmp_path),
+                output_root_folder=str(tmp_path),
+            )
 
-    def test_csv_session_requires_one(self, required_flags, session_path):
-        (session_path / "signal_dms.csv").write_text("timestamps,data,sampling_rate\n0.0,1.0,100.0\n")
 
-        build_metadata_templates(inputParameters=self._input_parameters(session_path))
+class TestMetadataSessions:
+    def test_tdt_session_does_not_require_a_start_time(self, make_session, tmp_path):
+        session = make_session("Photo", raw_file="Photo.tsq")
 
-        assert required_flags == [True]
+        (metadata_session,) = metadata_sessions(inputParameters=_input_parameters(tmp_path, session))
 
-    def test_unresolvable_format_is_reported_rather_than_guessed(self, required_flags, session_path):
+        assert metadata_session.require_session_start_time is False
+
+    def test_csv_session_requires_a_start_time(self, make_session, tmp_path):
+        session = make_session("Photo", raw_file="signal_dms.csv")
+        (session / "signal_dms.csv").write_text("timestamps,data,sampling_rate\n0.0,1.0,100.0\n")
+
+        (metadata_session,) = metadata_sessions(inputParameters=_input_parameters(tmp_path, session))
+
+        assert metadata_session.require_session_start_time is True
+
+    def test_sessions_are_labelled_by_their_path_below_the_input_root(self, make_session, tmp_path):
+        # Nested layouts reuse session folder names, so the folder name alone would not tell them apart.
+        first = make_session("mouse1/day1", raw_file="day1.tsq")
+        second = make_session("mouse2/day1", raw_file="day1.tsq")
+
+        sessions = metadata_sessions(inputParameters=_input_parameters(tmp_path, first, second))
+
+        assert [session.label for session in sessions] == ["mouse1/day1 (run1)", "mouse2/day1 (run1)"]
+        assert sessions[0].channels == [Channel("dms", "control", "Store0"), Channel("dms", "signal", "Store1")]
+
+    def test_unresolvable_format_is_reported_rather_than_guessed(self, tmp_path):
         # No acquisition files at all. Surfaced here, where the user can act on it, rather than
         # opening a form for a session the export will refuse.
-        with pytest.raises(ValueError) as excinfo:
-            orchestrate_metadata_page(self._input_parameters(session_path))
+        session = tmp_path / "Photo"
+        session.mkdir()
 
-        assert "No acquisition data was found" in str(excinfo.value)
-        assert required_flags == []
+        with pytest.raises(ValueError, match="No acquisition data was found"):
+            metadata_sessions(inputParameters=_input_parameters(tmp_path, session))
 
+    def test_nwb_session_is_left_out_and_the_raw_one_is_not(self, make_session, tmp_path):
+        raw_session = make_session("Photo_raw", raw_file="Photo_raw.tsq")
+        nwb_session = tmp_path / "Photo_nwb"
+        (nwb_session / "output_run1").mkdir(parents=True)
+        (nwb_session / "session.nwb").write_bytes(b"\x00")
 
-class TestOrchestrateMetadataPage:
-    def test_builder_builds_pages_without_serving(self, panel_extension, tmp_path):
-        session = tmp_path / "Photo_session"
-        output_dir = session / "output_run1"
-        output_dir.mkdir(parents=True)
-        (session / "Photo_session.tsq").write_bytes(b"\x00")
-        np.savetxt(
-            output_dir / "storesList.csv",
-            np.array([["Dv1A", "Dv2A"], ["control_dms", "signal_dms"]]),
-            delimiter=",",
-            fmt="%s",
-        )
-        input_parameters = {
-            "selected_runs": {str(session): ["run1"]},
-            "combine_data": False,
-            "input_root_folder": str(tmp_path),
-            "output_root_folder": str(tmp_path),
-        }
+        sessions = metadata_sessions(inputParameters=_input_parameters(tmp_path, raw_session, nwb_session))
 
-        # Must return without raising and without opening a server.
-        build_metadata_templates(inputParameters=input_parameters)
+        assert [session.label for session in sessions] == ["Photo_raw (run1)"]
 
-    def test_orchestrator_offers_each_built_page(self, panel_extension, tmp_path):
-        session = tmp_path / "Photo_session"
-        output_dir = session / "output_run1"
-        output_dir.mkdir(parents=True)
-        (session / "Photo_session.tsq").write_bytes(b"\x00")
-        np.savetxt(
-            output_dir / "storesList.csv",
-            np.array([["Dv1A", "Dv2A"], ["control_dms", "signal_dms"]]),
-            delimiter=",",
-            fmt="%s",
-        )
-        input_parameters = {
-            "selected_runs": {str(session): ["run1"]},
-            "combine_data": False,
-            "input_root_folder": str(tmp_path),
-            "output_root_folder": str(tmp_path),
-        }
-
-        with page_links.collect() as pages:
-            orchestrate_metadata_page(input_parameters)
-
-        assert [page.name for page in pages] == ["Photo_session (run1)"]
-        assert isinstance(pages[0].content, pn.Column)
-
-    def test_combined_run_is_refused_before_any_page_is_built(self, panel_extension, tmp_path):
-        # Step 6 edits one metadata file per session output directory, which combining collapses,
-        # so the form has nothing coherent to edit. Refused the same way Step 7 refuses it.
-        input_parameters = {
-            "selected_runs": {str(tmp_path / "Photo_session"): ["run1"]},
-            "input_root_folder": str(tmp_path),
-            "output_root_folder": str(tmp_path),
-            "combine_data": True,
-        }
-
-        with pytest.raises(ValueError) as excinfo:
-            orchestrate_metadata_page(input_parameters)
-
-        assert "does not support combine_data=True" in str(excinfo.value)
-
-
-class TestOrchestrateMetadataPageSkipsNwbSources:
-    """A session GuPPy processed out of an NWB file gets no form: the export adds its outputs to
-    the file it came from, which already carries everything the form collects."""
-
-    @pytest.fixture
-    def built_sessions(self, monkeypatch):
-        """Record which sessions a page was built for, without building any Panel widgets."""
-        labels = []
-        monkeypatch.setattr(
-            metadata_module,
-            "build_metadata_template",
-            lambda session_label, *args, **kwargs: labels.append(session_label),
-        )
-        return labels
-
-    @pytest.fixture
-    def raw_session(self, tmp_path):
-        session = tmp_path / "Photo_raw"
-        (session / "output_run1").mkdir(parents=True)
-        (session / "Photo_raw.tsq").write_bytes(b"\x00")
-        np.savetxt(
-            session / "output_run1" / "storesList.csv",
-            np.array([["Dv1A", "Dv2A"], ["control_dms", "signal_dms"]]),
-            delimiter=",",
-            fmt="%s",
-        )
-        return session
-
-    @pytest.fixture
-    def nwb_session(self, tmp_path):
-        session = tmp_path / "Photo_nwb"
-        (session / "output_run1").mkdir(parents=True)
-        (session / "session.nwb").write_bytes(b"\x00")
-        return session
-
-    def test_nwb_session_is_skipped_and_the_raw_one_is_not(self, built_sessions, raw_session, nwb_session):
-        root = str(Path(raw_session).parent)
-        input_parameters = {
-            "selected_runs": {str(raw_session): ["run1"], str(nwb_session): ["run1"]},
-            "input_root_folder": root,
-            "output_root_folder": root,
-            "combine_data": False,
-        }
-
-        build_metadata_templates(inputParameters=input_parameters)
-
-        assert built_sessions == ["Photo_raw (run1)"]
-
-    def test_an_all_nwb_batch_builds_nothing(self, built_sessions, nwb_session):
-        root = str(Path(nwb_session).parent)
-        input_parameters = {
-            "selected_runs": {str(nwb_session): ["run1"]},
-            "input_root_folder": root,
-            "output_root_folder": root,
-            "combine_data": False,
-        }
-
-        build_metadata_templates(inputParameters=input_parameters)
-
-        assert built_sessions == []
-
-    def test_a_dandi_batch_builds_nothing(self, built_sessions, tmp_path):
+    def test_a_dandi_batch_has_no_session_needing_metadata(self, tmp_path):
         # A DANDI session's folder holds only GuPPy's outputs, so there is nothing to detect in it.
         session = tmp_path / "Photo_dandi"
         (session / "output_run1").mkdir(parents=True)
@@ -414,6 +414,60 @@ class TestOrchestrateMetadataPageSkipsNwbSources:
             "combine_data": False,
         }
 
-        build_metadata_templates(inputParameters=input_parameters)
+        assert metadata_sessions(inputParameters=input_parameters) == []
 
-        assert built_sessions == []
+    def test_combined_run_is_refused(self, tmp_path):
+        # Step 6 edits metadata per session output directory, which combining collapses, so the
+        # form has nothing coherent to edit. Refused the same way Step 7 refuses it.
+        input_parameters = {**_input_parameters(tmp_path, tmp_path / "Photo"), "combine_data": True}
+
+        with pytest.raises(ValueError, match="does not support combine_data=True"):
+            metadata_sessions(inputParameters=input_parameters)
+
+
+class TestOrchestrateMetadataPage:
+    def test_one_page_covers_every_session(self, panel_extension, make_session, tmp_path):
+        first = make_session("mouse1/day1", raw_file="day1.tsq")
+        second = make_session("mouse2/day1", raw_file="day1.tsq", store_labels=("control_dls", "signal_dls"))
+
+        with page_links.collect() as pages:
+            orchestrate_metadata_page(_input_parameters(tmp_path, first, second))
+
+        assert [page.name for page in pages] == ["2 sessions"]
+        assert isinstance(pages[0].content, pn.Column)
+
+    def test_a_single_session_page_is_named_after_it(self, panel_extension, make_session, tmp_path):
+        session = make_session("Photo", raw_file="Photo.tsq")
+
+        with page_links.collect() as pages:
+            orchestrate_metadata_page(_input_parameters(tmp_path, session))
+
+        assert [page.name for page in pages] == ["Photo (run1)"]
+
+    def test_the_form_has_every_channel_of_every_session(self, captured, make_session, tmp_path):
+        first = make_session("mouse1/day1", raw_file="day1.tsq")
+        second = make_session("mouse2/day1", raw_file="day1.tsq", store_labels=("control_dls", "signal_dls"))
+
+        with page_links.collect():
+            orchestrate_metadata_page(_input_parameters(tmp_path, first, second))
+
+        assert [channel.table_row_key for channel in captured[0].channels] == [
+            "dms_control",
+            "dms_signal",
+            "dls_control",
+            "dls_signal",
+        ]
+
+    def test_an_all_nwb_batch_offers_no_page(self, panel_extension, tmp_path):
+        session = tmp_path / "Photo_nwb"
+        (session / "output_run1").mkdir(parents=True)
+        (session / "session.nwb").write_bytes(b"\x00")
+
+        with page_links.collect() as pages:
+            orchestrate_metadata_page(_input_parameters(tmp_path, session))
+
+        assert pages == []
+
+
+def test_metadata_yaml_path_is_in_the_output_root(tmp_path):
+    assert metadata_yaml_path(output_root_folder=str(tmp_path)) == str(Path(tmp_path) / "nwb_metadata.yaml")

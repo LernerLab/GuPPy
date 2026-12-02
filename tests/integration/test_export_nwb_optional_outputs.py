@@ -32,7 +32,8 @@ from guppy.analysis.standard_io import (
     read_covariate_correlations_from_hdf5,
     read_psth_significance_from_hdf5,
 )
-from guppy.orchestration.metadata import METADATA_FILENAME
+from guppy.orchestration.metadata import metadata_yaml_path
+from guppy.testing import default_output_root_folder
 from guppy.testing.api import (
     locate_run_folder,
     step1,
@@ -111,14 +112,14 @@ PAIRED_OBJECT = f"psth_significance_paired_{SIGNIFICANCE_RECORDING_SITE}_z_score
 
 
 def export_run(*, session: str, output_directory: str, acquisition_format: str) -> str:
-    """Write the Step 6 metadata overlay into ``output_directory``, then run Step 7 over the run."""
+    """Write the Step 6 project metadata, then run Step 7 over the run."""
+    base_dir = str(Path(session).parent)
     write_metadata_yaml(
         session_folder_path=session,
         output_directory=output_directory,
         acquisition_format=acquisition_format,
-        path=Path(output_directory) / METADATA_FILENAME,
+        path=Path(metadata_yaml_path(output_root_folder=default_output_root_folder(base_dir=base_dir))),
     )
-    base_dir = str(Path(session).parent)
     step7(
         base_dir=base_dir,
         selected_folders=[session],

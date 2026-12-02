@@ -383,6 +383,54 @@ class TestMetadataSelector:
         assert calls == ["build", "save"]
 
 
+class TestValuesThatDifferBySession:
+    @pytest.fixture
+    def selector(self, panel_extension) -> MetadataSelector:
+        return MetadataSelector(
+            channels=CHANNELS,
+            initial_metadata={"SessionTableColumns": {"Subject": {"sex": "sex"}}},
+            session_table_columns=["animal", "sex"],
+        )
+
+    def test_a_saved_mapping_is_selected(self, selector):
+        assert selector.per_session_selects[("Subject", "sex")].value == "sex"
+        assert selector.get_session_table_columns() == {"Subject": {"sex": "sex"}}
+
+    def test_picking_a_column_adds_it_to_the_mapping(self, selector):
+        selector.per_session_selects[("NWBFile", "session_start_time")].value = "animal"
+
+        assert selector.get_session_table_columns() == {
+            "NWBFile": {"session_start_time": "animal"},
+            "Subject": {"sex": "sex"},
+        }
+
+    def test_a_column_the_table_no_longer_has_stays_shown(self, panel_extension):
+        selector = MetadataSelector(
+            channels=CHANNELS,
+            initial_metadata={"SessionTableColumns": {"Subject": {"subject_id": "mouse"}}},
+            session_table_columns=["animal"],
+        )
+
+        select = selector.per_session_selects[("Subject", "subject_id")]
+        assert select.options == ["", "animal", "mouse"]
+        assert select.value == "mouse"
+
+    def test_loading_metadata_replaces_the_mapping(self, selector):
+        selector.set_from_metadata({"SessionTableColumns": {"Subject": {"subject_id": "animal"}}})
+
+        assert selector.get_session_table_columns() == {"Subject": {"subject_id": "animal"}}
+
+    def test_a_field_read_from_the_table_says_so_in_its_placeholder(self, selector):
+        selector.per_session_selects[("Subject", "subject_id")].value = "animal"
+        assert selector.subject_id.placeholder == "from session-table column 'animal'"
+
+        selector.per_session_selects[("Subject", "subject_id")].value = ""
+        assert selector.subject_id.placeholder == ""
+
+    def test_the_preview_carries_the_mapping(self, selector):
+        assert selector.get_yaml()["SessionTableColumns"] == {"Subject": {"sex": "sex"}}
+
+
 class TestAsFloat:
     def test_none_and_blank_return_none(self):
         assert _as_float(None) is None
