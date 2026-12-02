@@ -115,3 +115,30 @@ class TestStepErrorHandler:
 
         with pytest.raises(ValueError, match="still raised"):
             worker({})
+
+
+class TestShare:
+    def test_shares_split_the_step_bar_evenly(self, bound_step):
+        with progress.share(index=1, count=4):
+            progress.start(10)
+            progress.advance(5)
+            # Share 1 of 4: the first share is complete and this one is half done.
+            assert (bound_step.total, bound_step.value) == (4000, 1500)
+
+    def test_enclosed_work_does_not_reset_the_step(self, bound_step):
+        with progress.share(index=0, count=2):
+            progress.start(3)
+            progress.advance(3)
+        with progress.share(index=1, count=2):
+            progress.start(7)
+            assert bound_step.value == 1000
+
+    def test_warnings_reach_the_step(self, bound_step):
+        with progress.share(index=0, count=2):
+            progress.warn("skipped port_entries_dms")
+        assert bound_step.warnings == ["skipped port_entries_dms"]
+
+    def test_unbound_share_is_a_no_op(self):
+        with progress.share(index=0, count=2):
+            progress.start(5)
+            progress.advance()
