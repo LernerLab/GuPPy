@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 # Every step's button, in pipeline order.
 STEP_NAMES = (
+    "session_table",
     "import_custom_events",
     "open_label_stores",
     "read_rawData",
@@ -74,6 +75,7 @@ class Sidebar:
 
     def setup_markdown(self) -> None:
         """Create step-label ``Markdown`` panes and store them as instance attributes."""
+        self.mark_down_session_table = pn.pane.Markdown("""**Session Table** (optional)""", width=300)
         self.mark_down_import_events = pn.pane.Markdown("""**Import Custom Events** (optional)""", width=300)
         self.mark_down_label_stores = pn.pane.Markdown("""**Step 1: Label Stores**""", width=300)
         self.mark_down_read = pn.pane.Markdown("""**Step 2: Read Raw Data**""", width=300)
@@ -90,6 +92,7 @@ class Sidebar:
 
     def setup_buttons(self) -> None:
         """Create pipeline-step action buttons and store them as instance attributes."""
+        self.session_table = pn.widgets.Button(name="Session Table", button_type="default", width=300, align="end")
         self.import_custom_events = pn.widgets.Button(
             name="Import Custom Events", button_type="default", width=300, align="end"
         )
@@ -196,6 +199,7 @@ class Sidebar:
     def add_to_template(self) -> None:
         """Append every step's label, button, and status to the template's sidebar in pipeline order."""
         labels = (
+            self.mark_down_session_table,
             self.mark_down_import_events,
             self.mark_down_label_stores,
             self.mark_down_read,

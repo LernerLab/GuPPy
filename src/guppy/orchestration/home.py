@@ -19,6 +19,7 @@ from .psth import run_psth_step
 from .raw_data_view import open_raw_data_view
 from .read_raw_data import run_read_raw_data_step
 from .select_artifact_windows import orchestrate_select_artifact_windows
+from .session_table import orchestrate_session_table_page
 from .store_labeling import orchestrate_store_labeling_page
 from .tonic_analysis import orchestrate_tonic_analysis
 from .transients_view import open_transients_view
@@ -247,6 +248,23 @@ def build_homepage(
 
         poller["callback"] = pn.state.add_periodic_callback(poll, period=100)
 
+    def _open_session_table() -> page_links.Page | None:
+        inputParameters = _getInputParametersOrNotify()
+        if inputParameters is None:
+            return None
+        try:
+            return _collect_page(
+                lambda: orchestrate_session_table_page(
+                    input_root_folder=inputParameters["input_root_folder"],
+                    output_root_folder=inputParameters["output_root_folder"],
+                    session_folders=list(inputParameters["session_folders"]),
+                    on_saved=sidebar.statuses["session_table"].set_done,
+                )
+            )
+        except ValueError as e:
+            pn.state.notifications.error(str(e), duration=0)
+            return None
+
     def _open_custom_events() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify()
         if inputParameters is None:
@@ -346,6 +364,7 @@ def build_homepage(
             pn.state.notifications.error(str(e), duration=0)
             return None
 
+    onclickSessionTable = _opens_page("session_table", _open_session_table)
     onclickImportCustomEvents = _opens_page("import_custom_events", _open_custom_events)
     onclickLabelStores = _opens_page("open_label_stores", _open_label_stores)
     onclickVisualization = _opens_page("open_visualization", _open_visualization)
@@ -427,6 +446,7 @@ def build_homepage(
     # ------------------------------------------------------------------------------------------------------------------
 
     button_name_to_onclick_fn = {
+        "session_table": onclickSessionTable,
         "import_custom_events": onclickImportCustomEvents,
         "open_label_stores": onclickLabelStores,
         "read_rawData": onclickreaddata,
@@ -452,6 +472,7 @@ def build_homepage(
         "onclickVisualization": onclickVisualization,
         "onclickMetadata": onclickMetadata,
         "onclickExportNwb": onclickExportNwb,
+        "onclickSessionTable": onclickSessionTable,
         "onclickImportCustomEvents": onclickImportCustomEvents,
         "onclickLabelStores": onclickLabelStores,
         "onclickreaddata": onclickreaddata,

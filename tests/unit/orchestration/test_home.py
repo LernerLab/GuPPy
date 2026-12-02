@@ -851,3 +851,32 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "tonic_analysis"))
         # A new run folder Label Stores creates is not selected yet, but the save still shows.
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
+
+
+class TestSessionTableHandler:
+    def test_opens_the_table_with_a_row_for_each_selected_session(self, homepage, page_area, tmp_path):
+        sessions = [tmp_path / "mouse1" / "day1", tmp_path / "mouse2_day1"]
+        for session in sessions:
+            session.mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session) for session in sessions]
+
+        homepage._hooks["onclickSessionTable"]()
+
+        assert page_area.tabs._names == ["Home", "Session Table"]
+        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "session_table"))
+        assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == (
+            "session\nmouse1/day1\nmouse2_day1\n"
+        )
+
+    def test_without_a_selected_session_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
+        notifications = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: notifications.append(message))
+
+        homepage._hooks["onclickSessionTable"]()
+
+        assert notifications == [
+            "No folder is selected for analysis. Pick at least one session folder in the "
+            "file selector(s) before running this step."
+        ]
+        assert page_area.tabs._names == ["Home"]
+        assert status_text(homepage, "session_table") == "Not run yet"

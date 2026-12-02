@@ -32,6 +32,14 @@ Three further directories can appear:
 
 A group directory is not inside any session folder. It is created in the destination directory chosen on the Label Groups page.
 
+One file sits directly in the `output_root_folder`:
+
+| File | Written by |
+|------|------------|
+| `guppy_session_table.csv` | the Session Table step |
+
+The session table has one row per session folder selected for the project, now or on an earlier visit to the Session Table page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and never removes one. See [Record what each session is](../how-to/session-table.md).
+
 ---
 
 ## File formats

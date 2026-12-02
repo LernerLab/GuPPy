@@ -53,6 +53,12 @@ output_root_folder
   mirrored inside it, so a session at `<input_root_folder>/subject1/session1`
   gets its run folders at `<output_root_folder>/subject1/session1/`.
 
+session_table
+  The project's `guppy_session_table.csv` in the {term}`output_root_folder`:
+  one row per {term}`session_folder` selected for the project, named in its
+  `session` column by its path below the {term}`input_root_folder`, and one column
+  for each fact about the sessions you choose to record.
+
 group
   A named set of runs whose results are averaged together, giving a cohort- or
   animal-level view of an event's response. A group is defined in the Label
