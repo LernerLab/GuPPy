@@ -31,7 +31,7 @@ def test_input_folder_selection_card_visible_on_load(page, live_server_url):
 def test_input_folder_selection_card_shows_the_session_browser(page, live_server_url):
     # The card is open on load, so its heading is already on screen.
     page.goto(live_server_url)
-    expect(page.get_by_text("Pick the sessions to analyze.").first).to_be_visible()
+    expect(page.get_by_text("Move the session folders to analyze").first).to_be_visible()
 
 
 @pytest.mark.ui

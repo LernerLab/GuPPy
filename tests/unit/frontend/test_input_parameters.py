@@ -1686,3 +1686,178 @@ class TestParameterAutoPopulate:
         bare_parameter_form.run_names_for_all_sessions.value = ["shared"]
 
         assert bare_parameter_form.timeForLightsTurnOn.value == 7
+
+
+@pytest.fixture
+def lab_tree(tmp_path):
+    """Sessions under ``tmp_path`` in nested, flat, and shared-folder layouts."""
+    for relative_path in [
+        "subject1/day1/recording.tsq",
+        "subject1/day2/recording.tsq",
+        "subject2_day1/recording.doric",
+        "shared/mouse3_day1/signal.csv",
+        "shared/mouse4_day1/signal.csv",
+    ]:
+        file_path = tmp_path / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    return tmp_path
+
+
+@pytest.fixture
+def lab_form(bare_parameter_form, lab_tree):
+    """A form whose File Browser lists ``lab_tree``, which was filled after the form was built."""
+    bare_parameter_form.files_1._update_files()
+    return bare_parameter_form
+
+
+class TestSmartSelect:
+    def test_adds_the_sessions_inside_a_highlighted_folder(self, lab_form, lab_tree, notifications):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form.smart_select_button.clicks += 1
+        assert lab_form.files_1.value == [str(lab_tree / "subject1" / "day1"), str(lab_tree / "subject1" / "day2")]
+        assert lab_form.files_1._selector.value == lab_form.files_1.value
+        assert notifications == [("info", "Added 2 session folders; 2 selected.", {})]
+
+    def test_stays_in_the_folder_being_browsed(self, lab_form, lab_tree):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.directory == str(lab_tree)
+
+    def test_adds_a_highlighted_session_as_it_is(self, lab_form, lab_tree):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject2_day1", "\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [
+            str(lab_tree / "shared" / "mouse3_day1"),
+            str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_keeps_what_is_already_selected(self, lab_form, lab_tree):
+        lab_form.files_1.value = [str(lab_tree / "subject2_day1")]
+        lab_form.files_1._update_files()
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_with_nothing_highlighted_reports_an_error(self, lab_form, notifications):
+        lab_form._smart_select()
+        assert lab_form.files_1.value == []
+        assert notifications == [("error", "Highlight the folders to search in File Browser first.", {"duration": 0})]
+
+    def test_plain_filter_matches_anywhere_in_the_path(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "MOUSE3"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+
+    def test_wildcard_filter_matches_the_whole_path_across_layouts(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "*/day1"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1", "\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "subject1" / "day1")]
+
+    def test_filter_leaves_a_highlighted_session_alone(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "mouse3"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject2_day1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "subject2_day1")]
+
+    def test_buttons_sit_in_the_arrow_column(self, lab_form):
+        arrow_column = lab_form.files_1._selector._composite[1]
+        assert [button.name for button in arrow_column] == [
+            "\u276f\u276f",
+            "\u276f\u276f+",
+            "\u276e\u276e",
+            "\u276e\u276e\u276e",
+        ]
+
+    def test_filter_sits_above_the_panes_in_place_of_panels_filters(self, lab_form):
+        browser = lab_form.files_1._selector
+        assert lab_form.files_1._composite[2] is lab_form.smart_select_filter_row
+        assert browser._search[False].visible is False
+        assert browser._search[True].visible is False
+
+
+class TestClearSelection:
+    def test_empties_selected_files(self, lab_form, lab_tree):
+        lab_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "shared")]
+        lab_form.files_1._update_files()
+        lab_form.clear_selection_button.clicks += 1
+        assert lab_form.files_1.value == []
+        assert lab_form.files_1._selector.value == []
+        assert lab_form.files_1.directory == str(lab_tree)
+
+
+class TestSavedSelections:
+    def test_save_writes_relative_paths_and_lists_the_selection(
+        self, bare_parameter_form, lab_tree, output_root_folder, notifications
+    ):
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "subject1" / "day1")]
+        bare_parameter_form.selection_name.value = "prototype"
+        bare_parameter_form.save_selection_button.clicks += 1
+        selection_file = output_root_folder / "guppy_input_folder_selections" / "prototype.txt"
+        assert selection_file.read_text() == "subject1/day1\nsubject2_day1\n"
+        assert bare_parameter_form.saved_selection.options == ["prototype"]
+        assert bare_parameter_form.saved_selection.value == "prototype"
+        assert notifications == [("info", f"Saved 2 session folders to {selection_file}.", {})]
+
+    def test_load_replaces_the_current_selection(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.files_1.value = [str(lab_tree / "shared" / "mouse3_day1")]
+        bare_parameter_form.selection_name.value = "mouse3"
+        bare_parameter_form._save_selection()
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject1" / "day1"), str(lab_tree / "subject1" / "day2")]
+        bare_parameter_form.selection_name.value = ""
+        bare_parameter_form.saved_selection.value = "mouse3"
+        bare_parameter_form.load_selection_button.clicks += 1
+        assert bare_parameter_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+        assert bare_parameter_form.files_1._selector.value == [str(lab_tree / "shared" / "mouse3_day1")]
+        assert bare_parameter_form.selection_name.value == "mouse3"
+
+    def test_saved_selections_are_listed_for_a_new_form(self, panel_extension, tmp_path, output_root_folder, lab_tree):
+        selections_folder = output_root_folder / "guppy_input_folder_selections"
+        selections_folder.mkdir()
+        (selections_folder / "prototype.txt").write_text("subject1/day1\n")
+        (selections_folder / "All sessions.txt").write_text("subject1/day1\nsubject1/day2\n")
+        form = ParameterForm(
+            template=pn.template.BootstrapTemplate(title="Test"),
+            input_root_folder=str(tmp_path),
+            output_root_folder=str(output_root_folder),
+        )
+        assert form.saved_selection.options == ["All sessions", "prototype"]
+        assert form.saved_selection.value == "All sessions"
+
+    def test_saving_an_empty_selection_reports_an_error(self, bare_parameter_form, output_root_folder, notifications):
+        bare_parameter_form.selection_name.value = "prototype"
+        bare_parameter_form._save_selection()
+        assert not (output_root_folder / "guppy_input_folder_selections").exists()
+        assert notifications == [
+            (
+                "error",
+                "Selected files is empty, so there is no selection to save. Select session folders first.",
+                {"duration": 0},
+            )
+        ]
+
+    def test_loading_with_nothing_saved_reports_an_error(self, bare_parameter_form, notifications):
+        bare_parameter_form._load_selection()
+        assert bare_parameter_form.files_1.value == []
+        assert notifications == [
+            (
+                "error",
+                "No saved selection is chosen. Save one first with Save Selection, or pick one from Saved Selection.",
+                {"duration": 0},
+            )
+        ]
+
+    def test_hidden_in_dandi_mode(self, bare_parameter_form):
+        bare_parameter_form.source_mode.value = "dandi"
+        assert bare_parameter_form.load_selection_row.visible is False
+        assert bare_parameter_form.save_selection_row.visible is False
+        bare_parameter_form.source_mode.value = "local"
+        assert bare_parameter_form.load_selection_row.visible is True
+        assert bare_parameter_form.save_selection_row.visible is True

@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import numpy as np
@@ -10,8 +11,14 @@ import panel as pn
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
 from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
+from ..extractors import find_session_folders
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
+from ..utils.input_folder_selections import (
+    input_folder_selection_names,
+    load_input_folder_selection,
+    save_input_folder_selection,
+)
 from ..utils.utils import (
     common_parent_directory,
     discover_run_folders,
@@ -21,6 +28,7 @@ from ..utils.utils import (
     run_directory_root,
     run_folder_for_run,
     session_is_under_input_root,
+    session_relative_path,
 )
 from ..utils.validation import (
     validate_non_negative,
@@ -260,15 +268,99 @@ class ParameterForm:
         )
 
         self.session_selector_header = pn.pane.Markdown(
-            "**Session Folders.** Pick the sessions to analyze. Each one must sit under the " "input root folder.",
+            "**Session Folders.** Move the session folders to analyze from File Browser into Selected "
+            "files: the folders themselves with \u276f\u276f, or every session inside them with "
+            "Smart Select (\u276f\u276f+). Each one must sit under the input root folder.",
             sizing_mode="stretch_width",
         )
+
+        self.saved_selection = pn.widgets.Select(
+            name="Saved Selection",
+            options=[],
+            width=320,
+            description=(
+                "Selections saved with Save Selection below, kept as text files in "
+                "guppy_input_folder_selections in the output root folder."
+            ),
+        )
+        self.load_selection_button = pn.widgets.Button(
+            name="Load Selection",
+            button_type="primary",
+            icon="folder-open",
+            width=180,
+            align="end",
+            description="Replaces Selected files with the chosen saved selection.",
+        )
+        self.load_selection_button.on_click(self._load_selection)
+        self.load_selection_row = pn.Row(self.saved_selection, self.load_selection_button)
+
         self.files_1 = pn.widgets.FileSelector(
             self.folder_path,
             root_directory=browser_root(path=self.folder_path),
             name="session_folders",
             sizing_mode="stretch_width",
         )
+        browser = self.files_1._selector
+        self.smart_select_filter = pn.widgets.TextInput(
+            name="Smart Select Filter (\u276f\u276f+)",
+            placeholder="mouse3",
+            sizing_mode="stretch_width",
+            # The right margin ends the box where File Browser ends, short of the browser's
+            # midpoint by half the arrow-button column.
+            margin=(5, 70, 5, 0),
+            description=(
+                "Smart Select adds only the sessions whose path below the input root folder contains this "
+                "text, ignoring case. Use * to stand for any characters: */day1 adds every "
+                "session folder named day1, at any depth. Leave blank to add every session found."
+            ),
+        )
+        self.smart_select_filter_row = pn.Row(
+            self.smart_select_filter, pn.Spacer(sizing_mode="stretch_width"), sizing_mode="stretch_width"
+        )
+        # Styled like the browser's own arrow buttons, since it moves folders across as they do.
+        self.smart_select_button = pn.widgets.Button(
+            name="\u276f\u276f+",
+            width=50,
+            sizing_mode=None,
+            description=(
+                "Smart Select: add every session folder inside the highlighted folders, at any depth, to "
+                "Selected files."
+            ),
+        )
+        self.smart_select_button.on_click(self._smart_select)
+        browser._composite[1].insert(1, self.smart_select_button)
+        self.clear_selection_button = pn.widgets.Button(
+            name="\u276e\u276e\u276e",
+            width=50,
+            sizing_mode=None,
+            description="Move every folder in Selected files back to File Browser.",
+        )
+        self.clear_selection_button.on_click(self._clear_selection)
+        browser._composite[1].append(self.clear_selection_button)
+        # Between the Directory bar and the two panes, so it is read before the arrow buttons
+        # and both panes still start level.
+        self.files_1._composite.insert(2, self.smart_select_filter_row)
+        # Panel's own filter boxes highlight matches in place without hiding anything, which
+        # reads as doing nothing.
+        browser._search[False].visible = False
+        browser._search[True].visible = False
+
+        self.selection_name = pn.widgets.TextInput(
+            name="Save Selection As",
+            placeholder="e.g. prototype",
+            width=320,
+            description="The name to save Selected files under. Saving under an existing name replaces it.",
+        )
+        self.save_selection_button = pn.widgets.Button(
+            name="Save Selection",
+            button_type="primary",
+            icon="device-floppy",
+            width=180,
+            align="end",
+            description="Saves Selected files so Load Selection can bring them back after restarting GuPPy.",
+        )
+        self.save_selection_button.on_click(self._save_selection)
+        self.save_selection_row = pn.Row(self.selection_name, self.save_selection_button)
 
         self.dandi_file_panel = DandiFilePanel(
             styles=self.styles,
@@ -760,7 +852,9 @@ class ParameterForm:
         self.input_folder_selection_widget = pn.Column(
             self.source_mode,
             self.session_selector_header,
+            self.load_selection_row,
             self.files_1,
+            self.save_selection_row,
             self.dandi_file_panel.panel,
             self.combine_data,
         )
@@ -809,6 +903,8 @@ class ParameterForm:
     def _on_source_mode_change(self, event: object) -> None:
         is_dandi = event.new == "dandi"
         self.files_1.visible = not is_dandi
+        self.load_selection_row.visible = not is_dandi
+        self.save_selection_row.visible = not is_dandi
         # The header describes the browser it sits above, down to the input root the
         # sessions have to sit under, neither of which DANDI mode has.
         self.session_selector_header.visible = not is_dandi
@@ -887,6 +983,112 @@ class ParameterForm:
             # were, so the new root would not appear until something else re-enumerated it.
             self.files_1._update_files()
         self._on_output_location_changed()
+
+    def _smart_select(self, event: object = None) -> None:
+        """Add the session folders inside the folders highlighted in File Browser to Selected files.
+
+        A highlighted folder with no session folders inside it is added as it is, as the arrow
+        button would.
+        """
+        browser = self.files_1._selector
+        highlighted = [browser._items[label] for label in browser._selections[False] if browser._items[label] != ".."]
+        if not highlighted:
+            self._notify("error", "Highlight the folders to search in File Browser first.")
+            return
+
+        pattern = self.smart_select_filter.value.strip().lower()
+        if pattern and not any(character in pattern for character in "*?["):
+            pattern = f"*{pattern}*"
+
+        added = []
+        for search_folder in highlighted:
+            found = find_session_folders(folder_path=search_folder)
+            if not found:
+                added.append(search_folder)
+                continue
+            if pattern:
+                found = [
+                    session
+                    for session in found
+                    if fnmatchcase(
+                        Path(session_relative_path(session_path=session, input_root_folder=self.input_root_folder))
+                        .as_posix()
+                        .lower(),
+                        pattern,
+                    )
+                ]
+            added.extend(found)
+
+        already_selected = list(self.files_1.value or [])
+        self.files_1.value = sorted(set(already_selected) | set(added))
+        # Highlighting a single folder types it into the Directory box, and re-listing would
+        # then open it; point the box back at the folder being browsed first.
+        self.files_1._directory.value = self.files_1._cwd
+        # Assigning value alone leaves both panes showing the old lists.
+        self.files_1._update_files()
+        newly_added = len(self.files_1.value) - len(already_selected)
+        self._notify("info", f"Added {newly_added} session folders; {len(self.files_1.value)} selected.")
+
+    def _clear_selection(self, event: object = None) -> None:
+        """Empty Selected files."""
+        self.files_1.value = []
+        self.files_1._directory.value = self.files_1._cwd
+        self.files_1._update_files()
+
+    def _refresh_saved_selections(self) -> None:
+        """List the selections saved in the current output root folder."""
+        output_root_folder = self.output_root_folder
+        names = input_folder_selection_names(output_root_folder=output_root_folder) if output_root_folder else []
+        self.saved_selection.options = names
+        # Select leaves its value unset when options arrive after construction, which shows a blank dropdown.
+        if self.saved_selection.value not in names:
+            self.saved_selection.value = names[0] if names else None
+
+    def _save_selection(self, event: object = None) -> None:
+        """Save the session folders in Selected files under the typed name."""
+        output_root_folder = self.output_root_folder
+        input_root_folder = self.input_root_folder
+        if output_root_folder is None or input_root_folder is None:
+            self._notify("error", "Pick the input and output root folders before saving a selection.")
+            return
+        try:
+            saved_path = save_input_folder_selection(
+                output_root_folder=output_root_folder,
+                input_root_folder=input_root_folder,
+                name=self.selection_name.value,
+                session_folders=list(self.files_1.value or []),
+            )
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self._refresh_saved_selections()
+        self.saved_selection.value = Path(saved_path).stem
+        self._notify("info", f"Saved {len(self.files_1.value)} session folders to {saved_path}.")
+
+    def _load_selection(self, event: object = None) -> None:
+        """Replace Selected files with the chosen saved selection."""
+        name = self.saved_selection.value
+        if not name:
+            self._notify(
+                "error",
+                "No saved selection is chosen. Save one first with Save Selection, or pick one from Saved Selection.",
+            )
+            return
+        try:
+            session_folders = load_input_folder_selection(
+                output_root_folder=self.output_root_folder,
+                input_root_folder=self.input_root_folder,
+                name=name,
+            )
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self.files_1.value = session_folders
+        # Assigning value alone leaves the Selected files pane showing the old list.
+        self.files_1._update_files()
+        # Saving again after adjusting the loaded sessions updates this selection.
+        self.selection_name.value = name
+        self._notify("info", f"Loaded {len(session_folders)} session folders from selection {name!r}.")
 
     def _session_by_run_folder(self) -> dict[str, str]:
         """Map each run folder on disk back to the selected session it belongs to."""
@@ -1152,6 +1354,7 @@ class ParameterForm:
         self._sessions_in_run_selection = []
         self._apply_selected_run_folders([])
         self._on_sessions_changed()
+        self._refresh_saved_selections()
 
     def refresh_individual_outputs(self) -> None:
         """Re-list the outputs FileSelector so newly-created run dirs (e.g. from step 1) appear."""
