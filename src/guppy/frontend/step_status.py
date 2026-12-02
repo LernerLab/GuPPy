@@ -110,6 +110,16 @@ class StepStatus:
         self.progress.visible = True
         self._show(text="Running…", color=_RUNNING_COLOR)
 
+    def show_stage(self, *, stage: str) -> None:
+        """Say which part of a multi-step run is in progress.
+
+        Parameters
+        ----------
+        stage : str
+            The part that is running, e.g. ``"Preprocess · default (3 of 7)"``.
+        """
+        self._show(text=f"Running {stage}…", color=_RUNNING_COLOR)
+
     def set_done(self) -> None:
         """Hide any progress bar and say when the step finished."""
         self.running = False

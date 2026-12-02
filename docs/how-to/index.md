@@ -10,6 +10,7 @@ import-custom-events
 artifact-removal
 analyze-dandi-data
 combine-data
+run-whole-experiment
 tonic-analysis
 group-analysis
 export-to-nwb
