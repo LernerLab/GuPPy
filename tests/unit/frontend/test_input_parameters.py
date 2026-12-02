@@ -1769,6 +1769,74 @@ class TestFindSessions:
 
     def test_hidden_in_dandi_mode(self, bare_parameter_form):
         bare_parameter_form.source_mode.value = "dandi"
-        assert bare_parameter_form.find_sessions_row.visible is False
+        assert bare_parameter_form.find_sessions_section.visible is False
         bare_parameter_form.source_mode.value = "local"
-        assert bare_parameter_form.find_sessions_row.visible is True
+        assert bare_parameter_form.find_sessions_section.visible is True
+
+
+class TestSavedSelections:
+    def test_save_writes_relative_paths_and_lists_the_selection(
+        self, bare_parameter_form, lab_tree, output_root_folder, notifications
+    ):
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "subject1" / "day1")]
+        bare_parameter_form.selection_name.value = "prototype"
+        bare_parameter_form.save_selection_button.clicks += 1
+        selection_file = output_root_folder / "guppy_input_folder_selections" / "prototype.txt"
+        assert selection_file.read_text() == "subject1/day1\nsubject2_day1\n"
+        assert bare_parameter_form.saved_selection.options == ["prototype"]
+        assert bare_parameter_form.saved_selection.value == "prototype"
+        assert notifications == [("info", f"Saved 2 session folders to {selection_file}.", {})]
+
+    def test_load_replaces_the_current_selection(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.files_1.value = [str(lab_tree / "shared" / "mouse3_day1")]
+        bare_parameter_form.selection_name.value = "mouse3"
+        bare_parameter_form._save_selection()
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject1" / "day1"), str(lab_tree / "subject1" / "day2")]
+        bare_parameter_form.selection_name.value = ""
+        bare_parameter_form.saved_selection.value = "mouse3"
+        bare_parameter_form.load_selection_button.clicks += 1
+        assert bare_parameter_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+        assert bare_parameter_form.files_1._selector.value == [str(lab_tree / "shared" / "mouse3_day1")]
+        assert bare_parameter_form.selection_name.value == "mouse3"
+
+    def test_saved_selections_are_listed_for_a_new_form(self, panel_extension, tmp_path, output_root_folder, lab_tree):
+        selections_folder = output_root_folder / "guppy_input_folder_selections"
+        selections_folder.mkdir()
+        (selections_folder / "prototype.txt").write_text("subject1/day1\n")
+        (selections_folder / "All sessions.txt").write_text("subject1/day1\nsubject1/day2\n")
+        form = ParameterForm(
+            template=pn.template.BootstrapTemplate(title="Test"),
+            input_root_folder=str(tmp_path),
+            output_root_folder=str(output_root_folder),
+        )
+        assert form.saved_selection.options == ["All sessions", "prototype"]
+        assert form.saved_selection.value == "All sessions"
+
+    def test_saving_an_empty_selection_reports_an_error(self, bare_parameter_form, output_root_folder, notifications):
+        bare_parameter_form.selection_name.value = "prototype"
+        bare_parameter_form._save_selection()
+        assert not (output_root_folder / "guppy_input_folder_selections").exists()
+        assert notifications == [
+            (
+                "error",
+                "Selected files is empty, so there is no selection to save. Select session folders first.",
+                {"duration": 0},
+            )
+        ]
+
+    def test_loading_with_nothing_saved_reports_an_error(self, bare_parameter_form, notifications):
+        bare_parameter_form._load_selection()
+        assert bare_parameter_form.files_1.value == []
+        assert notifications == [
+            (
+                "error",
+                "No saved selection is chosen. Save one first, or pick one from Saved Selection.",
+                {"duration": 0},
+            )
+        ]
+
+    def test_hidden_in_dandi_mode(self, bare_parameter_form):
+        bare_parameter_form.source_mode.value = "dandi"
+        assert bare_parameter_form.saved_selections_section.visible is False
+        bare_parameter_form.source_mode.value = "local"
+        assert bare_parameter_form.saved_selections_section.visible is True

@@ -14,6 +14,11 @@ from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_styl
 from ..extractors import find_session_folders
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
+from ..utils.input_folder_selections import (
+    input_folder_selection_names,
+    load_input_folder_selection,
+    save_input_folder_selection,
+)
 from ..utils.utils import (
     common_parent_directory,
     discover_run_folders,
@@ -119,6 +124,28 @@ def _titled_box(*, title: str, read_by: str, contents: list) -> pn.WidgetBox:
     )
     controls = pn.FlexBox(*contents, sizing_mode="stretch_width")
     return pn.WidgetBox(heading, read_by_note, controls, sizing_mode="stretch_width", styles=SECTION_STYLES)
+
+
+def _tool_box(*, title: str, explanation: str, contents: list) -> pn.WidgetBox:
+    """Build a section of the Input Folder Selection card, headed by its title and what it does.
+
+    Parameters
+    ----------
+    title : str
+        Heading for the section.
+    explanation : str
+        One or two sentences on what the section's controls do.
+    contents : list
+        Panel objects laid out under the explanation.
+
+    Returns
+    -------
+    panel.WidgetBox
+        The assembled section, stretched to the width of its container.
+    """
+    heading = pn.pane.Markdown(f"### {title}", sizing_mode="stretch_width", styles={"margin-bottom": "0"})
+    explanation_pane = pn.pane.Markdown(explanation, sizing_mode="stretch_width", styles={"margin-top": "0"})
+    return pn.WidgetBox(heading, explanation_pane, *contents, sizing_mode="stretch_width", styles=SECTION_STYLES)
 
 
 def _table_heading(*, label: str, description: str, width: int) -> pn.Row:
@@ -263,10 +290,8 @@ class ParameterForm:
         )
 
         self.session_selector_header = pn.pane.Markdown(
-            "**Session Folders.** Pick the sessions to analyze. Each one must sit under the "
-            "input root folder. To pick many at once, move the folders that hold them into "
-            "the selection, or leave it empty for the whole input root folder, and click "
-            "**Find Sessions**: each folder is replaced by every session folder below it, at any depth.",
+            "**Session Folders.** Move the session folders to analyze from File Browser into "
+            "Selected files. Each one must sit under the input root folder.",
             sizing_mode="stretch_width",
         )
         self.files_1 = pn.widgets.FileSelector(
@@ -275,22 +300,63 @@ class ParameterForm:
             name="session_folders",
             sizing_mode="stretch_width",
         )
+
         self.session_filter = pn.widgets.TextInput(
-            name="Session Filter",
-            placeholder="e.g. mouse3 or */day1*",
+            name="Only Sessions Containing",
+            placeholder="e.g. mouse3",
             width=320,
             description=(
-                "Keeps only the found sessions whose path below the input root folder matches. "
-                "Plain text matches anywhere in the path; * and ? work as wildcards over the whole "
-                "path, so subject1/* keeps the sessions directly inside subject1. Case is ignored. "
-                "Leave blank to keep every session found."
+                "Adds only the sessions whose path below the input root folder contains this text, "
+                "ignoring case. Use * to stand for any characters: subject1/* adds only the sessions "
+                "directly inside subject1. Leave blank to add every session found."
             ),
         )
         self.find_sessions_button = pn.widgets.Button(
-            name="Find Sessions", button_type="default", width=180, align="end"
+            name="Find Sessions", button_type="primary", icon="folder-search", width=180, align="end"
         )
         self.find_sessions_button.on_click(self._find_sessions)
-        self.find_sessions_row = pn.Row(self.session_filter, self.find_sessions_button)
+        self.find_sessions_section = _tool_box(
+            title="Find Sessions",
+            explanation=(
+                "Searches each folder in Selected files, or the whole input root folder when Selected "
+                "files is empty, and puts the session folders inside it in its place. A session folder "
+                "holds the recording files GuPPy reads."
+            ),
+            contents=[pn.Row(self.session_filter, self.find_sessions_button)],
+        )
+
+        self.selection_name = pn.widgets.TextInput(
+            name="Selection Name",
+            placeholder="e.g. prototype",
+            width=320,
+            description="The name to save Selected files under. Saving under an existing name replaces it.",
+        )
+        self.save_selection_button = pn.widgets.Button(
+            name="Save Selection", button_type="primary", icon="device-floppy", width=180, align="end"
+        )
+        self.save_selection_button.on_click(self._save_selection)
+        self.saved_selection = pn.widgets.Select(
+            name="Saved Selection",
+            options=[],
+            width=320,
+            description="Selections saved for this output root folder.",
+        )
+        self.load_selection_button = pn.widgets.Button(
+            name="Load Selection", button_type="primary", icon="folder-open", width=180, align="end"
+        )
+        self.load_selection_button.on_click(self._load_selection)
+        self.saved_selections_section = _tool_box(
+            title="Saved Selections",
+            explanation=(
+                "Save the session folders in Selected files under a name so you can load them again "
+                "after restarting GuPPy. Loading replaces Selected files. Selections are kept as text "
+                "files, one session per line, in guppy_input_folder_selections in the output root folder."
+            ),
+            contents=[
+                pn.Row(self.selection_name, self.save_selection_button),
+                pn.Row(self.saved_selection, self.load_selection_button),
+            ],
+        )
 
         self.dandi_file_panel = DandiFilePanel(
             styles=self.styles,
@@ -783,7 +849,8 @@ class ParameterForm:
             self.source_mode,
             self.session_selector_header,
             self.files_1,
-            self.find_sessions_row,
+            self.find_sessions_section,
+            self.saved_selections_section,
             self.dandi_file_panel.panel,
             self.combine_data,
         )
@@ -832,7 +899,8 @@ class ParameterForm:
     def _on_source_mode_change(self, event: object) -> None:
         is_dandi = event.new == "dandi"
         self.files_1.visible = not is_dandi
-        self.find_sessions_row.visible = not is_dandi
+        self.find_sessions_section.visible = not is_dandi
+        self.saved_selections_section.visible = not is_dandi
         # The header describes the browser it sits above, down to the input root the
         # sessions have to sit under, neither of which DANDI mode has.
         self.session_selector_header.visible = not is_dandi
@@ -955,6 +1023,58 @@ class ParameterForm:
         # Assigning value alone leaves the Selected files pane showing the old list.
         self.files_1._update_files()
         self._notify("info", f"Found {found_count} session folders; {len(self.files_1.value)} selected.")
+
+    def _refresh_saved_selections(self) -> None:
+        """List the selections saved in the current output root folder."""
+        output_root_folder = self.output_root_folder
+        names = input_folder_selection_names(output_root_folder=output_root_folder) if output_root_folder else []
+        self.saved_selection.options = names
+        # Select leaves its value unset when options arrive after construction, which shows a blank dropdown.
+        if self.saved_selection.value not in names:
+            self.saved_selection.value = names[0] if names else None
+
+    def _save_selection(self, event: object = None) -> None:
+        """Save the session folders in Selected files under the typed name."""
+        output_root_folder = self.output_root_folder
+        input_root_folder = self.input_root_folder
+        if output_root_folder is None or input_root_folder is None:
+            self._notify("error", "Pick the input and output root folders before saving a selection.")
+            return
+        try:
+            saved_path = save_input_folder_selection(
+                output_root_folder=output_root_folder,
+                input_root_folder=input_root_folder,
+                name=self.selection_name.value,
+                session_folders=list(self.files_1.value or []),
+            )
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self._refresh_saved_selections()
+        self.saved_selection.value = Path(saved_path).stem
+        self._notify("info", f"Saved {len(self.files_1.value)} session folders to {saved_path}.")
+
+    def _load_selection(self, event: object = None) -> None:
+        """Replace Selected files with the chosen saved selection."""
+        name = self.saved_selection.value
+        if not name:
+            self._notify("error", "No saved selection is chosen. Save one first, or pick one from Saved Selection.")
+            return
+        try:
+            session_folders = load_input_folder_selection(
+                output_root_folder=self.output_root_folder,
+                input_root_folder=self.input_root_folder,
+                name=name,
+            )
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self.files_1.value = session_folders
+        # Assigning value alone leaves the Selected files pane showing the old list.
+        self.files_1._update_files()
+        # Saving again after adjusting the loaded sessions updates this selection.
+        self.selection_name.value = name
+        self._notify("info", f"Loaded {len(session_folders)} session folders from selection {name!r}.")
 
     def _session_by_run_folder(self) -> dict[str, str]:
         """Map each run folder on disk back to the selected session it belongs to."""
@@ -1220,6 +1340,7 @@ class ParameterForm:
         self._sessions_in_run_selection = []
         self._apply_selected_run_folders([])
         self._on_sessions_changed()
+        self._refresh_saved_selections()
 
     def refresh_individual_outputs(self) -> None:
         """Re-list the outputs FileSelector so newly-created run dirs (e.g. from step 1) appear."""
