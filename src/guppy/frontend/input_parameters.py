@@ -268,8 +268,9 @@ class ParameterForm:
         )
 
         self.session_selector_header = pn.pane.Markdown(
-            "**Session Folders.** Load a saved selection, or move the session folders to analyze "
-            "from File Browser into Selected files. Each one must sit under the input root folder.",
+            "**Session Folders.** Move the session folders to analyze from File Browser into Selected "
+            "files: the folders themselves with \u276f\u276f, or every session inside them with "
+            "Smart Select (\u276f\u276f+). Each one must sit under the input root folder.",
             sizing_mode="stretch_width",
         )
 
@@ -299,29 +300,50 @@ class ParameterForm:
             name="session_folders",
             sizing_mode="stretch_width",
         )
-        self.session_filter = pn.widgets.TextInput(
-            name="Only Sessions Containing",
-            placeholder="e.g. mouse3",
-            width=200,
+        browser = self.files_1._selector
+        self.smart_select_filter = pn.widgets.TextInput(
+            name="Smart Select Filter (\u276f\u276f+)",
+            placeholder="mouse3",
+            sizing_mode="stretch_width",
+            # The right margin ends the box where File Browser ends, short of the browser's
+            # midpoint by half the arrow-button column.
+            margin=(5, 70, 5, 0),
             description=(
-                "Adds only the sessions whose path below the input root folder contains this text, "
-                "ignoring case. Use * to stand for any characters: subject1/* adds only the sessions "
-                "directly inside subject1. Leave blank to add every session found."
+                "Smart Select adds only the sessions whose path below the input root folder contains this "
+                "text, ignoring case. Use * to stand for any characters: */day1 adds every "
+                "session folder named day1, at any depth. Leave blank to add every session found."
             ),
         )
-        self.find_sessions_button = pn.widgets.Button(
-            name="Find Sessions",
-            button_type="primary",
-            icon="folder-search",
-            width=200,
+        self.smart_select_filter_row = pn.Row(
+            self.smart_select_filter, pn.Spacer(sizing_mode="stretch_width"), sizing_mode="stretch_width"
+        )
+        # Styled like the browser's own arrow buttons, since it moves folders across as they do.
+        self.smart_select_button = pn.widgets.Button(
+            name="\u276f\u276f+",
+            width=50,
+            sizing_mode=None,
             description=(
-                "Replaces each folder in Selected files with the session folders inside it, at any depth. "
-                "With Selected files empty, searches the whole input root folder."
+                "Smart Select: add every session folder inside the highlighted folders, at any depth, to "
+                "Selected files."
             ),
         )
-        self.find_sessions_button.on_click(self._find_sessions)
-        self.find_sessions_column = pn.Column(self.session_filter, self.find_sessions_button, align="center")
-        self.session_browser_row = pn.Row(self.files_1, self.find_sessions_column, sizing_mode="stretch_width")
+        self.smart_select_button.on_click(self._smart_select)
+        browser._composite[1].insert(1, self.smart_select_button)
+        self.clear_selection_button = pn.widgets.Button(
+            name="\u276e\u276e\u276e",
+            width=50,
+            sizing_mode=None,
+            description="Move every folder in Selected files back to File Browser.",
+        )
+        self.clear_selection_button.on_click(self._clear_selection)
+        browser._composite[1].append(self.clear_selection_button)
+        # Between the Directory bar and the two panes, so it is read before the arrow buttons
+        # and both panes still start level.
+        self.files_1._composite.insert(2, self.smart_select_filter_row)
+        # Panel's own filter boxes highlight matches in place without hiding anything, which
+        # reads as doing nothing.
+        browser._search[False].visible = False
+        browser._search[True].visible = False
 
         self.selection_name = pn.widgets.TextInput(
             name="Save Selection As",
@@ -831,7 +853,7 @@ class ParameterForm:
             self.source_mode,
             self.session_selector_header,
             self.load_selection_row,
-            self.session_browser_row,
+            self.files_1,
             self.save_selection_row,
             self.dandi_file_panel.panel,
             self.combine_data,
@@ -882,7 +904,6 @@ class ParameterForm:
         is_dandi = event.new == "dandi"
         self.files_1.visible = not is_dandi
         self.load_selection_row.visible = not is_dandi
-        self.find_sessions_column.visible = not is_dandi
         self.save_selection_row.visible = not is_dandi
         # The header describes the browser it sits above, down to the input root the
         # sessions have to sit under, neither of which DANDI mode has.
@@ -963,49 +984,56 @@ class ParameterForm:
             self.files_1._update_files()
         self._on_output_location_changed()
 
-    def _find_sessions(self, event: object = None) -> None:
-        """Replace each selected folder with the session folders found below it.
+    def _smart_select(self, event: object = None) -> None:
+        """Add the session folders inside the folders highlighted in File Browser to Selected files.
 
-        An empty selection searches the whole input root folder. A selected folder with no
-        session folders below it is kept, since it is taken to be a session itself.
+        A highlighted folder with no session folders inside it is added as it is, as the arrow
+        button would.
         """
-        input_root_folder = self.input_root_folder
-        search_folders = list(self.files_1.value or [])
-        if not search_folders:
-            if input_root_folder is None:
-                self._notify("error", "Pick an input root folder before finding sessions in it.")
-                return
-            search_folders = [input_root_folder]
+        browser = self.files_1._selector
+        highlighted = [browser._items[label] for label in browser._selections[False] if browser._items[label] != ".."]
+        if not highlighted:
+            self._notify("error", "Highlight the folders to search in File Browser first.")
+            return
 
-        pattern = self.session_filter.value.strip().lower()
+        pattern = self.smart_select_filter.value.strip().lower()
         if pattern and not any(character in pattern for character in "*?["):
             pattern = f"*{pattern}*"
 
-        selected = []
-        found_count = 0
-        for search_folder in search_folders:
+        added = []
+        for search_folder in highlighted:
             found = find_session_folders(folder_path=search_folder)
             if not found:
-                selected.append(search_folder)
+                added.append(search_folder)
                 continue
             if pattern:
                 found = [
                     session
                     for session in found
                     if fnmatchcase(
-                        Path(session_relative_path(session_path=session, input_root_folder=input_root_folder))
+                        Path(session_relative_path(session_path=session, input_root_folder=self.input_root_folder))
                         .as_posix()
                         .lower(),
                         pattern,
                     )
                 ]
-            found_count += len(found)
-            selected.extend(found)
+            added.extend(found)
 
-        self.files_1.value = sorted(set(selected))
-        # Assigning value alone leaves the Selected files pane showing the old list.
+        already_selected = list(self.files_1.value or [])
+        self.files_1.value = sorted(set(already_selected) | set(added))
+        # Highlighting a single folder types it into the Directory box, and re-listing would
+        # then open it; point the box back at the folder being browsed first.
+        self.files_1._directory.value = self.files_1._cwd
+        # Assigning value alone leaves both panes showing the old lists.
         self.files_1._update_files()
-        self._notify("info", f"Found {found_count} session folders; {len(self.files_1.value)} selected.")
+        newly_added = len(self.files_1.value) - len(already_selected)
+        self._notify("info", f"Added {newly_added} session folders; {len(self.files_1.value)} selected.")
+
+    def _clear_selection(self, event: object = None) -> None:
+        """Empty Selected files."""
+        self.files_1.value = []
+        self.files_1._directory.value = self.files_1._cwd
+        self.files_1._update_files()
 
     def _refresh_saved_selections(self) -> None:
         """List the selections saved in the current output root folder."""

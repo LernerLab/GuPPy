@@ -41,8 +41,9 @@ The second card on the homepage, open by default. Selects the session data the p
 | Data Source | Local-folder mode vs DANDI streaming. | radio | `Local Folder` | `Local Folder`, `DANDI Archive` |
 | Saved Selection / Load Selection | Replaces Selected files with a saved selection. | dropdown | first saved selection | selections saved in the output root folder |
 | (session folders browser) | Session folders to analyze. | list of paths | empty | absolute paths to session directories under the input root folder |
-| Only Sessions Containing | Limits Find Sessions to sessions whose path contains this text. | text | empty | plain text, or a pattern with `*` |
-| Find Sessions | Replaces each selected folder with the session folders inside it. | button | | |
+| Smart Select Filter (❯❯+) | Limits Smart Select to sessions whose path contains this text. | text | empty | plain text, or a pattern with `*` |
+| Smart Select (❯❯+) | Adds the session folders inside the highlighted folders to Selected files. | button | | |
+| ❮❮❮ | Empties Selected files. | button | | |
 | Save Selection As / Save Selection | Saves Selected files under a name. | text | empty | a plain file name |
 | (DANDI selector) | DANDI assets to materialize as sessions. | dict | `None` (local mode) | per-session mapping of `dandi://` URIs |
 | Combine Data? | Concatenate two split files into one trace. | bool | `False` | `True`, `False` |
@@ -51,7 +52,7 @@ The second card on the homepage, open by default. Selects the session data the p
 
 **Session folders** holds the list of session folder paths the pipeline will analyze. Multiple folders are allowed for batch runs, and they do not have to sit side by side: sessions kept in different sub-directories of the input root folder can be analyzed together in a single run, and their differing depths carry straight through into the output tree.
 
-**Find Sessions** replaces each folder in Selected files with every session folder inside it, at any depth, and searches the whole input root folder when Selected files is empty. A session folder holds a `.tsq`, `.doric`, `.ppd`, `.nwb`, or `.csv` file and has no session folder inside it; run, group, and hidden folders are not searched. **Only Sessions Containing** limits what it adds to sessions whose path below the input root folder contains the text, or matches it when the text has a `*`.
+**Smart Select** (`❯❯+`) adds every session folder inside the folders highlighted in File Browser, at any depth, to Selected files; a highlighted folder with no session folder inside it is added as it is. A session folder holds a `.tsq`, `.doric`, `.ppd`, `.nwb`, or `.csv` file and has no session folder inside it; run, group, and hidden folders are not searched. **Smart Select Filter** limits what it adds to sessions whose path below the input root folder contains the text, or matches it when the text has a `*`. `❮❮❮` empties Selected files.
 
 **Save Selection** and **Load Selection** keep named lists of session folders as text files in `guppy_input_folder_selections/` in the output root folder, one session path per line. Loading one replaces Selected files. See [Select many sessions at once](../how-to/select-many-sessions.md).
 

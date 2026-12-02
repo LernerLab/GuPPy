@@ -1704,74 +1704,93 @@ def lab_tree(tmp_path):
     return tmp_path
 
 
-class TestFindSessions:
-    def test_empty_selection_finds_every_session_under_the_input_root(
-        self, bare_parameter_form, lab_tree, notifications
-    ):
-        bare_parameter_form.find_sessions_button.clicks += 1
-        assert bare_parameter_form.files_1.value == [
+@pytest.fixture
+def lab_form(bare_parameter_form, lab_tree):
+    """A form whose File Browser lists ``lab_tree``, which was filled after the form was built."""
+    bare_parameter_form.files_1._update_files()
+    return bare_parameter_form
+
+
+class TestSmartSelect:
+    def test_adds_the_sessions_inside_a_highlighted_folder(self, lab_form, lab_tree, notifications):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form.smart_select_button.clicks += 1
+        assert lab_form.files_1.value == [str(lab_tree / "subject1" / "day1"), str(lab_tree / "subject1" / "day2")]
+        assert lab_form.files_1._selector.value == lab_form.files_1.value
+        assert notifications == [("info", "Added 2 session folders; 2 selected.", {})]
+
+    def test_stays_in_the_folder_being_browsed(self, lab_form, lab_tree):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.directory == str(lab_tree)
+
+    def test_adds_a_highlighted_session_as_it_is(self, lab_form, lab_tree):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject2_day1", "\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [
             str(lab_tree / "shared" / "mouse3_day1"),
             str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_keeps_what_is_already_selected(self, lab_form, lab_tree):
+        lab_form.files_1.value = [str(lab_tree / "subject2_day1")]
+        lab_form.files_1._update_files()
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [
             str(lab_tree / "subject1" / "day1"),
             str(lab_tree / "subject1" / "day2"),
             str(lab_tree / "subject2_day1"),
         ]
-        # The Selected files pane shows the new list without the browser being re-listed.
-        assert bare_parameter_form.files_1._selector.value == bare_parameter_form.files_1.value
-        assert notifications == [("info", "Found 5 session folders; 5 selected.", {})]
 
-    def test_selected_folders_are_replaced_by_the_sessions_below_them(self, bare_parameter_form, lab_tree):
-        bare_parameter_form.files_1.value = [str(lab_tree / "subject1"), str(lab_tree / "shared")]
-        bare_parameter_form._find_sessions()
-        assert bare_parameter_form.files_1.value == [
-            str(lab_tree / "shared" / "mouse3_day1"),
-            str(lab_tree / "shared" / "mouse4_day1"),
-            str(lab_tree / "subject1" / "day1"),
-            str(lab_tree / "subject1" / "day2"),
+    def test_with_nothing_highlighted_reports_an_error(self, lab_form, notifications):
+        lab_form._smart_select()
+        assert lab_form.files_1.value == []
+        assert notifications == [("error", "Highlight the folders to search in File Browser first.", {"duration": 0})]
+
+    def test_plain_filter_matches_anywhere_in_the_path(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "MOUSE3"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+
+    def test_wildcard_filter_matches_the_whole_path_across_layouts(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "*/day1"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1", "\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "subject1" / "day1")]
+
+    def test_filter_leaves_a_highlighted_session_alone(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "mouse3"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject2_day1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "subject2_day1")]
+
+    def test_buttons_sit_in_the_arrow_column(self, lab_form):
+        arrow_column = lab_form.files_1._selector._composite[1]
+        assert [button.name for button in arrow_column] == [
+            "\u276f\u276f",
+            "\u276f\u276f+",
+            "\u276e\u276e",
+            "\u276e\u276e\u276e",
         ]
 
-    def test_a_selected_session_is_kept(self, bare_parameter_form, lab_tree):
-        bare_parameter_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "subject1")]
-        bare_parameter_form._find_sessions()
-        assert bare_parameter_form.files_1.value == [
-            str(lab_tree / "subject1" / "day1"),
-            str(lab_tree / "subject1" / "day2"),
-            str(lab_tree / "subject2_day1"),
-        ]
+    def test_filter_sits_above_the_panes_in_place_of_panels_filters(self, lab_form):
+        browser = lab_form.files_1._selector
+        assert lab_form.files_1._composite[2] is lab_form.smart_select_filter_row
+        assert browser._search[False].visible is False
+        assert browser._search[True].visible is False
 
-    def test_plain_filter_matches_anywhere_in_the_path(self, bare_parameter_form, lab_tree):
-        bare_parameter_form.session_filter.value = "MOUSE3"
-        bare_parameter_form._find_sessions()
-        assert bare_parameter_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
 
-    def test_wildcard_filter_matches_the_whole_relative_path(self, bare_parameter_form, lab_tree):
-        bare_parameter_form.session_filter.value = "subject1/*"
-        bare_parameter_form._find_sessions()
-        assert bare_parameter_form.files_1.value == [
-            str(lab_tree / "subject1" / "day1"),
-            str(lab_tree / "subject1" / "day2"),
-        ]
-
-    def test_filter_reaches_sessions_across_layouts(self, bare_parameter_form, lab_tree):
-        bare_parameter_form.session_filter.value = "*day1"
-        bare_parameter_form._find_sessions()
-        assert bare_parameter_form.files_1.value == [
-            str(lab_tree / "shared" / "mouse3_day1"),
-            str(lab_tree / "shared" / "mouse4_day1"),
-            str(lab_tree / "subject1" / "day1"),
-            str(lab_tree / "subject2_day1"),
-        ]
-
-    def test_without_an_input_root_reports_an_error(self, unconfigured_parameter_form, notifications):
-        unconfigured_parameter_form._find_sessions()
-        assert unconfigured_parameter_form.files_1.value == []
-        assert notifications == [("error", "Pick an input root folder before finding sessions in it.", {"duration": 0})]
-
-    def test_hidden_in_dandi_mode(self, bare_parameter_form):
-        bare_parameter_form.source_mode.value = "dandi"
-        assert bare_parameter_form.find_sessions_column.visible is False
-        bare_parameter_form.source_mode.value = "local"
-        assert bare_parameter_form.find_sessions_column.visible is True
+class TestClearSelection:
+    def test_empties_selected_files(self, lab_form, lab_tree):
+        lab_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "shared")]
+        lab_form.files_1._update_files()
+        lab_form.clear_selection_button.clicks += 1
+        assert lab_form.files_1.value == []
+        assert lab_form.files_1._selector.value == []
+        assert lab_form.files_1.directory == str(lab_tree)
 
 
 class TestSavedSelections:
