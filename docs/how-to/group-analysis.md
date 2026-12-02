@@ -66,6 +66,24 @@ line per trial.
 :width: 100%
 ```
 
+## Comparing groups
+
+When the chosen column has two or more values, Group Analysis compares every pair of its groups
+after averaging them, on each event, recording site and metric both hold. Each comparison is
+written to `groups/<column>/<valueA>_vs_<valueB>_comparison/`, with values in alphabetical order
+and differences taken as A minus B. With **Compute PSTH Significance?** on, each comparison also
+gets a bootstrap confidence interval on the difference between the groups and the stretches where
+it excludes zero.
+
+Whether the comparison is paired is read off the groups. Groups holding the same units, such as
+drug and saline sessions from the same animals averaged within each subject, are compared within
+each unit; groups with no unit in common, such as males and females, are compared as independent
+samples. See [PSTH significance](../explanation/psth_significance.md#comparing-two-groups) for what
+each design tests.
+
+**Open Visualization** opens a comparison page beside the group dashboards for every pair Group
+Analysis compared. It draws both group means on one plot and the difference between them below it.
+
 ## What lands on disk
 
 In each `groups/<column>/<value>_group/` directory:
@@ -96,7 +114,8 @@ covariates. Binned metrics are not combined across members, since each session's
 own clock.
 
 See [Output data model](../reference/outputs.md#group-analysis-group-directories) for the full
-file layout.
+file layout, including the
+[comparison directories](../reference/outputs.md#group-analysis-comparison-directories).
 
 ## Re-running
 

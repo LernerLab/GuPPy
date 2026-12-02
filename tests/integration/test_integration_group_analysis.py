@@ -10,6 +10,7 @@ import pytest
 
 from guppy.analysis.standard_io import (
     read_covariate_correlations_from_hdf5,
+    read_psth_significance_from_hdf5,
     read_tonic_from_hdf5,
 )
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
@@ -28,6 +29,7 @@ from guppy.testing.api import (
 from guppy.testing.covariate_session import RECORDING_SITE as COVARIATE_RECORDING_SITE
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
+from guppy.utils import page_links
 from guppy.utils.utils import output_label_under, parse_run_name
 from guppy_test_data import STUBBED_TESTING_DATA
 
@@ -349,6 +351,38 @@ def test_group_analysis_makes_one_group_per_value(processed_sessions):
             "mean",
             "err",
         ]
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
+    """Two values of the compare-by column are compared unpaired, and Step 5 opens their comparison."""
+    base_dir, selected_folders = processed_sessions
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    set_session_table_column(
+        base_dir=base_dir, column="condition", values={selected_folders[0]: "drug", selected_folders[1]: "saline"}
+    )
+
+    group_analysis(
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="condition"
+    )
+
+    drug_group = _group_folder(base_dir=base_dir, column="condition", group_name="drug")
+    saline_group = _group_folder(base_dir=base_dir, column="condition", group_name="saline")
+    comparison_folder = drug_group.parent / "drug_vs_saline_comparison"
+    name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}"
+    result = read_psth_significance_from_hdf5(filepath=comparison_folder, name=name)
+    drug_mean = pd.read_hdf(drug_group / f"{name}.h5", key="df")["mean"].to_numpy()
+    saline_mean = pd.read_hdf(saline_group / f"{name}.h5", key="df")["mean"].to_numpy()
+    np.testing.assert_allclose(result["mean_a"], drug_mean, rtol=1e-6)
+    np.testing.assert_allclose(result["mean_b"], saline_mean, rtol=1e-6)
+    np.testing.assert_allclose(result["estimate"], drug_mean - saline_mean, rtol=1e-6, atol=1e-9)
+    # Each session holds one value, so without averaging within subjects the groups share no unit.
+    assert result["paired"].iloc[0] == 0
+    assert (result["n"].iloc[0], result["n_b"].iloc[0]) == (1, 1)
+
+    with page_links.collect() as pages:
+        step5(base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="condition")
+    assert pages[-1].name == "drug_vs_saline_comparison"
 
 
 # The covariate sample session runs 600 s; one epoch in each half.
