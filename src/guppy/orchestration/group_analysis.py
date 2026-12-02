@@ -38,6 +38,7 @@ from ..utils.utils import (
     output_label_under,
     parse_group_name,
     parse_session_basename,
+    read_group_member_keys,
     read_group_members,
 )
 from ..utils.validation import (
@@ -229,18 +230,23 @@ def _validate_covariate_correlations_consistent_for_group(*, member_run_folders:
         )
 
 
-def _write_group_tonic_tables(*, member_labels: dict[str, str], sites: list[str], group_folder: str) -> None:
+def _write_group_tonic_tables(
+    *, member_labels: dict[str, str], member_keys: dict[str, tuple[str, ...]], sites: list[str], group_folder: str
+) -> None:
     """Write each recording site's per-member tonic means and their across-member summary.
 
     Parameters
     ----------
     member_labels : dict of str to str
         Label for each member run folder, keyed by the folder.
+    member_keys : dict of str to tuple of str
+        Each member run folder's values of the group's "average within" columns.
     sites : list of str
         Recording sites every member holds tonic means for.
     group_folder : str
         Group output directory.
     """
+    keys_by_label = {label: member_keys[run_folder] for run_folder, label in member_labels.items()}
     for site in sites:
         member_tables = {label: read_tonic_from_hdf5(run_folder, site) for run_folder, label in member_labels.items()}
         write_group_table(
@@ -248,13 +254,17 @@ def _write_group_tonic_tables(*, member_labels: dict[str, str], sites: list[str]
         )
         write_group_table(
             filepath=group_folder,
-            table=summarize_member_tables(member_tables=member_tables, value_columns=["mean_zscore", "mean_dff"]),
+            table=summarize_member_tables(
+                member_tables=member_tables,
+                member_keys=keys_by_label,
+                value_columns=["mean_zscore", "mean_dff"],
+            ),
             name="group_tonic_summary_" + site,
         )
 
 
 def _write_group_covariate_correlation_tables(
-    *, member_labels: dict[str, str], sites: list[str], group_folder: str
+    *, member_labels: dict[str, str], member_keys: dict[str, tuple[str, ...]], sites: list[str], group_folder: str
 ) -> None:
     """Write each recording site's per-member covariate correlations and their across-member summary.
 
@@ -262,11 +272,14 @@ def _write_group_covariate_correlation_tables(
     ----------
     member_labels : dict of str to str
         Label for each member run folder, keyed by the folder.
+    member_keys : dict of str to tuple of str
+        Each member run folder's values of the group's "average within" columns.
     sites : list of str
         Recording sites every member holds covariate correlations for.
     group_folder : str
         Group output directory.
     """
+    keys_by_label = {label: member_keys[run_folder] for run_folder, label in member_labels.items()}
     for site in sites:
         member_tables = {
             label: read_covariate_correlations_from_hdf5(filepath=run_folder, recording_site=site).set_index(
@@ -281,7 +294,11 @@ def _write_group_covariate_correlation_tables(
         )
         write_group_table(
             filepath=group_folder,
-            table=summarize_member_tables(member_tables=member_tables, value_columns=["pearson_r", "spearman_rho"]),
+            table=summarize_member_tables(
+                member_tables=member_tables,
+                member_keys=keys_by_label,
+                value_columns=["pearson_r", "spearman_rho"],
+            ),
             name="group_covariate_correlations_summary_" + site,
         )
 
@@ -395,11 +412,13 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     ------
     ValueError
         When the group holds no manifest, its members are unusable, the members
-        disagree on their fiber recording sites, only some members hold a tonic or
+        disagree on their fiber recording sites, a member has no value for one of the
+        group's "average within" columns, only some members hold a tonic or
         covariate-correlation result, or those results are not comparable across members.
     """
     member_run_folders = read_group_members(group_folder=group_folder)
     validate_group_member_run_folders(member_run_folders=member_run_folders)
+    member_keys = read_group_member_keys(group_folder=group_folder)
     _validate_fiber_recording_sites_consistent_for_group(member_run_folders=member_run_folders)
     tonic_sites = _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
     _validate_tonic_epochs_consistent_for_group(member_run_folders=member_run_folders, sites=tonic_sites)
@@ -426,9 +445,11 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
         run_folder: output_label_under(path=run_folder, root=inputParameters["output_root_folder"])
         for run_folder in member_run_folders
     }
-    _write_group_tonic_tables(member_labels=member_labels, sites=tonic_sites, group_folder=group_folder)
+    _write_group_tonic_tables(
+        member_labels=member_labels, member_keys=member_keys, sites=tonic_sites, group_folder=group_folder
+    )
     _write_group_covariate_correlation_tables(
-        member_labels=member_labels, sites=covariate_sites, group_folder=group_folder
+        member_labels=member_labels, member_keys=member_keys, sites=covariate_sites, group_folder=group_folder
     )
 
     store_array = _merge_group_stores_list(member_run_folders=member_run_folders)
@@ -436,6 +457,7 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     for event in _group_event_labels(store_array=store_array, inputParameters=inputParameters):
         if average_psth_for_group(
             member_run_folders=member_run_folders,
+            member_keys=member_keys,
             event=event,
             group_folder=group_folder,
             inputParameters=inputParameters,
