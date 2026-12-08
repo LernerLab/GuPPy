@@ -21,7 +21,7 @@ import pandas as pd
 
 from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
-from guppy.extractors.npm_recording_extractor import DEFAULT_NUM_CHANNELS
+from guppy.frontend.store_labeling_instructions import StoreLabelingInstructionsNPM
 from guppy.frontend.tonic_epochs import load_site_traces
 from guppy.orchestration.export_nwb import orchestrate_export_nwb
 from guppy.orchestration.group_analysis import run_group_analysis_step
@@ -33,16 +33,12 @@ from guppy.orchestration.preprocess import extractTsAndSignal, removeArtifactsFr
 from guppy.orchestration.psth import psthForEachStore
 from guppy.orchestration.read_raw_data import orchestrate_read_raw_data
 from guppy.orchestration.save_parameters import save_parameters
-from guppy.orchestration.store_labeling import (
-    build_store_labeling_template,
-    read_header,
-)
+from guppy.orchestration.store_labeling import build_store_labeling_templates
 from guppy.orchestration.transients import executeFindFreqAndAmp
 from guppy.orchestration.visualize import visualizeResults
 from guppy.utils.utils import (
     discover_run_folders,
     resolve_run_folders,
-    run_folder_for_run,
 )
 
 # Name of the output directory the headless steps write into, beside the sessions they
@@ -327,7 +323,7 @@ def _drive_npm_configuration_form(
     Parameters
     ----------
     template : pn.template.BootstrapTemplate
-        Template built by ``build_store_labeling_template`` for an NPM session.
+        Label Stores page built by ``build_store_labeling_templates`` for NPM sessions.
     npm_timestamp_column_name : str or None
         Timestamp column to select; requires the session to offer more than one.
     npm_time_unit : str or None
@@ -372,15 +368,11 @@ def _drive_npm_configuration_form(
 def _drive_store_labeling_page(
     *,
     template: object,
-    folder_path: str,
     store_id_to_store_label: dict[str, str],
     run_name: str | None,
     run_name_policy: str,
-    output_root_folder: str | None,
-    input_root_folder: str | None,
-    save_hook_name: str = "save_button",
 ) -> None:
-    """Drive one session's Label Stores page to save storesList.csv.
+    """Drive one Label Stores page to save storesList.csv in each of its sessions.
 
     Sets the page's widgets to encode ``store_id_to_store_label``, clicks through
     the same callbacks the GUI uses, and raises the page's alert as a
@@ -389,23 +381,15 @@ def _drive_store_labeling_page(
     Parameters
     ----------
     template : pn.template.BootstrapTemplate
-        Template built by ``build_store_labeling_template`` (NPM form already
+        Page built by ``build_store_labeling_templates`` (NPM form already
         confirmed, when present).
-    folder_path : str
-        Absolute path to the session directory.
     store_id_to_store_label : dict of {str: str}
         Mapping from store_ids to store labels; insertion order becomes the
         storesList.csv column order.
     run_name : str or None
-        Explicit run-name suffix, or ``None`` for the auto-incremented integer.
+        Explicit run name, or ``None`` for the lowest integer no session on the page uses.
     run_name_policy : {"create", "overwrite"}
         Collision behavior for an explicit ``run_name``.
-    output_root_folder : str or None
-        Directory the mirrored output tree is written into, as the page resolves it.
-    input_root_folder : str or None
-        Input root folder the session was selected under, as the page resolves it.
-    save_hook_name : {"save_button", "save_to_all_sessions_button"}, optional
-        The page's save hook to click: Save, or Save to All Selected Sessions.
     """
     selector = template._widgets["selector"]
 
@@ -413,7 +397,7 @@ def _drive_store_labeling_page(
     missing = [store_id for store_id in store_id_to_store_label if store_id not in available_store_ids]
     if missing:
         raise ValueError(
-            f"store_id_to_store_label contains store_ids not discovered in {folder_path!r}: {missing}. "
+            f"store_id_to_store_label contains store_ids not discovered in {template._session_folders!r}: {missing}. "
             f"Available store_ids: {available_store_ids}."
         )
     selector.cross_selector.value = list(store_id_to_store_label)
@@ -445,25 +429,19 @@ def _drive_store_labeling_page(
     selector.show_config_button.clicks += 1
     _raise_on_alert(selector=selector)
 
-    target_run_folder = (
-        run_folder_for_run(
-            folder_path, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
-        )
-        if run_name is not None
-        else None
-    )
-    if run_name_policy == "overwrite" and target_run_folder is not None and Path(target_run_folder).is_dir():
-        selector.overwrite_mode.value = "over_write_file"
-        selector.select_location.value = target_run_folder
+    selector.overwrite_mode.value = "over_write_file"
+    existing_run_names = list(selector.select_location.options.values())
+    if run_name_policy == "overwrite" and run_name in existing_run_names:
+        selector.select_location.value = run_name
     else:
-        # "create" policy, or overwriting a run folder that does not exist yet. The page opens with
-        # the next free integer as its run name, which stands when no run_name is given.
+        # "create" policy, or overwriting a run no session has yet. The page opens with the lowest
+        # free integer as its run name, which stands when no run_name is given.
         selector.overwrite_mode.value = "create_new_file"
         if run_name:
             selector.run_name.value = run_name
             _raise_on_alert(selector=selector)
 
-    template._hooks[save_hook_name]()
+    template._hooks["save_button"]()
     _raise_on_alert(selector=selector)
 
 
@@ -479,16 +457,16 @@ def step1(
     dandi_uri_map: dict[str, str] | None = None,
     run_name: str | None = None,
     run_name_policy: Literal["create", "overwrite"] = "create",
-    save_to_all_sessions: bool = False,
 ) -> None:
     """
     Run pipeline Step 1 (Label Stores) by driving the real Panel pages headlessly.
 
     Builds the homepage template rooted at ``base_dir``, sets the FileSelector to
     ``selected_folders``, retrieves the full input parameters via
-    ``getInputParameters()``, then for each session builds the Label Stores page
-    and drives its widgets and save callback to encode ``store_id_to_store_label``
-    — the exact code path the GUI's save button exercises.
+    ``getInputParameters()``, then builds the Label Stores pages, one per group of
+    sessions sharing a store signature, and drives each page's widgets and save
+    callback to encode ``store_id_to_store_label``, the exact code path the GUI's
+    save button exercises.
 
     Parameters
     ----------
@@ -510,10 +488,6 @@ def step1(
         file in the folder. None defaults to seconds.
     npm_split_events : list[bool] | None
         List of booleans indicating whether to split events for NPM files, one per CSV file. None if not applicable.
-    save_to_all_sessions : bool
-        When True, drive only the first session's page and click its "Save to all selected
-        sessions" button, which labels every other session with the same mapping. When
-        False, drive each session's page and click Save.
 
     Raises
     ------
@@ -579,30 +553,9 @@ def step1(
     else:
         input_params["mode"] = "local"
 
-    # Drive each session's Label Stores page exactly as the GUI does.
-    num_ch = input_params.get("noChannels", DEFAULT_NUM_CHANNELS)
-    headers = {session: read_header(input_params, num_ch, session) for session in abs_sessions}
-    store_ids_by_session = {
-        session: (events if npm_interactive is None else None)
-        for session, (events, _, npm_interactive) in headers.items()
-    }
-    sessions_to_drive = abs_sessions[:1] if save_to_all_sessions else abs_sessions
-    for session in sessions_to_drive:
-        events, flags, npm_interactive = headers[session]
-        template = build_store_labeling_template(
-            events,
-            flags,
-            session,
-            isosbestic_control=isosbestic_control,
-            inputParameters=input_params,
-            npm_interactive=npm_interactive,
-            store_ids_by_other_session={
-                other_session: store_ids
-                for other_session, store_ids in store_ids_by_session.items()
-                if other_session != session
-            },
-        )
-        if npm_interactive is not None:
+    # Drive each Label Stores page exactly as the GUI does.
+    for template in build_store_labeling_templates(input_params):
+        if isinstance(template._widgets["instructions"], StoreLabelingInstructionsNPM):
             _drive_npm_configuration_form(
                 template=template,
                 npm_timestamp_column_name=npm_timestamp_column_name,
@@ -611,18 +564,14 @@ def step1(
             )
         elif not (npm_timestamp_column_name is None and npm_time_unit is None and npm_split_events is None):
             raise ValueError(
-                f"NPM parameters were supplied but session {session!r} contains no NPM data, "
+                f"NPM parameters were supplied but sessions {template._session_folders!r} contain no NPM data, "
                 "so there is no NPM configuration form to receive them."
             )
         _drive_store_labeling_page(
             template=template,
-            folder_path=session,
             store_id_to_store_label=store_id_to_store_label,
             run_name=run_name,
             run_name_policy=run_name_policy,
-            output_root_folder=input_params["output_root_folder"],
-            input_root_folder=input_params["input_root_folder"],
-            save_hook_name="save_to_all_sessions_button" if save_to_all_sessions else "save_button",
         )
 
 

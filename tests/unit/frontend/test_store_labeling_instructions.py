@@ -10,19 +10,23 @@ from guppy.frontend.store_labeling_instructions import (
 
 
 class TestStoreLabelingInstructions:
-    def test_widget_first_object_contains_basename(self, panel_extension, tmp_path):
-        session_dir = tmp_path / "my_session"
-        session_dir.mkdir()
-        instructions = StoreLabelingInstructions(folder_path=str(session_dir))
-        first_object = instructions.widget.objects[0]
-        # Panel wraps bare strings in Markdown panes; read the .object attribute for content
-        content = first_object.object if hasattr(first_object, "object") else str(first_object)
-        assert "my_session" in content
+    def test_heading_names_a_single_session(self, panel_extension, tmp_path):
+        instructions = StoreLabelingInstructions(session_folders=[str(tmp_path / "my_session")])
+        (heading,) = instructions.heading.objects
+        assert heading.object == "# my_session"
+
+    def test_heading_counts_several_sessions_and_lists_them(self, panel_extension, tmp_path):
+        instructions = StoreLabelingInstructions(
+            session_folders=[str(tmp_path / "mouse_01"), str(tmp_path / "mouse_02"), str(tmp_path / "mouse_03")]
+        )
+        heading, session_card = instructions.heading.objects
+        assert heading.object == "# 3 Sessions"
+        assert session_card.collapsed is True
+        (session_list,) = session_card.objects
+        assert session_list.object == "- mouse_01\n- mouse_02\n- mouse_03"
 
     def test_markdown_contains_select_stores_text(self, panel_extension, tmp_path):
-        session_dir = tmp_path / "session"
-        session_dir.mkdir()
-        instructions = StoreLabelingInstructions(folder_path=str(session_dir))
+        instructions = StoreLabelingInstructions(session_folders=[str(tmp_path / "session")])
         assert "Select Stores" in instructions.mark_down.object
 
 
@@ -36,14 +40,14 @@ class TestStoreLabelingInstructionsNPM:
     @pytest.fixture
     def one_file_instructions(self, tmp_path, panel_extension):
         return StoreLabelingInstructionsNPM(
-            folder_path=str(tmp_path / "npm_session"),
+            session_folders=[str(tmp_path / "npm_session")],
             channel_previews={"chev1": self._preview()},
         )
 
     @pytest.fixture
     def two_file_instructions(self, tmp_path, panel_extension):
         return StoreLabelingInstructionsNPM(
-            folder_path=str(tmp_path / "npm_session"),
+            session_folders=[str(tmp_path / "npm_session")],
             channel_previews={"chev1": self._preview(), "chev2": self._preview()},
         )
 
@@ -73,7 +77,7 @@ class TestStoreLabelingInstructionsNPMConfigForm:
         # File 0 encodes multiple event TTLs and so needs a split-events checkbox; file 1 does
         # not. The session's files offer two timestamp columns, so a column selector is built.
         return StoreLabelingInstructionsNPM(
-            folder_path=str(tmp_path / "npm_session"),
+            session_folders=[str(tmp_path / "npm_session")],
             channel_previews={},
             multiple_event_ttls=[True, False],
             timestamp_column_options=["Timestamp", "ComputerTimestamp"],
@@ -83,7 +87,7 @@ class TestStoreLabelingInstructionsNPMConfigForm:
     def single_column_config_form(self, tmp_path, panel_extension):
         """A session whose files offer one timestamp column — nothing to disambiguate."""
         return StoreLabelingInstructionsNPM(
-            folder_path=str(tmp_path / "npm_session"),
+            session_folders=[str(tmp_path / "npm_session")],
             channel_previews={},
             multiple_event_ttls=[False, False],
             timestamp_column_options=["Timestamp"],
@@ -141,7 +145,7 @@ class TestStoreLabelingInstructionsNPMConfigForm:
     def test_channel_count_input_is_absent_outside_interactive_mode(self, tmp_path, panel_extension):
         # Without multiple_event_ttls there is no configuration form to put it in.
         instructions = StoreLabelingInstructionsNPM(
-            folder_path=str(tmp_path / "npm_session"),
+            session_folders=[str(tmp_path / "npm_session")],
             channel_previews={},
         )
 
@@ -161,7 +165,7 @@ class TestStoreLabelingInstructionsNPMConfigForm:
 
     def test_non_interactive_mode_has_no_confirm_button(self, tmp_path, panel_extension):
         instructions = StoreLabelingInstructionsNPM(
-            folder_path=str(tmp_path / "npm_session"),
+            session_folders=[str(tmp_path / "npm_session")],
             channel_previews={"chev1": {"x": np.array([0.0, 1.0]), "y": np.array([2.0, 3.0])}},
         )
         assert instructions.confirm_button is None

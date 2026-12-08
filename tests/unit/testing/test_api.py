@@ -380,7 +380,7 @@ class TestStep1Driver:
             )
 
     def test_npm_kwargs_on_non_npm_session_raise(self, staged_csv_session):
-        with pytest.raises(ValueError, match="contains no NPM data"):
+        with pytest.raises(ValueError, match="contain no NPM data"):
             testing_api.step1(
                 base_dir=staged_csv_session["base_dir"],
                 selected_folders=[staged_csv_session["session"]],
@@ -423,7 +423,7 @@ def npm_template_two_timestamp_columns(panel_extension):
     }
     _, _, npm_interactive = read_header(input_parameters, 2, folder_path)
     return build_store_labeling_template(
-        [], [], folder_path, inputParameters=input_parameters, npm_interactive=npm_interactive
+        [], [], [str(folder_path)], inputParameters=input_parameters, npm_interactive=npm_interactive
     )
 
 
@@ -439,7 +439,7 @@ def npm_template_single_timestamp_column(panel_extension):
     }
     _, _, npm_interactive = read_header(input_parameters, 2, folder_path)
     return build_store_labeling_template(
-        [], [], folder_path, inputParameters=input_parameters, npm_interactive=npm_interactive
+        [], [], [str(folder_path)], inputParameters=input_parameters, npm_interactive=npm_interactive
     )
 
 

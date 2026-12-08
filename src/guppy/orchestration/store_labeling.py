@@ -53,22 +53,38 @@ def store_label_cache_path() -> Path:
     return Path.home() / ".storesList.json"
 
 
-def show_dir(
-    filepath: str,
-    run_name: str | None = None,
-    *,
-    output_root_folder: str,
-    input_root_folder: str,
-) -> str:
-    """Return the path of an output directory without creating it.
+def run_folders_by_name(session_folder: str, *, output_root_folder: str, input_root_folder: str) -> dict[str, str]:
+    """Map each run name a session already has to its run folder.
 
     Parameters
     ----------
-    filepath : str
+    session_folder : str
         Path to the session folder.
-    run_name : str or None, optional
-        Explicit run-name suffix.  When ``None`` (the default) the next
-        available integer is used.
+    output_root_folder : str
+        Folder the mirrored output tree is written into.
+    input_root_folder : str
+        Folder the session folders are selected inside.
+
+    Returns
+    -------
+    dict of {str: str}
+        Run name to run folder path, in the order :func:`discover_run_folders` sorts them.
+    """
+    return {
+        parse_run_name(run_folder): run_folder
+        for run_folder in discover_run_folders(
+            session_folder, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+        )
+    }
+
+
+def first_free_run_name(*, session_folders: list[str], output_root_folder: str, input_root_folder: str) -> str:
+    """Return the lowest integer run name that none of the sessions uses yet.
+
+    Parameters
+    ----------
+    session_folders : list of str
+        Paths to the session folders.
     output_root_folder : str
         Folder the mirrored output tree is written into.
     input_root_folder : str
@@ -77,30 +93,56 @@ def show_dir(
     Returns
     -------
     str
-        Path of the run folder.  When ``run_name`` is ``None`` the run name is the
-        lowest integer the session is not already using.
+        The run name, such as ``"1"``.
     """
-    if run_name is not None:
-        validate_run_name(run_name)
-        return run_folder_for_run(
-            filepath, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+    taken = set()
+    for session_folder in session_folders:
+        taken.update(
+            run_folders_by_name(
+                session_folder, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+            )
         )
-
-    # Compare run names rather than paths: a run folder carrying the pre-2.0.0-beta4 name
-    # occupies its run name just as much as one carrying the current name, and handing both
-    # the name "1" would put two runs called "1" in one session.
-    taken = {
-        parse_run_name(run_folder)
-        for run_folder in discover_run_folders(
-            filepath, output_root_folder=output_root_folder, input_root_folder=input_root_folder
-        )
-    }
     i = 1
     while str(i) in taken:
         i += 1
-    return run_folder_for_run(
-        filepath, str(i), output_root_folder=output_root_folder, input_root_folder=input_root_folder
-    )
+    return str(i)
+
+
+def existing_run_name_options(
+    *, session_folders: list[str], output_root_folder: str, input_root_folder: str
+) -> dict[str, str]:
+    """Offer every run name found in any of the sessions, labeled with how many sessions have it.
+
+    Parameters
+    ----------
+    session_folders : list of str
+        Paths to the session folders.
+    output_root_folder : str
+        Folder the mirrored output tree is written into.
+    input_root_folder : str
+        Folder the session folders are selected inside.
+
+    Returns
+    -------
+    dict of {str: str}
+        Label to run name. A label is the run folder's name, followed by the count of
+        sessions holding that run when there is more than one session.
+    """
+    folder_name_by_run_name = {}
+    session_count_by_run_name = {}
+    for session_folder in session_folders:
+        for run_name, run_folder in run_folders_by_name(
+            session_folder, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+        ).items():
+            folder_name_by_run_name.setdefault(run_name, Path(run_folder).name)
+            session_count_by_run_name[run_name] = session_count_by_run_name.get(run_name, 0) + 1
+    options = {}
+    for run_name, folder_name in folder_name_by_run_name.items():
+        label = folder_name
+        if len(session_folders) > 1:
+            label = f"{folder_name} (in {session_count_by_run_name[run_name]} of {len(session_folders)} sessions)"
+        options[label] = run_name
+    return options
 
 
 def _fetchValues(
@@ -313,13 +355,15 @@ def save_store_labels_to_sessions(
     store_labeling_config: dict,
     run_name: str,
     overwrite_mode: str,
-    store_ids_by_session: dict[str, list[str] | None],
+    session_folders: list[str],
     output_root_folder: str,
     input_root_folder: str,
-) -> tuple[list[str], dict[str, str]]:
+    npm_params: dict[str, object] | None = None,
+) -> tuple[list[str], list[str], str]:
     """Save one store labeling to the same run name in several sessions.
 
-    A session is saved to only when it holds every store id the labeling names.
+    A session without a run of that name gets one in either mode. A session that already
+    has one keeps it when creating and has it replaced when overwriting.
 
     Parameters
     ----------
@@ -328,62 +372,63 @@ def save_store_labels_to_sessions(
     run_name : str
         Run name of the run folder written in each session.
     overwrite_mode : {"create_new_file", "over_write_file"}
-        Whether an existing run folder of that name is skipped or replaced.
-    store_ids_by_session : dict of {str: list of str or None}
-        Each target session's discovered store ids, or ``None`` for an NPM session, whose
-        store ids depend on the NPM configuration confirmed on its own page.
+        Whether a session's existing run of that name is kept or replaced.
+    session_folders : list of str
+        Paths to the session folders to save to.
     output_root_folder : str
         Folder the mirrored output tree is written into.
     input_root_folder : str
         Folder the session folders are selected inside.
+    npm_params : dict, optional
+        NPM configuration written beside each ``storesList.csv``.
 
     Returns
     -------
     saved_run_folders : list of str
         Run folders written, one per session saved to.
-    skipped_sessions : dict of {str: str}
-        Each session not saved to, mapped to the reason.
+    kept_sessions : list of str
+        Sessions left unchanged because they already have the run and the mode is create.
+    alert_message : str
+        ``"#### No alerts !!"``, or the reason the labeling could not be saved at all.
     """
-    configured_store_ids = set(store_labeling_config["store_ids"])
     saved_run_folders = []
-    skipped_sessions = {}
-    for session_folder, store_ids in store_ids_by_session.items():
-        if store_ids is None:
-            skipped_sessions[session_folder] = (
-                "its store ids depend on its NPM configuration, so label it on its own page."
-            )
+    kept_sessions = []
+    for session_folder in session_folders:
+        existing_run_folder = run_folders_by_name(
+            session_folder, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+        ).get(run_name)
+        if existing_run_folder is not None and overwrite_mode != "over_write_file":
+            kept_sessions.append(session_folder)
             continue
-        missing_store_ids = sorted(configured_store_ids - set(store_ids))
-        if missing_store_ids:
-            skipped_sessions[session_folder] = f"it has no store id(s) {missing_store_ids}."
-            continue
-        run_folder = run_folder_for_run(
+        run_folder = existing_run_folder or run_folder_for_run(
             session_folder, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
         )
         alert_message = _save(
             store_labeling_config=store_labeling_config,
             select_location=run_folder,
             overwrite_mode=overwrite_mode,
+            npm_params=npm_params,
         )
+        # The checks _save can fail are on the labeling itself, so they fail on the first session.
         if alert_message != "#### No alerts !!":
-            skipped_sessions[session_folder] = alert_message.removeprefix("#### Alert !! \n ")
-            continue
+            return saved_run_folders, kept_sessions, alert_message
         saved_run_folders.append(run_folder)
-    return saved_run_folders, skipped_sessions
+    return saved_run_folders, kept_sessions, "#### No alerts !!"
 
 
 def build_store_labeling_template(
     events: list[str],
     flags: list[str],
-    folder_path: str,
+    session_folders: list[str],
     isosbestic_control: bool = False,
     *,
     inputParameters: dict[str, object] | None = None,
     npm_interactive: dict[str, object] | None = None,
     on_saved: Callable[[], None] | None = None,
-    store_ids_by_other_session: dict[str, list[str] | None] | None = None,
 ) -> pn.template.BootstrapTemplate:
-    """Build and return the Label Stores Panel template without serving it.
+    """Build and return the Label Stores Panel template for sessions sharing one store signature.
+
+    Saving writes the same store labels, under the same run name, to every session.
 
     Parameters
     ----------
@@ -393,25 +438,22 @@ def build_store_labeling_template(
         confirms the NPM configuration.
     flags : list of str
         Feature flags (e.g. ``"data_np_v2"``) from the discovered formats.
-    folder_path : str
-        Absolute path to the session directory.
+    session_folders : list of str
+        Absolute paths to the session directories the page labels.
     isosbestic_control : bool, optional
         Whether isosbestic-control naming applies. Default is False.
     inputParameters : dict, optional
         Full pipeline input parameters. Supplies ``output_root_folder`` and
         ``input_root_folder``, and is
         required for interactive NPM sessions so the confirm callback can decompose
-        the session and persist the choices.
+        the sessions and persist the choices.
     npm_interactive : dict, optional
         NPM configuration-form probe data (``multiple_event_ttls``,
         ``timestamp_column_options``). When set, the NPM configuration form is
         rendered and NPM discovery/previews are deferred to its confirm
         callback.
     on_saved : callable, optional
-        Called with no arguments after each successful Save.
-    store_ids_by_other_session : dict of {str: list of str or None}, optional
-        The other selected sessions and their discovered store ids (``None`` for an NPM
-        session). When non-empty, the page offers to save its store labels to all of them.
+        Called with no arguments after each Save that wrote to at least one session.
 
     Returns
     -------
@@ -419,60 +461,48 @@ def build_store_labeling_template(
         Fully configured Panel template ready to be served.
     """
     allnames = events
+    first_session_folder = session_folders[0]
     output_root_folder = inputParameters["output_root_folder"]
     input_root_folder = inputParameters["input_root_folder"]
 
-    template = pn.template.BootstrapTemplate(title=f"Label Stores - {Path(folder_path).name}")
+    template = pn.template.BootstrapTemplate(title=f"Label Stores - {store_labeling_page_name(session_folders)}")
 
     if npm_interactive is not None:
         store_labeling_instructions = StoreLabelingInstructionsNPM(
-            folder_path=folder_path,
+            session_folders=session_folders,
             channel_previews={},
             multiple_event_ttls=npm_interactive["multiple_event_ttls"],
             timestamp_column_options=npm_interactive["timestamp_column_options"],
         )
     else:
-        store_labeling_instructions = StoreLabelingInstructions(folder_path=folder_path)
+        store_labeling_instructions = StoreLabelingInstructions(session_folders=session_folders)
     store_labeling_selector = StoreLabelingSelector(allnames=allnames)
 
     # ------------------------------------------------------------------------------------------------------------------
     # onclick closure functions
+    def refresh_run_options() -> None:
+        store_labeling_selector.set_select_location_options(
+            options=existing_run_name_options(
+                session_folders=session_folders,
+                output_root_folder=output_root_folder,
+                input_root_folder=input_root_folder,
+            )
+        )
+
     # on switching between creating a new run and overwriting one, following function is executed
     def overwrite_button_actions(event: object) -> None:
         if event.new == "over_write_file":
-            options = discover_run_folders(
-                folder_path, output_root_folder=output_root_folder, input_root_folder=input_root_folder
-            )
-            store_labeling_selector.set_select_location_options(options=options)
-        else:
-            run_name = store_labeling_selector.get_run_name()
-            options = [
-                show_dir(
-                    folder_path,
-                    run_name=run_name or None,
-                    output_root_folder=output_root_folder,
-                    input_root_folder=input_root_folder,
-                )
-            ]
-            store_labeling_selector.set_select_location_options(options=options)
+            refresh_run_options()
 
     def run_name_input_changed(event: object) -> None:
-        if store_labeling_selector.get_overwrite_mode() != "create_new_file":
+        if not event.new:
+            store_labeling_selector.set_alert_message("#### No alerts !!")
             return
-        run_name = event.new or None
         try:
-            options = [
-                show_dir(
-                    folder_path,
-                    run_name=run_name,
-                    output_root_folder=output_root_folder,
-                    input_root_folder=input_root_folder,
-                )
-            ]
+            validate_run_name(event.new)
         except ValueError as exc:
             store_labeling_selector.set_alert_message(f"####Alert !! \n {exc}")
             return
-        store_labeling_selector.set_select_location_options(options=options)
         store_labeling_selector.set_alert_message("#### No alerts !!")
 
     def fetchValues(event: object) -> None:
@@ -512,52 +542,52 @@ def build_store_labeling_template(
 
     # on clicking save button, following function is executed
     def save_button(event: object = None) -> None:
-        store_labeling_config = store_labeling_selector.get_literal_input_2()
-        select_location = store_labeling_selector.get_select_location()
+        overwrite_mode = store_labeling_selector.get_overwrite_mode()
+        if overwrite_mode == "over_write_file":
+            run_name = store_labeling_selector.get_select_location()
+            if run_name is None:
+                store_labeling_selector.set_alert_message(
+                    "#### Alert !! \n None of these sessions has a run to overwrite. Choose Create New Run."
+                )
+                store_labeling_selector.hide_saved_message()
+                return
+        else:
+            run_name = store_labeling_selector.get_run_name() or first_free_run_name(
+                session_folders=session_folders,
+                output_root_folder=output_root_folder,
+                input_root_folder=input_root_folder,
+            )
         # Read the NPM choices at save time so the values confirmed on the page
         # (not any build-time snapshot) are persisted next to storesList.csv.
         is_npm = npm_interactive is not None or "data_np_v2" in flags or "data_np" in flags or "event_np" in flags
         npm_params = _npm_params_to_persist(inputParameters) if is_npm else None
-        alert_message = _save(
-            store_labeling_config=store_labeling_config,
-            select_location=select_location,
-            overwrite_mode=store_labeling_selector.get_overwrite_mode(),
-            npm_params=npm_params,
-        )
-        store_labeling_selector.set_alert_message(alert_message)
-        if alert_message != "#### No alerts !!":
-            store_labeling_selector.hide_saved_message()
-            return
-        store_labeling_selector.show_saved_message(f"Saved the store labels to <b>{select_location}</b>.")
-        if on_saved is not None:
-            on_saved()
-
-    # on clicking 'Save to All Selected Sessions', following function is executed
-    def save_to_all_sessions_button(event: object = None) -> None:
-        save_button()
-        if store_labeling_selector.alert.object != "#### No alerts !!":
-            return
-        select_location = store_labeling_selector.get_select_location()
-        saved_run_folders, skipped_sessions = save_store_labels_to_sessions(
+        saved_run_folders, kept_sessions, alert_message = save_store_labels_to_sessions(
             store_labeling_config=store_labeling_selector.get_literal_input_2(),
-            run_name=parse_run_name(select_location),
-            overwrite_mode=store_labeling_selector.get_overwrite_mode(),
-            store_ids_by_session=store_ids_by_other_session,
+            run_name=run_name,
+            overwrite_mode=overwrite_mode,
+            session_folders=session_folders,
             output_root_folder=output_root_folder,
             input_root_folder=input_root_folder,
+            npm_params=npm_params,
         )
-        saved_locations = "".join(f"<br>{run_folder}" for run_folder in [select_location, *saved_run_folders])
-        store_labeling_selector.show_saved_message(
-            f"Saved the store labels to {1 + len(saved_run_folders)} session(s):{saved_locations}"
-        )
-        if skipped_sessions:
-            skipped_lines = "\n".join(
-                f"- {Path(session_folder).name}: {reason}" for session_folder, reason in skipped_sessions.items()
+        if alert_message == "#### No alerts !!" and kept_sessions:
+            kept_names = "\n".join(f"- {Path(session_folder).name}" for session_folder in kept_sessions)
+            alert_message = (
+                f"#### Alert !! \n Run {run_name!r} already exists in {len(kept_sessions)} of "
+                f"{len(session_folders)} session(s), so those were left unchanged. Choose Overwrite Existing Run "
+                f"to replace them:\n{kept_names}"
             )
-            store_labeling_selector.set_alert_message(
-                f"#### Alert !! \n Could not save to {len(skipped_sessions)} session(s):\n{skipped_lines}"
-            )
-        if saved_run_folders and on_saved is not None:
+        store_labeling_selector.set_alert_message(alert_message)
+        refresh_run_options()
+        if not saved_run_folders:
+            store_labeling_selector.hide_saved_message()
+            return
+        if len(session_folders) == 1:
+            saved_message = f"Saved the store labels to <b>{saved_run_folders[0]}</b>."
+        else:
+            saved_message = f"Saved the store labels to run <b>{run_name}</b> in {len(saved_run_folders)} sessions."
+        store_labeling_selector.show_saved_message(saved_message)
+        if on_saved is not None:
             on_saved()
 
     # on clicking the NPM "Confirm NPM Configuration" button, following function is executed
@@ -571,14 +601,15 @@ def build_store_labeling_template(
         inputParameters["noChannels"] = store_labeling_instructions.get_number_of_channels()
 
         num_ch = inputParameters["noChannels"]
+        # Every session on the page shares its store signature, so the first one's store ids stand for all.
         events, _ = NpmRecordingExtractor.discover_events_and_flags(
-            folder_path=folder_path, num_ch=num_ch, inputParameters=inputParameters
+            folder_path=first_session_folder, num_ch=num_ch, inputParameters=inputParameters
         )
         # Keep the non-NPM events discovered at build time selectable alongside the
         # freshly discovered NPM events (mixed-modality sessions).
         merged_events = [*events, *(name for name in allnames if name not in events)]
         store_labeling_selector.set_events(events=merged_events)
-        channel_previews = _compute_npm_channel_previews(inputParameters, folder_path)
+        channel_previews = _compute_npm_channel_previews(inputParameters, first_session_folder)
         store_labeling_instructions.set_channel_previews(channel_previews=channel_previews)
         store_labeling_selector.set_alert_message("#### No alerts !!")
 
@@ -589,23 +620,19 @@ def build_store_labeling_template(
         "update_options": update_values,
         "save": save_button,
         "show_config_button": fetchValues,
-        "save_to_all_sessions": save_to_all_sessions_button,
     }
     store_labeling_selector.attach_callbacks(button_name_to_onclick_fn)
     store_labeling_selector.attach_overwrite_mode_watcher(overwrite_button_actions)
     store_labeling_selector.attach_run_name_watcher(run_name_input_changed)
-    # The page opens in create-new-run mode, so fill the run name with the next free integer;
-    # the run-name watcher resolves it to the run folder Save will create.
+    # The page opens in create-new-run mode, filled with the lowest integer no session uses yet.
     store_labeling_selector.set_run_name(
-        parse_run_name(
-            show_dir(folder_path, output_root_folder=output_root_folder, input_root_folder=input_root_folder)
+        first_free_run_name(
+            session_folders=session_folders, output_root_folder=output_root_folder, input_root_folder=input_root_folder
         )
     )
 
     if npm_interactive is not None:
         store_labeling_instructions.confirm_button.on_click(confirm_npm_configuration)
-    if store_ids_by_other_session:
-        store_labeling_selector.show_save_to_all_sessions_button()
 
     # The selector sits beside the instructions when the page has room for both and wraps below them when not,
     # growing to fill whatever width is left on its line.
@@ -615,14 +642,29 @@ def build_store_labeling_template(
     )
 
     # Expose hooks/widgets so tests can drive the page headlessly without a browser.
-    template._hooks = {
-        "save_button": save_button,
-        "save_to_all_sessions_button": save_to_all_sessions_button,
-        "confirm_npm_configuration": confirm_npm_configuration,
-    }
+    template._hooks = {"save_button": save_button, "confirm_npm_configuration": confirm_npm_configuration}
     template._widgets = {"instructions": store_labeling_instructions, "selector": store_labeling_selector}
 
     return template
+
+
+def store_labeling_page_name(session_folders: list[str]) -> str:
+    """Name a Label Stores page after the sessions it labels.
+
+    Parameters
+    ----------
+    session_folders : list of str
+        Paths to the session folders the page labels.
+
+    Returns
+    -------
+    str
+        The first session's folder name, followed by how many more sessions the page labels.
+    """
+    first_session_name = Path(session_folders[0]).name
+    if len(session_folders) == 1:
+        return first_session_name
+    return f"{first_session_name} and {len(session_folders) - 1} more"
 
 
 def _compute_npm_channel_previews(
@@ -744,10 +786,39 @@ def read_header(
     return events, flags, npm_interactive
 
 
-def orchestrate_store_labeling_page(
+def group_sessions_by_store_signature(
+    *, headers: dict[str, tuple[list[str], list[str], dict[str, object] | None]]
+) -> list[list[str]]:
+    """Group sessions that one store labeling applies to.
+
+    Sessions share a group when they have the same store ids and format flags and, for
+    NPM data, the same :meth:`NpmRecordingExtractor.store_signature`, which fixes the
+    store ids the NPM configuration derives.
+
+    Parameters
+    ----------
+    headers : dict of {str: tuple}
+        Each session folder mapped to its :func:`read_header` result.
+
+    Returns
+    -------
+    list of list of str
+        The groups of session folders, each in selection order, ordered by their first session.
+    """
+    sessions_by_signature = {}
+    for folder_path, (events, flags, npm_interactive) in headers.items():
+        npm_signature = None
+        if npm_interactive is not None:
+            npm_signature = NpmRecordingExtractor.store_signature(folder_path=folder_path)
+        signature = (frozenset(events), frozenset(flags), npm_signature)
+        sessions_by_signature.setdefault(signature, []).append(folder_path)
+    return list(sessions_by_signature.values())
+
+
+def build_store_labeling_templates(
     inputParameters: dict[str, object], *, on_saved: Callable[[], None] | None = None
-) -> None:
-    """Build the Label Stores page for every selected session folder and offer each one.
+) -> list[pn.template.BootstrapTemplate]:
+    """Build one Label Stores page for each group of selected sessions sharing a store signature.
 
     Parameters
     ----------
@@ -755,7 +826,12 @@ def orchestrate_store_labeling_page(
         Full pipeline input parameters; uses ``session_folders``,
         ``isosbestic_control``, and ``noChannels``.
     on_saved : callable, optional
-        Called with no arguments after each successful Save on any of the pages.
+        Called with no arguments after each Save that wrote to at least one session.
+
+    Returns
+    -------
+    list of pn.template.BootstrapTemplate
+        One page per group, each exposing the sessions it labels as ``_session_folders``.
     """
     session_folders = inputParameters["session_folders"]
     isosbestic_control = inputParameters["isosbestic_control"]
@@ -764,26 +840,37 @@ def orchestrate_store_labeling_page(
     logger.info(session_folders)
 
     headers = {folder_path: read_header(inputParameters, num_ch, folder_path) for folder_path in session_folders}
-    # An NPM session's store ids are known only once its NPM configuration is confirmed.
-    store_ids_by_session = {
-        folder_path: (events if npm_interactive is None else None)
-        for folder_path, (events, _, npm_interactive) in headers.items()
-    }
-    for folder_path, (events, flags, npm_interactive) in headers.items():
-        store_ids_by_other_session = {
-            other_folder_path: store_ids
-            for other_folder_path, store_ids in store_ids_by_session.items()
-            if other_folder_path != folder_path
-        }
+    templates = []
+    for group in group_sessions_by_store_signature(headers=headers):
+        events, flags, npm_interactive = headers[group[0]]
         template = build_store_labeling_template(
             events,
             flags,
-            folder_path,
+            group,
             isosbestic_control=bool(isosbestic_control),
-            inputParameters=inputParameters,
+            # Each page confirms its own NPM configuration into its own copy of the parameters.
+            inputParameters=dict(inputParameters),
             npm_interactive=npm_interactive,
             on_saved=on_saved,
-            store_ids_by_other_session=store_ids_by_other_session,
         )
-        page_links.offer_template(name=Path(folder_path).name, template=template)
+        template._session_folders = group
+        templates.append(template)
+    return templates
+
+
+def orchestrate_store_labeling_page(
+    inputParameters: dict[str, object], *, on_saved: Callable[[], None] | None = None
+) -> None:
+    """Offer one Label Stores page for each group of selected sessions sharing a store signature.
+
+    Parameters
+    ----------
+    inputParameters : dict
+        Full pipeline input parameters; uses ``session_folders``,
+        ``isosbestic_control``, and ``noChannels``.
+    on_saved : callable, optional
+        Called with no arguments after each Save that wrote to at least one session.
+    """
+    for template in build_store_labeling_templates(inputParameters, on_saved=on_saved):
+        page_links.offer_template(name=store_labeling_page_name(template._session_folders), template=template)
     logger.info("#" * 400)

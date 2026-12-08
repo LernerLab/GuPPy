@@ -496,7 +496,7 @@ def screenshot_label_stores(page: Page, tmp_path: Path) -> None:
     template = build_store_labeling_template(
         events=["Sample_Control_Channel", "Sample_Signal_Channel", "Sample_TTL"],
         flags=[],
-        folder_path=str(SAMPLE_DATA_DIR),
+        session_folders=[str(SAMPLE_DATA_DIR)],
         inputParameters={"input_root_folder": str(SAMPLE_DATA_DIR.parent), "output_root_folder": str(tmp_path)},
     )
     url = _serve(template)

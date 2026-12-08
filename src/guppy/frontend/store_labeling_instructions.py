@@ -18,17 +18,31 @@ logger = logging.getLogger(__name__)
 TIME_UNIT_OPTIONS = {unit.capitalize(): unit for unit in TIME_UNIT_DIVISORS}
 
 
+def _sessions_heading(session_folders: list[str]) -> pn.Column:
+    """Heading naming the sessions a Label Stores page labels.
+
+    One session is named in the heading. Several are counted in the heading and listed
+    in a collapsed card beneath it.
+    """
+    if len(session_folders) == 1:
+        return pn.Column("# " + Path(session_folders[0]).name)
+    session_list = pn.pane.Markdown("\n".join(f"- {Path(session_folder).name}" for session_folder in session_folders))
+    return pn.Column(
+        f"# {len(session_folders)} Sessions",
+        pn.Card(session_list, title="Sessions Labeled Together", collapsed=True, width=550),
+    )
+
+
 class StoreLabelingInstructions:
-    """Panel widget displaying store_ids-configuration instructions for a session folder.
+    """Panel widget displaying store_ids-configuration instructions for the sessions a page labels.
 
     Parameters
     ----------
-    folder_path : str
-        Absolute path to the session directory; its basename is shown as a
-        heading above the instructions.
+    session_folders : list of str
+        Absolute paths to the session directories, named in a heading above the instructions.
     """
 
-    def __init__(self, folder_path: str) -> None:
+    def __init__(self, session_folders: list[str]) -> None:
         # instructions about how to save the storeslist file
         self.mark_down = pn.pane.Markdown(
             """
@@ -57,7 +71,8 @@ class StoreLabelingInstructions:
             width=550,
         )
 
-        self.widget = pn.Column("# " + Path(folder_path).name, self.mark_down)
+        self.heading = _sessions_heading(session_folders)
+        self.widget = pn.Column(self.heading, self.mark_down)
 
 
 class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
@@ -71,9 +86,9 @@ class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
 
     Parameters
     ----------
-    folder_path : str
-        Absolute path to the NPM session directory; its basename is shown as a
-        heading above the instructions.
+    session_folders : list of str
+        Absolute paths to the NPM session directories, named in a heading above the
+        instructions. The configuration applies to all of them; the previews show the first.
     channel_previews : dict
         Maps each chev/chod/chpr channel name to a dict with ``"x"`` (timestamps)
         and ``"y"`` (data) arrays to plot. Pass an empty dict to start with no
@@ -89,13 +104,13 @@ class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
 
     def __init__(
         self,
-        folder_path: str,
+        session_folders: list[str],
         *,
         channel_previews: dict[str, dict[str, np.ndarray]],
         multiple_event_ttls: list[bool] | None = None,
         timestamp_column_options: list[str] | None = None,
     ) -> None:
-        super().__init__(folder_path=folder_path)
+        super().__init__(session_folders=session_folders)
         self.multiple_event_ttls = multiple_event_ttls
         self.timestamp_column_options = timestamp_column_options
 
@@ -178,7 +193,7 @@ class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
         self.plot_area = pn.Column()
 
         self.widget = pn.Column(
-            "# " + Path(folder_path).name,
+            self.heading,
             self.mark_down,
             self.mark_down_np,
             config_form,
