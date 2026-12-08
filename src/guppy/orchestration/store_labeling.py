@@ -465,7 +465,7 @@ def build_store_labeling_template(
     output_root_folder = inputParameters["output_root_folder"]
     input_root_folder = inputParameters["input_root_folder"]
 
-    template = pn.template.BootstrapTemplate(title="Label Stores")
+    template = pn.template.BootstrapTemplate(title=f"Label Stores - {store_labeling_page_name(session_folders)}")
 
     if npm_interactive is not None:
         store_labeling_instructions = StoreLabelingInstructionsNPM(
