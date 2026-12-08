@@ -1,6 +1,5 @@
 import json
 import logging
-from pathlib import Path
 
 import panel as pn
 
@@ -62,8 +61,8 @@ class StoreLabelingSelector:
             """
 **Choose where to save these store labels:**
 
-- **Create New Run** — save into a new output folder named after **Run Name**.
-- **Overwrite Existing Run** — replace the output folder picked in **Run to Overwrite**.
+- **Create New Run**: save into a new run named **Run Name** in each session that does not have one by that name yet.
+- **Overwrite Existing Run**: replace the run picked in **Run to Overwrite**, and create it in each session that does not have it.
             """,
             sizing_mode="stretch_width",
         )
@@ -138,28 +137,29 @@ class StoreLabelingSelector:
         elif event.new == False:
             target.clear()
 
-    def get_select_location(self) -> str:
-        """Return the currently selected overwrite-location option.
+    def get_select_location(self) -> str | None:
+        """Return the run name picked to overwrite.
 
         Returns
         -------
-        str
-            Value of the ``select_location`` selector widget.
+        str or None
+            Value of the ``select_location`` selector widget; ``None`` when there is no run to pick.
         """
         return self.select_location.value
 
-    def set_select_location_options(self, options: list[str]) -> None:
-        """Replace the options in the overwrite-location selector.
+    def set_select_location_options(self, options: dict[str, str]) -> None:
+        """Replace the runs offered for overwriting.
 
         Parameters
         ----------
-        options : list of str
-            Run folder paths to offer, each labelled by its folder name.
+        options : dict of {str: str}
+            Label to run name.
         """
+        run_names = list(options.values())
         # Pick the value alongside the options: when Panel picks it on its own, the pick never reaches the
         # browser and the dropdown renders blank.
-        value = self.select_location.value if self.select_location.value in options else next(iter(options), None)
-        self.select_location.param.update(options={Path(option).name: option for option in options}, value=value)
+        value = self.select_location.value if self.select_location.value in run_names else next(iter(run_names), None)
+        self.select_location.param.update(options=options, value=value)
 
     def set_alert_message(self, message: str) -> None:
         """Set the text shown in the alert pane, hiding the pane when there is nothing to report.
