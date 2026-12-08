@@ -1425,3 +1425,12 @@ class TestSaveStoreLabelsToSessions:
 
         for session in three_sessions:
             assert json.loads((session / "output_1" / ".npm_params.json").read_text()) == npm_params
+
+
+def test_build_template_titles_the_page_label_stores(panel_extension, tmp_path):
+    session = tmp_path / "my_session"
+    session.mkdir()
+
+    template = build_store_labeling_template(["Dv1A"], [], [str(session)], inputParameters=_roots_for(session))
+
+    assert template.title == "Label Stores"
