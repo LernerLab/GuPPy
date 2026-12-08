@@ -4,6 +4,7 @@ import pytest
 
 from guppy.extractors.npm_recording_extractor import DEFAULT_NUM_CHANNELS
 from guppy.frontend.store_labeling_instructions import (
+    SESSION_LIST_STYLE,
     StoreLabelingInstructions,
     StoreLabelingInstructionsNPM,
 )
@@ -15,15 +16,27 @@ class TestStoreLabelingInstructions:
         (heading,) = instructions.heading.objects
         assert heading.object == "# my_session"
 
-    def test_heading_counts_several_sessions_and_lists_them(self, panel_extension, tmp_path):
+    def test_heading_counts_a_few_sessions_and_names_them_all(self, panel_extension, tmp_path):
         instructions = StoreLabelingInstructions(
             session_folders=[str(tmp_path / "mouse_01"), str(tmp_path / "mouse_02"), str(tmp_path / "mouse_03")]
         )
-        heading, session_card = instructions.heading.objects
+        heading, session_list = instructions.heading.objects
         assert heading.object == "# 3 Sessions"
-        assert session_card.collapsed is True
-        (session_list,) = session_card.objects
-        assert session_list.object == "- mouse_01\n- mouse_02\n- mouse_03"
+        assert (
+            session_list.object == SESSION_LIST_STYLE + '<div class="session-list">mouse_01, mouse_02, mouse_03</div>'
+        )
+
+    def test_heading_previews_many_sessions_behind_a_show_all_toggle(self, panel_extension, tmp_path):
+        session_names = ["mouse_01", "mouse_02", "mouse_03", "mouse_04", "mouse_05", "mouse_06"]
+        instructions = StoreLabelingInstructions(session_folders=[str(tmp_path / name) for name in session_names])
+        heading, session_list = instructions.heading.objects
+        assert heading.object == "# 6 Sessions"
+        assert session_list.object == SESSION_LIST_STYLE + (
+            '<details class="session-list"><summary>'
+            '<span class="preview">mouse_01, mouse_02, mouse_03, mouse_04, and 2 more</span>'
+            '<span class="toggle"><span class="closed">Show all</span><span class="opened">Hide</span></span>'
+            "</summary><p>mouse_01, mouse_02, mouse_03, mouse_04, mouse_05, mouse_06</p></details>"
+        )
 
     def test_markdown_contains_select_stores_text(self, panel_extension, tmp_path):
         instructions = StoreLabelingInstructions(session_folders=[str(tmp_path / "session")])
