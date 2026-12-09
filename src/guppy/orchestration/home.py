@@ -97,9 +97,7 @@ def build_homepage(
         },
         styles=parameter_form.styles,
     )
-    home_cards = list(template.main.objects)
-    home_cards.insert(home_cards.index(parameter_form.output_folder_selection) + 1, session_status.card)
-    page_area = PageArea(home=pn.Column(*home_cards, sizing_mode="stretch_width"))
+    page_area = PageArea(home=pn.Column(*template.main.objects, session_status.card, sizing_mode="stretch_width"))
     template.main[:] = [page_area.tabs]
 
     # ------------------------------------------------------------------------------------------------------------------

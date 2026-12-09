@@ -871,9 +871,9 @@ class TestSessionStatus:
             run_folders.append(run_folder)
         return run_folders
 
-    def test_the_card_sits_after_output_folder_selection(self, homepage, page_area):
+    def test_the_card_is_the_last_on_the_homepage(self, homepage, page_area):
         home_titles = [card.title for card in page_area.home.select(pn.Card)]
-        assert home_titles.index("Session Status") == home_titles.index("Output Folder Selection") + 1
+        assert home_titles[-1] == "Session Status"
 
     def test_selecting_sessions_lists_their_runs(self, homepage, run_folders, tmp_path):
         record_step_completion(folders=[run_folders[0]], step="read_raw_data")
