@@ -9,6 +9,7 @@ Saving averages the traces over the windows and writes both the definitions
 (``tonic_epochs_<site>.csv``) and the per-epoch means (``tonic_<site>.h5``).
 """
 
+import html
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -21,6 +22,16 @@ import panel as pn
 from .artifact_removal import build_run_folder_page
 from .plot_card import CONTROL_MARGIN, plot_page, toolbar_field
 from .row_controls import column_heading, delete_row_button
+from .typography import (
+    BODY_SIZE,
+    HEADING_SIZE,
+    INK,
+    MONOSPACE_FAMILY,
+    MONOSPACE_SCALE,
+    SECONDARY_INK,
+    SEMIBOLD,
+    SMALL_SIZE,
+)
 from ..analysis.io_utils import read_hdf5, recording_site_from_preprocessed_label
 from ..analysis.standard_io import (
     read_tonic_epochs,
@@ -34,7 +45,7 @@ from ..analysis.tonic import (
 )
 from ..utils.completed_steps import record_step_completion
 from ..utils.utils import relative_output_labels
-from ..visualization.palette import EPOCH_COLORS, REFERENCE_LINE
+from ..visualization.palette import AMBER, EPOCH_COLORS, REFERENCE_LINE
 from ..visualization.preprocessing import build_stacked_traces, make_spans_pipe
 
 pn.extension(notifications=True)
@@ -275,10 +286,7 @@ class TonicEpochConfig:
         self._render_rows()
         # A long project can leave dozens of runs unmatched, so they are listed on the page,
         # where the list can scroll, and the notification only counts them.
-        self.unmatched_runs_list = pn.pane.Markdown(sizing_mode="stretch_width")
-        self.unmatched_runs_container = pn.Column(
-            self.unmatched_runs_list, scroll=True, max_height=200, sizing_mode="stretch_width", visible=False
-        )
+        self.unmatched_runs_panel = pn.pane.HTML(sizing_mode="stretch_width", visible=False, margin=(12, 5, 5, 5))
 
         self.site_select.param.watch(self._on_site_change, "value")
         self.add_row_button.on_click(lambda event: self.add_epoch_row())
@@ -294,7 +302,7 @@ class TonicEpochConfig:
                 self.rows_container,
                 pn.Row(self.add_row_button, self.apply_to_all_button),
                 pn.Row(self.save_button, self.save_to_all_runs_button),
-                self.unmatched_runs_container,
+                self.unmatched_runs_panel,
             ],
         )
 
@@ -463,13 +471,13 @@ class TonicEpochConfig:
             pn.state.notifications.success("Tonic epoch windows saved.", duration=4000)
 
     def _show_unmatched_runs(self, unmatched_runs: list[str]) -> None:
-        self.unmatched_runs_container.visible = bool(unmatched_runs)
+        self.unmatched_runs_panel.visible = bool(unmatched_runs)
         if not unmatched_runs:
-            self.unmatched_runs_list.object = ""
+            self.unmatched_runs_panel.object = ""
             return
         labels = relative_output_labels([self.filepath] + self.other_run_folders)
-        self.unmatched_runs_list.object = _unmatched_runs_markdown(
-            unmatched_runs=unmatched_runs, labels=labels, sites=self.sites
+        self.unmatched_runs_panel.object = _unmatched_runs_html(
+            unmatched_runs=[labels[run] for run in unmatched_runs], sites=self.sites
         )
         logger.warning(
             "%s runs share no recording site with %s and were left unchanged: %s",
@@ -477,12 +485,6 @@ class TonicEpochConfig:
             self.filepath,
             ", ".join(unmatched_runs),
         )
-        if pn.state.notifications is not None:
-            pn.state.notifications.warning(
-                f"{len(unmatched_runs)} runs record none of this run's recording sites and were left "
-                "unchanged. They are listed below the Save buttons.",
-                duration=0,
-            )
 
     def _on_save_to_all_runs(self, event: object) -> None:
         try:
@@ -496,16 +498,46 @@ class TonicEpochConfig:
             self.on_saved()
         self._show_unmatched_runs(unmatched_runs)
         saved_count = 1 + len(self.other_run_folders) - len(unmatched_runs)
-        if pn.state.notifications is not None:
+        if pn.state.notifications is None:
+            return
+        if unmatched_runs:
+            pn.state.notifications.warning(
+                f"Tonic epoch windows saved to {saved_count} runs. "
+                f"{len(unmatched_runs)} runs were left unchanged; they are listed below Save.",
+                duration=8000,
+            )
+        else:
             pn.state.notifications.success(f"Tonic epoch windows saved to {saved_count} runs.", duration=4000)
 
 
-def _unmatched_runs_markdown(*, unmatched_runs: list[str], labels: dict[str, str], sites: list[str]) -> str:
-    heading = (
-        f"**{len(unmatched_runs)} runs left unchanged** because they record none of this run's "
-        f"recording sites ({', '.join(sites)}):"
+def _unmatched_runs_html(*, unmatched_runs: list[str], sites: list[str]) -> str:
+    """A boxed note naming the runs Save to All Runs left unchanged, their labels in scrolling columns."""
+    site_chips = "".join(
+        f"<code style='font-family: {MONOSPACE_FAMILY}; font-size: {MONOSPACE_SCALE}; background: #F1F3F5; "
+        f"border-radius: 4px; padding: 1px 6px; margin-left: 4px;'>{html.escape(site)}</code>"
+        for site in sites
     )
-    return "\n".join([heading, ""] + [f"- {labels[run]}" for run in unmatched_runs])
+    run_items = "".join(
+        f"<li style='break-inside: avoid; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; "
+        f"white-space: nowrap;' title='{html.escape(run)}'>{html.escape(run)}</li>"
+        for run in unmatched_runs
+    )
+    return f"""
+<div style="background: white; border: 1px solid #C8CCD0; border-left: 4px solid {AMBER};
+            border-radius: 6px; padding: 12px 16px; color: {INK}; font-size: {BODY_SIZE};">
+  <div style="font-size: {HEADING_SIZE}; font-weight: {SEMIBOLD}; margin-bottom: 4px;">
+    {len(unmatched_runs)} runs left unchanged
+  </div>
+  <div style="color: {SECONDARY_INK}; margin-bottom: 10px;">
+    Recording sites are matched by name, and these runs record none of this run's sites:{site_chips}
+  </div>
+  <ul style="list-style: none; margin: 0; padding: 8px 10px; max-height: 168px; overflow-y: auto;
+             columns: 220px; column-gap: 24px; background: #F8F9FA; border-radius: 4px;
+             font-family: {MONOSPACE_FAMILY}; font-size: {SMALL_SIZE};">
+    {run_items}
+  </ul>
+</div>
+"""
 
 
 def build_tonic_epoch_page(
