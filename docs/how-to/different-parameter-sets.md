@@ -1,56 +1,48 @@
 # Run sessions that need different parameters
 
-Most sessions in an experiment can share one set of parameters, but some need their own: a
-session that opens with an artifact needs a longer **Eliminate First Few Seconds**, and a
-session whose control channel was bad needs **Isosbestic Control Channel?** turned off. You can
-assign parameters to each run ahead of time and then run every session through the pipeline
-together, each with the parameters assigned to it.
+Sometimes a few sessions need different settings from the rest of the experiment, like a longer
+initial drop for one that starts with an artifact. You can give each run its own parameters up
+front, then run all the sessions through the pipeline in one go.
 
-## Three modes
+## Parameter Source
 
-The **Parameter Source** section at the top of the **Parameter Selection** card chooses which
-parameters the steps run with.
+The **Parameter Source** section at the top of the **Parameter Selection** card has three modes:
 
-- **Live From Card** is the default. Every selected run is analyzed with the values on the card,
-  and each step records them in the run's `GuPPyParamtersUsed.json`.
-- **Assign to Runs** saves the values on the card to the selected runs, in each run's
-  `GuPPyAssignedParameters.json`. The steps are turned off in this mode.
-- **Run From Assignments** analyzes every selected run with the parameters assigned to it. In
-  place of its parameter widgets, the card groups the selected runs into sets that share the same
-  assigned parameters and shows each set as a column. A step refuses to start if any selected run
-  has no parameters assigned, and lists those runs.
-
-The card returns to **Live From Card** each time GuPPy starts.
+- **Live From Card** is the default. Every selected run gets the values on the card.
+- **Assign to Runs** is where you save parameters to runs. The steps are switched off while you're
+  in it.
+- **Run From Assignments** runs each selected run with the parameters you assigned to it. The
+  card's parameter widgets are hidden in this mode, and a step won't start if any selected run is
+  missing an assignment.
 
 ## Steps
 
-1. **Label every session.** Run Label Stores on all your sessions. Parameters are assigned per run
-   folder, so sessions that share a run name can still get different parameters. To analyze one
-   session with two sets of parameters, give it two run names.
-2. **Switch the card to Assign to Runs.**
-3. **Assign the first set.** Set the parameters on the card, or load them from a saved
-   `GuPPyAssignedParameters.json` or `GuPPyParamtersUsed.json` with the file picker. Under
-   **Output Folder Selection**, select the runs that share these parameters and press **Assign to
-   Selected Runs**.
-4. **Assign the other sets.** Change the card, select the next group of runs, and press **Assign
-   to Selected Runs** again. Repeat until every run has parameters assigned.
-   **Unassign Selected Runs** removes an assignment.
-5. **Check the assignments.** Switch the card to **Run From Assignments** and select all the runs.
-   **Runs** lists the runs in each set, and any run with no assignment in red. **All Parameters**
-   shows every parameter for each set, with the values that differ between sets highlighted.
-6. **Run everything together.** Run Steps 2 to 5. Each run is analyzed with its assigned
-   parameters, and its `GuPPyParamtersUsed.json` records them as usual.
+1. Run Label Stores on all your sessions. Assignments belong to run folders, so two sessions can
+   share a run name and still have different parameters. If you want to analyze one session two
+   ways, give it two run names.
+2. Switch Parameter Source to **Assign to Runs**.
+3. Set up the parameters on the card, or use the file picker to load them from a
+   `GuPPyAssignedParameters.json` or `GuPPyParamtersUsed.json` you saved earlier. Then select the
+   runs that should use them under **Output Folder Selection** and click **Assign to Selected
+   Runs**.
+4. Do the same for each of the other groups of runs until every run has parameters. If you assign
+   the wrong runs, select them and click **Unassign Selected Runs**.
+5. Switch to **Run From Assignments** and select all your runs. The **Runs** section shows which
+   runs share each set of parameters and lists any unassigned run in red. **All Parameters** shows
+   every parameter side by side, with the values that differ between sets highlighted.
+6. Run Steps 2 through 5, plus Remove Artifacts if you use it. Each run is analyzed with its own
+   parameters, and its `GuPPyParamtersUsed.json` records what was used. GuPPy always opens in
+   Live From Card, so if you restart it, switch back to Run From Assignments first.
 
 ## Combine Data and groups
 
-Combine Data merges the sessions that share a run name, so it refuses to run when those sessions
-were assigned different parameters.
+Combine Data merges sessions that share a run name, so those sessions need the same assigned
+parameters. GuPPy stops with an error if they don't match.
 
-Group Analysis averages results its members already computed, so it refuses a group whose members
-were computed with different values of the parameters that decide what is averaged: the PSTH
-window, the trial binning, the binned metrics, and how events are defined (**Use Transients as
-Events?** and **Time Interval (s)**). Members that differ only in preprocessing, such as the
-initial drop or the control fit, can be averaged together.
+Group Analysis averages results its members already computed, so a few parameters have to match
+across members: the PSTH window, trial binning, binned metrics, and how events are defined
+(**Use Transients as Events?** and **Time Interval (s)**). Members can still differ in
+preprocessing, like the initial drop or the control fit.
 
 ## What gets saved
 
