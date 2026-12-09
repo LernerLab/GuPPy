@@ -33,6 +33,7 @@ from ..analysis.tonic import (
     validate_tonic_epochs,
 )
 from ..utils.completed_steps import record_step_completion
+from ..utils.utils import relative_output_labels
 from ..visualization.palette import EPOCH_COLORS, REFERENCE_LINE
 from ..visualization.preprocessing import build_stacked_traces, make_spans_pipe
 
@@ -272,6 +273,12 @@ class TonicEpochConfig:
         self.plot_pane = pn.pane.HoloViews(self._make_plot(), sizing_mode="stretch_width")
         self.rows_container = pn.Column()
         self._render_rows()
+        # A long project can leave dozens of runs unmatched, so they are listed on the page,
+        # where the list can scroll, and the notification only counts them.
+        self.unmatched_runs_list = pn.pane.Markdown(sizing_mode="stretch_width")
+        self.unmatched_runs_container = pn.Column(
+            self.unmatched_runs_list, scroll=True, max_height=200, sizing_mode="stretch_width", visible=False
+        )
 
         self.site_select.param.watch(self._on_site_change, "value")
         self.add_row_button.on_click(lambda event: self.add_epoch_row())
@@ -287,6 +294,7 @@ class TonicEpochConfig:
                 self.rows_container,
                 pn.Row(self.add_row_button, self.apply_to_all_button),
                 pn.Row(self.save_button, self.save_to_all_runs_button),
+                self.unmatched_runs_container,
             ],
         )
 
@@ -454,6 +462,28 @@ class TonicEpochConfig:
         if pn.state.notifications is not None:
             pn.state.notifications.success("Tonic epoch windows saved.", duration=4000)
 
+    def _show_unmatched_runs(self, unmatched_runs: list[str]) -> None:
+        self.unmatched_runs_container.visible = bool(unmatched_runs)
+        if not unmatched_runs:
+            self.unmatched_runs_list.object = ""
+            return
+        labels = relative_output_labels([self.filepath] + self.other_run_folders)
+        self.unmatched_runs_list.object = _unmatched_runs_markdown(
+            unmatched_runs=unmatched_runs, labels=labels, sites=self.sites
+        )
+        logger.warning(
+            "%s runs share no recording site with %s and were left unchanged: %s",
+            len(unmatched_runs),
+            self.filepath,
+            ", ".join(unmatched_runs),
+        )
+        if pn.state.notifications is not None:
+            pn.state.notifications.warning(
+                f"{len(unmatched_runs)} runs record none of this run's recording sites and were left "
+                "unchanged. They are listed below the Save buttons.",
+                duration=0,
+            )
+
     def _on_save_to_all_runs(self, event: object) -> None:
         try:
             unmatched_runs = self.save_to_all_runs()
@@ -464,16 +494,18 @@ class TonicEpochConfig:
             return
         if self.on_saved is not None:
             self.on_saved()
-        if unmatched_runs:
-            message = "These runs share no recording site with this one and were left unchanged: " + ", ".join(
-                unmatched_runs
-            )
-            logger.warning(message)
-            if pn.state.notifications is not None:
-                pn.state.notifications.warning(message, duration=0)
+        self._show_unmatched_runs(unmatched_runs)
         saved_count = 1 + len(self.other_run_folders) - len(unmatched_runs)
         if pn.state.notifications is not None:
             pn.state.notifications.success(f"Tonic epoch windows saved to {saved_count} runs.", duration=4000)
+
+
+def _unmatched_runs_markdown(*, unmatched_runs: list[str], labels: dict[str, str], sites: list[str]) -> str:
+    heading = (
+        f"**{len(unmatched_runs)} runs left unchanged** because they record none of this run's "
+        f"recording sites ({', '.join(sites)}):"
+    )
+    return "\n".join([heading, ""] + [f"- {labels[run]}" for run in unmatched_runs])
 
 
 def build_tonic_epoch_page(

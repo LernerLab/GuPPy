@@ -299,6 +299,32 @@ class TestSaveToAllRuns:
         assert not (unmatched_run_folder / "tonic_epochs_VTA.csv").exists()
         assert "tonic_analysis" not in read_completed_steps(folder=str(unmatched_run_folder))
 
+    def test_runs_sharing_no_site_are_listed_on_the_page(self, panel_extension, tmp_path, run_folder, site_traces):
+        unmatched_run_folders = []
+        for session in ("session_f", "session_g"):
+            folder = tmp_path / session / "output_1"
+            folder.mkdir(parents=True)
+            _write_preprocessed_site(folder, "VTA", end=10.0)
+            unmatched_run_folders.append(str(folder))
+        config = TonicEpochConfig(
+            str(run_folder),
+            site_traces,
+            run_folders=[str(run_folder)] + unmatched_run_folders,
+            run_field=pn.Column(),
+        )
+        assert config.unmatched_runs_container.visible is False
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+
+        config._on_save_to_all_runs(None)
+
+        assert config.unmatched_runs_container.visible is True
+        assert config.unmatched_runs_list.object == (
+            "**2 runs left unchanged** because they record none of this run's recording sites (DMS, DLS):\n"
+            "\n"
+            "- session_f/output_1\n"
+            "- session_g/output_1"
+        )
+
     def test_a_window_outside_another_runs_recording_writes_nothing(
         self, panel_extension, tmp_path, run_folder, site_traces
     ):
