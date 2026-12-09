@@ -8,6 +8,7 @@ from threading import Thread
 import panel as pn
 
 from .artifact_view import open_artifact_view
+from .assigned_parameters import ASSIGN_MODE
 from .export_nwb import run_export_nwb_step
 from .group_analysis import run_group_analysis_step
 from .group_labeling import orchestrate_group_labeling_page
@@ -287,11 +288,15 @@ def build_homepage(
             parameter_form.refresh_individual_outputs()
             mark_saved()
 
-        return _collect_page(
+        # Each in-page tab labels a group of sessions, so the step's tab carries no session count or name.
+        page = _collect_page(
             lambda: orchestrate_store_labeling_page(inputParameters, on_saved=on_saved),
             title="Label Stores",
-            plural_noun="sessions",
+            plural_noun="pages",
         )
+        if page is None:
+            return None
+        return page_links.Page(name="Label Stores", content=page.content)
 
     def _open_visualization() -> page_links.Page | None:
         # Unlike steps 2-4, visualization can run on groups alone, so it does not require
@@ -462,6 +467,14 @@ def build_homepage(
     }
     sidebar.attach_callbacks(button_name_to_onclick_fn=button_name_to_onclick_fn)
     sidebar.add_to_template()
+
+    def _turn_steps_off_while_assigning(event: object) -> None:
+        # Assigning is setting parameters aside for later, so nothing runs until the card
+        # leaves Assign to Runs.
+        for button_name in button_name_to_onclick_fn:
+            getattr(sidebar, button_name).disabled = event.new == ASSIGN_MODE
+
+    parameter_form.parameter_mode.param.watch(_turn_steps_off_while_assigning, "value")
     parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
     # The status table lists every run of the selected sessions, so a change of sessions or roots
     # re-reads it even when the run selection itself stays the same.
@@ -494,6 +507,7 @@ def build_homepage(
     template._widgets = {
         "files_1": parameter_form.files_1,
         "outputs_selector": parameter_form.outputs_selector,
+        "parameter_mode": parameter_form.parameter_mode,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
         "group_folders_selector": parameter_form.group_folders_selector,
@@ -504,6 +518,7 @@ def build_homepage(
         "results_buttons": sidebar.results_buttons,
         "page_area": page_area,
         "session_status": session_status,
+        "sidebar": sidebar,
     }
 
     return template

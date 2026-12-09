@@ -338,6 +338,14 @@ The first key is `guppy_version`, the installed version of the `guppy-neuro` pac
 
 ---
 
+## Assigned parameters: `GuPPyAssignedParameters.json`
+
+*Written by: Assign to Selected Runs, in the Parameter Selection card's Assign to Runs mode.*
+
+The parameters assigned to one run folder, with the same keys as `GuPPyParamtersUsed.json` except `guppy_version`, `removeArtifacts` and `artifactsRemovalMethod`. Steps read it only while the card is set to Run From Assignments, and no step rewrites it; Unassign Selected Runs deletes it. See [Run sessions that need different parameters](../how-to/different-parameter-sets.md).
+
+---
+
 ## Step record: `completed_steps.json`
 
 *Written by: every step except Import Custom Events and Visualization.*
@@ -375,6 +383,7 @@ The sidebar reads this file from the selected run and group folders to show whic
     storesList.csv                                 step 1
     .npm_params.json                               step 1, NPM only
     GuPPyParamtersUsed.json                        steps 2, 3, 4
+    GuPPyAssignedParameters.json                   Assign to Selected Runs
     completed_steps.json                           every step that records its completion
     <store_id>.hdf5                                step 2   store_id, timestamps, data,
                                                             sampling_rate, npoints, channels
