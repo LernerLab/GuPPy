@@ -86,7 +86,9 @@ class TestRunForEachSession:
     def test_runs_the_worker_once_per_session_on_that_session_alone(self, input_parameters, session_folders):
         calls = []
 
-        run_for_each_session(step_name="Preprocess", function=calls.append, input_parameters=input_parameters)
+        run_for_each_session(
+            step_name="Preprocess", function=calls.append, input_parameters=input_parameters, combine_data=False
+        )
 
         assert calls == [
             {"session_folders": [session_folders[0]], "combine_data": False, "zscore_method": "standard z-score"},
@@ -104,7 +106,9 @@ class TestRunForEachSession:
             finished.append(session_folder)
 
         with pytest.raises(SessionFailureError) as exception_info:
-            run_for_each_session(step_name="Preprocess", function=worker, input_parameters=input_parameters)
+            run_for_each_session(
+                step_name="Preprocess", function=worker, input_parameters=input_parameters, combine_data=False
+            )
 
         assert finished == [session_folders[1], session_folders[2]]
         assert str(exception_info.value) == (
@@ -112,10 +116,11 @@ class TestRunForEachSession:
         )
 
     def test_combined_sessions_run_as_one_call(self, input_parameters):
-        input_parameters["combine_data"] = True
         calls = []
 
-        run_for_each_session(step_name="Preprocess", function=calls.append, input_parameters=input_parameters)
+        run_for_each_session(
+            step_name="Preprocess", function=calls.append, input_parameters=input_parameters, combine_data=True
+        )
 
         assert calls == [input_parameters]
 
@@ -123,7 +128,9 @@ class TestRunForEachSession:
         input_parameters["session_folders"] = session_folders[:1]
         calls = []
 
-        run_for_each_session(step_name="Preprocess", function=calls.append, input_parameters=input_parameters)
+        run_for_each_session(
+            step_name="Preprocess", function=calls.append, input_parameters=input_parameters, combine_data=False
+        )
 
         assert calls[0] is input_parameters
 
@@ -138,7 +145,9 @@ class TestRunForEachSession:
             bar_values.append(step.value)
 
         try:
-            run_for_each_session(step_name="Preprocess", function=worker, input_parameters=input_parameters)
+            run_for_each_session(
+                step_name="Preprocess", function=worker, input_parameters=input_parameters, combine_data=False
+            )
         finally:
             _current_step.reset(token)
 

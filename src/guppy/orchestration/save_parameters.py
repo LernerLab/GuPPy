@@ -9,6 +9,8 @@ from guppy.utils.utils import (
     select_run_folders,
 )
 
+from .assigned_parameters import split_by_assigned_parameters
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_ARTIFACTS_REMOVAL_METHOD = "replace with NaN"
@@ -185,10 +187,11 @@ def save_parameters(
 
     For every session listed under ``inputParameters['session_folders']`` the
     configuration is written into each output directory selected by the
-    ``selected_runs`` filter. When a session has no output directories yet
-    (e.g. parameters are saved before Label Stores (Step 1) creates any output
-    directories), the file is written into the output base directory instead —
-    or, under the inside-the-session layout, at the session root.
+    ``selected_runs`` filter. When the card is set to Run From Assignments, each
+    output directory is written with the parameters assigned to it. When a session has
+    no output directories yet (e.g. parameters are saved before Label Stores (Step 1)
+    creates any output directories), the file is written into the output base
+    directory instead — or, under the inside-the-session layout, at the session root.
 
     Parameters
     ----------
@@ -203,6 +206,24 @@ def save_parameters(
         keeps whatever it already recorded.
     """
     logger.debug("Saving Input Parameters file.")
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
+        _save_parameter_set(
+            inputParameters=parameter_set_inputs,
+            remove_artifacts=remove_artifacts,
+            artifacts_removal_method=artifacts_removal_method,
+        )
+
+    logger.info("#" * 400)
+    logger.info("Input Parameters File Saved.")
+
+
+def _save_parameter_set(
+    *,
+    inputParameters: dict[str, object],
+    remove_artifacts: bool | None,
+    artifacts_removal_method: str | None,
+) -> None:
+    """Write one set of parameters into its selected output directories."""
     analysisParameters = build_analysis_parameters(inputParameters=inputParameters)
     output_root_folder = inputParameters.get("output_root_folder")
     input_root_folder = inputParameters.get("input_root_folder")
@@ -226,6 +247,3 @@ def save_parameters(
                 remove_artifacts=remove_artifacts,
                 artifacts_removal_method=artifacts_removal_method,
             )
-
-    logger.info("#" * 400)
-    logger.info("Input Parameters File Saved.")

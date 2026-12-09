@@ -1,7 +1,12 @@
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from guppy.orchestration.assigned_parameters import ASSIGNED_PARAMETERS_FILENAME
 from guppy.orchestration.preprocess import (
+    _combines_data,
     execute_artifact_removal,
     execute_combine_data,
     execute_zscore,
@@ -321,3 +326,34 @@ class TestRemoveArtifactsFromSignal:
             removeArtifactsFromSignal(base_input_parameters)
 
         assert recorded_calls == []
+
+
+class TestCombinesData:
+    @pytest.fixture
+    def input_parameters(self, tmp_path):
+        """Two sessions in Run From Assignments mode, with Combine Data off on the card."""
+        sessions = [tmp_path / "session_a", tmp_path / "session_b"]
+        for session in sessions:
+            run_folder = session / "output_1"
+            run_folder.mkdir(parents=True)
+            (run_folder / "storesList.csv").touch()
+        return {
+            "input_root_folder": str(tmp_path),
+            "output_root_folder": str(tmp_path),
+            "session_folders": [str(session) for session in sessions],
+            "selected_runs": {str(session): ["1"] for session in sessions},
+            "parameter_mode": "assigned",
+            "combine_data": False,
+        }
+
+    def test_combine_data_assigned_to_the_runs_overrides_the_card(self, input_parameters):
+        for session in input_parameters["session_folders"]:
+            (Path(session) / "output_1" / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps({"combine_data": True}))
+
+        assert _combines_data(input_parameters=input_parameters) is True
+
+    def test_runs_assigned_without_combine_data_are_not_combined(self, input_parameters):
+        for session in input_parameters["session_folders"]:
+            (Path(session) / "output_1" / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps({"combine_data": False}))
+
+        assert _combines_data(input_parameters=input_parameters) is False

@@ -93,13 +93,17 @@ class SessionFailures:
 
 
 def run_for_each_session(
-    *, step_name: str, function: Callable[[dict[str, object]], None], input_parameters: dict[str, object]
+    *,
+    step_name: str,
+    function: Callable[[dict[str, object]], None],
+    input_parameters: dict[str, object],
+    combine_data: bool,
 ) -> None:
     """Run a step's worker once per selected session, so a failing session leaves the rest to finish.
 
     Each call receives the input parameters narrowed to one session and draws its progress as
     that session's share of the step's bar. A single session, or sessions merged into one output
-    by ``combine_data``, run in one call that raises its own exception.
+    by Combine Data, run in one call that raises its own exception.
 
     Parameters
     ----------
@@ -108,7 +112,9 @@ def run_for_each_session(
     function : callable
         The step's worker; takes the input parameters.
     input_parameters : dict
-        Full pipeline input parameters; uses ``session_folders`` and ``combine_data``.
+        Full pipeline input parameters; uses ``session_folders``.
+    combine_data : bool
+        Whether any of the runs are combined across sessions.
 
     Raises
     ------
@@ -116,7 +122,7 @@ def run_for_each_session(
         After every session has run, when one or more of them failed.
     """
     session_folders = input_parameters["session_folders"]
-    if input_parameters["combine_data"] or len(session_folders) == 1:
+    if combine_data or len(session_folders) == 1:
         function(input_parameters)
         return
 
