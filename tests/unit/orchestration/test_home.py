@@ -851,3 +851,23 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "tonic_analysis"))
         # A new run folder Label Stores creates is not selected yet, but the save still shows.
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
+
+
+class TestStepsOffWhileAssigning:
+    def test_assign_mode_turns_every_step_off(self, homepage):
+        sidebar = homepage._widgets["sidebar"]
+
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert sidebar.preprocess.disabled is True
+        assert sidebar.psth_computation.disabled is True
+        assert sidebar.export_nwb.disabled is True
+
+    def test_leaving_assign_mode_turns_steps_back_on(self, homepage):
+        sidebar = homepage._widgets["sidebar"]
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        homepage._widgets["parameter_mode"].value = "assigned"
+
+        assert sidebar.preprocess.disabled is False
+        assert sidebar.psth_computation.disabled is False

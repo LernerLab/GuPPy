@@ -224,7 +224,7 @@ def findCovariateCorrelations(filepath: str, inputParameters: dict[str, object],
 def executeFindFreqAndAmp(inputParameters: dict[str, object]) -> None:
     """Entry point for step-4 transient analysis: dispatches to the appropriate sub-routine.
 
-    When the card is set to use assigned parameters, each run is analyzed with the parameters assigned to it.
+    When the card is set to Run From Assignments, each run is analyzed with the parameters assigned to it.
 
     Parameters
     ----------

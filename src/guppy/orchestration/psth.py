@@ -489,7 +489,7 @@ def _validate_events_overlap_signal(inputParameters: dict[str, object]) -> None:
 def psthForEachStore(inputParameters: dict[str, object]) -> None:
     """Entry point for step-4 PSTH computation: validates parameters and dispatches to the appropriate sub-routine.
 
-    When the card is set to use assigned parameters, each run is computed with the parameters assigned to it.
+    When the card is set to Run From Assignments, each run is computed with the parameters assigned to it.
 
     Parameters
     ----------

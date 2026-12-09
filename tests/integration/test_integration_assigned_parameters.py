@@ -135,7 +135,7 @@ def test_assigned_mode_refuses_unassigned_runs(read_sessions):
         parameters={"timeForLightsTurnOn": 1.0},
     )
 
-    with pytest.raises(ValueError, match="have none assigned") as error:
+    with pytest.raises(ValueError, match="have no parameters assigned") as error:
         step3(
             base_dir=read_sessions["base_dir"],
             selected_folders=read_sessions["sessions"],

@@ -1890,21 +1890,38 @@ def assigned_runs(bare_parameter_form, tmp_path, output_root_folder):
 
 
 class TestAssignedParameterMode:
-    def test_starts_in_live_mode_with_assignment_controls_hidden(self, parameter_form):
+    def test_starts_in_live_mode_with_mode_controls_hidden(self, parameter_form):
         assert parameter_form.parameter_mode.value == "live"
-        assert parameter_form.assignment_controls.visible is False
+        assert parameter_form.assign_controls.visible is False
+        assert parameter_form.assignments_view.visible is False
         assert parameter_form.getInputParameters()["parameter_mode"] == "live"
 
-    def test_assigned_mode_shows_assignment_controls(self, parameter_form):
+    def test_assign_mode_shows_assign_controls_and_leaves_card_editable(self, parameter_form):
+        parameter_form.parameter_mode.value = "assign"
+
+        assert parameter_form.assign_controls.visible is True
+        assert parameter_form.assignments_view.visible is False
+        assert parameter_form.timeForLightsTurnOn.disabled is False
+
+    def test_assigned_mode_locks_the_card_except_parallel_execution(self, parameter_form):
         parameter_form.parameter_mode.value = "assigned"
 
-        assert parameter_form.assignment_controls.visible is True
-        assert parameter_form.getInputParameters()["parameter_mode"] == "assigned"
+        assert parameter_form.assignments_view.visible is True
+        assert parameter_form.timeForLightsTurnOn.disabled is True
+        assert parameter_form.control_fit_method.disabled is True
+        assert parameter_form.numberOfCores.disabled is False
+
+    def test_returning_to_live_mode_unlocks_the_card(self, parameter_form):
+        parameter_form.parameter_mode.value = "assigned"
+
+        parameter_form.parameter_mode.value = "live"
+
+        assert parameter_form.timeForLightsTurnOn.disabled is False
 
     def test_assign_button_writes_the_card_to_every_selected_run(self, bare_parameter_form, assigned_runs):
         bare_parameter_form.files_1.value = assigned_runs["sessions"]
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
-        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.parameter_mode.value = "assign"
         bare_parameter_form.timeForLightsTurnOn.value = 9
 
         bare_parameter_form.assign_button.clicks += 1
@@ -1917,36 +1934,59 @@ class TestAssignedParameterMode:
             (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(SAVED_PARAMETERS))
         bare_parameter_form.files_1.value = assigned_runs["sessions"]
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
-        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.parameter_mode.value = "assign"
 
         bare_parameter_form.unassign_button.clicks += 1
 
         for run_folder in assigned_runs["run_folders"]:
             assert read_assigned_parameters(run_folder=run_folder) is None
 
-    def test_assigned_mode_loads_assigned_parameters_over_disagreeing_snapshots(
-        self, bare_parameter_form, assigned_runs
-    ):
+    def test_assign_mode_does_not_load_selected_runs(self, bare_parameter_form, assigned_runs):
         for run_folder in assigned_runs["run_folders"]:
             (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(
                 json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11})
             )
+        bare_parameter_form.parameter_mode.value = "assign"
+        default_time = bare_parameter_form.timeForLightsTurnOn.value
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        assert bare_parameter_form.timeForLightsTurnOn.value == default_time
+
+    def test_loading_a_parameters_file_fills_the_card(self, parameter_form):
+        parameter_form.parameter_mode.value = "assign"
+        parameter_form.load_assignment_file.filename = "GuPPyAssignedParameters.json"
+
+        parameter_form.load_assignment_file.value = json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 13}).encode()
+
+        assert parameter_form.timeForLightsTurnOn.value == 13
+
+    def test_assigned_mode_lists_differing_parameters_and_loads_shared_ones(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11, "control_fit_method": "IRWLS"})
+        )
         bare_parameter_form.parameter_mode.value = "assigned"
         bare_parameter_form.files_1.value = assigned_runs["sessions"]
 
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
 
+        table = bare_parameter_form.assignments_table.value
+        assert list(table.columns) == ["Run", "Assigned", "control_fit_method"]
+        assert list(table["control_fit_method"]) == ['"OLS"', '"IRWLS"']
+        assert list(table["Assigned"]) == ["Yes", "Yes"]
         assert bare_parameter_form.timeForLightsTurnOn.value == 11
 
-    def test_switching_to_assigned_mode_reloads_the_selected_runs(self, bare_parameter_form, assigned_runs):
-        first_run = assigned_runs["run_folders"][0]
-        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
-            json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11})
-        )
-        bare_parameter_form.files_1.value = assigned_runs["sessions"][:1]
-        bare_parameter_form.outputs_selector.value = [first_run]
-        assert bare_parameter_form.timeForLightsTurnOn.value == 2
-
+    def test_assigned_mode_flags_unassigned_runs(self, bare_parameter_form, assigned_runs):
+        first_run, _ = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(SAVED_PARAMETERS))
         bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
 
-        assert bare_parameter_form.timeForLightsTurnOn.value == 11
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        assert list(bare_parameter_form.assignments_table.value["Assigned"]) == ["Yes", "No"]

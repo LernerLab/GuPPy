@@ -419,7 +419,7 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     """
     Orchestrate step-3 preprocessing (timestamp correction and z-score over the full recording).
 
-    When the card is set to use assigned parameters, each run is preprocessed with the parameters assigned to it.
+    When the card is set to Run From Assignments, each run is preprocessed with the parameters assigned to it.
 
     Parameters
     ----------
@@ -451,7 +451,7 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
 
     Re-runs timestamp correction and z-score against the artifact windows saved by the
     Select Artifact Windows step, then excises the artifacts from the corrected data,
-    timestamps, and TTLs. When the card is set to use assigned parameters, each run is
+    timestamps, and TTLs. When the card is set to Run From Assignments, each run is
     processed with the parameters assigned to it.
 
     Parameters

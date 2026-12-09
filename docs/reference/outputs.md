@@ -340,9 +340,9 @@ The first key is `guppy_version`, the installed version of the `guppy-neuro` pac
 
 ## Assigned parameters: `GuPPyAssignedParameters.json`
 
-*Written by: the Assign to Selected Runs button on the Parameter Selection card.*
+*Written by: Assign to Selected Runs, in the Parameter Selection card's Assign to Runs mode.*
 
-The parameters assigned to one run folder, with the same keys as `GuPPyParamtersUsed.json` except `guppy_version`, `removeArtifacts` and `artifactsRemovalMethod`. Steps read it only while the card is set to use assigned parameters, and no step rewrites it; Unassign Selected Runs deletes it. See [Run sessions that need different parameters](../how-to/different-parameter-sets.md).
+The parameters assigned to one run folder, with the same keys as `GuPPyParamtersUsed.json` except `guppy_version`, `removeArtifacts` and `artifactsRemovalMethod`. Steps read it only while the card is set to Run From Assignments, and no step rewrites it; Unassign Selected Runs deletes it. See [Run sessions that need different parameters](../how-to/different-parameter-sets.md).
 
 ---
 

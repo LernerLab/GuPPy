@@ -1,9 +1,10 @@
 """Parameters assigned to individual runs, for analyzing sessions with different parameters together.
 
-In the card's assigned mode each step reads every selected run's parameters from that run's
-``GuPPyAssignedParameters.json`` instead of from the card. The file is written only when the
-user assigns parameters, so it stays apart from the ``GuPPyParamtersUsed.json`` provenance
-snapshot that every step rewrites.
+The Parameter Selection card has three modes. In live mode every step runs with the card's values.
+In assign mode the card's values are written to the selected runs' ``GuPPyAssignedParameters.json``
+and no step runs. In assigned mode every step reads each selected run's parameters from that file.
+The file is written only by assigning, so it stays apart from the ``GuPPyParamtersUsed.json``
+provenance snapshot that every step rewrites.
 """
 
 import json
@@ -13,6 +14,7 @@ from guppy.utils.utils import parse_run_name, select_run_folders
 
 ASSIGNED_PARAMETERS_FILENAME = "GuPPyAssignedParameters.json"
 LIVE_MODE = "live"
+ASSIGN_MODE = "assign"
 ASSIGNED_MODE = "assigned"
 
 # Recorded per run folder by the steps that act on it, not chosen by the user.
@@ -97,7 +99,8 @@ def split_by_assigned_parameters(*, inputParameters: dict[str, object]) -> list[
     In live mode (``parameter_mode`` absent or ``"live"``) the card's parameters apply to every
     selected run and ``inputParameters`` is returned unchanged. In assigned mode the selected
     runs are grouped by their assigned parameters, and each group gets a copy restricted to its
-    sessions and runs, with its assigned parameters in place of the card's.
+    sessions and runs, with its assigned parameters in place of the card's. No step runs in
+    assign mode.
 
     Parameters
     ----------
@@ -113,11 +116,19 @@ def split_by_assigned_parameters(*, inputParameters: dict[str, object]) -> list[
     Raises
     ------
     ValueError
-        When a selected run has no assigned parameters, or when Combine Data would merge runs
-        that share a run name but were assigned different parameters.
+        When the card is in assign mode, when a selected run has no assigned parameters, or
+        when Combine Data would merge runs that share a run name but were assigned different
+        parameters.
     """
-    if inputParameters.get("parameter_mode", LIVE_MODE) == LIVE_MODE:
+    parameter_mode = inputParameters.get("parameter_mode", LIVE_MODE)
+    if parameter_mode == LIVE_MODE:
         return [inputParameters]
+    if parameter_mode == ASSIGN_MODE:
+        raise ValueError(
+            "Steps do not run while the Parameter Selection card is set to Assign to Runs. Switch it to "
+            "Run From Assignments to run the selected runs with their assigned parameters, or to Live From "
+            "Card to run them with the card's values."
+        )
 
     groups = {}
     unassigned = []
@@ -133,9 +144,8 @@ def split_by_assigned_parameters(*, inputParameters: dict[str, object]) -> list[
     if unassigned:
         listed = "\n".join(unassigned)
         raise ValueError(
-            f"The card is set to use assigned parameters, but these runs have none assigned:\n{listed}\n"
-            "Select them under Output Folder Selection and press 'Assign to Selected Runs', or switch "
-            "the card back to its own parameters."
+            f"The card is set to Run From Assignments, but these runs have no parameters assigned:\n{listed}\n"
+            "Assign them in Assign to Runs, or switch the card to Live From Card."
         )
     _validate_combined_runs_share_parameters(groups=list(groups.values()))
 

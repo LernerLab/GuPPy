@@ -101,6 +101,12 @@ class TestSplitByAssignedParameters:
 
         assert split_by_assigned_parameters(inputParameters=input_parameters) == [input_parameters]
 
+    def test_assign_mode_refuses_to_run(self, input_parameters):
+        input_parameters["parameter_mode"] = "assign"
+
+        with pytest.raises(ValueError, match="Steps do not run"):
+            split_by_assigned_parameters(inputParameters=input_parameters)
+
     def test_missing_mode_counts_as_live(self, input_parameters):
         del input_parameters["parameter_mode"]
 
@@ -124,7 +130,7 @@ class TestSplitByAssignedParameters:
     def test_unassigned_runs_raise_naming_each(self, sessions, input_parameters):
         _write_assigned(sessions["a_default"], {"timeForLightsTurnOn": 1.0, "combine_data": False})
 
-        with pytest.raises(ValueError, match="have none assigned") as error:
+        with pytest.raises(ValueError, match="have no parameters assigned") as error:
             split_by_assigned_parameters(inputParameters=input_parameters)
 
         assert str(sessions["a_long_drop"]) in str(error.value)

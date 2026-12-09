@@ -11,18 +11,20 @@ import panel as pn
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
 from .tile_toggle import (
+    ASSIGN_PARAMETERS_TILE,
     ASSIGNED_PARAMETERS_TILE,
-    CARD_PARAMETERS_TILE,
     DANDI_ARCHIVE_TILE,
+    LIVE_PARAMETERS_TILE,
     LOCAL_FOLDER_TILE,
     tile_toggle_stylesheet,
 )
 from ..extractors import find_session_folders
 from ..orchestration.assigned_parameters import (
+    ASSIGN_MODE,
     ASSIGNED_MODE,
-    ASSIGNED_PARAMETERS_FILENAME,
     LIVE_MODE,
     assign_parameters,
+    read_assigned_parameters,
     unassign_parameters,
 )
 from ..orchestration.save_parameters import build_analysis_parameters
@@ -38,6 +40,7 @@ from ..utils.utils import (
     discover_run_folders,
     is_group_folder,
     legacy_run_folders,
+    output_label_under,
     parse_run_name,
     run_directory_root,
     run_folder_for_run,
@@ -914,22 +917,20 @@ class ParameterForm:
         # whoever opens GuPPy next.
         self.parameter_mode = pn.widgets.RadioButtonGroup(
             name="Parameter Source",
-            options={"This Card": LIVE_MODE, "Assigned to Each Run": ASSIGNED_MODE},
+            options={"Live From Card": LIVE_MODE, "Assign to Runs": ASSIGN_MODE, "Run From Assignments": ASSIGNED_MODE},
             value=LIVE_MODE,
             sizing_mode="stretch_width",
-            stylesheets=[tile_toggle_stylesheet(tiles=[CARD_PARAMETERS_TILE, ASSIGNED_PARAMETERS_TILE])],
+            stylesheets=[
+                tile_toggle_stylesheet(tiles=[LIVE_PARAMETERS_TILE, ASSIGN_PARAMETERS_TILE, ASSIGNED_PARAMETERS_TILE])
+            ],
         )
-        self.parameter_mode_note = pn.pane.Markdown(
-            "Select runs under Output Folder Selection, set the values below, and press "
-            "Assign to Selected Runs. Repeat for each set of runs, then select them all and run "
-            "the steps. Selecting assigned runs loads their parameters into this card.",
-            sizing_mode="stretch_width",
-            css_classes=["small"],
-        )
+
+        self.load_assignment_file = pn.widgets.FileInput(accept=".json", width=320)
+        self.load_assignment_file.param.watch(self._load_parameters_from_file, "value")
         self.assign_button = pn.widgets.Button(
             name="Assign to Selected Runs",
             button_type="primary",
-            icon="list-check",
+            icon="device-floppy",
             width=220,
             description="Saves the values on this card as the parameters of every run selected under Output Folder Selection.",
         )
@@ -938,14 +939,47 @@ class ParameterForm:
             name="Unassign Selected Runs",
             button_type="primary",
             button_style="outline",
-            icon="eraser",
+            icon="trash",
             width=220,
             description="Removes the assigned parameters from every run selected under Output Folder Selection.",
         )
         self.unassign_button.on_click(self._unassign_selected_runs)
-        self.assignment_controls = pn.Column(
-            self.parameter_mode_note,
+        self.assign_controls = pn.Column(
+            pn.pane.Markdown(
+                "Set the values below, select runs under Output Folder Selection, and press Assign to "
+                "Selected Runs. Repeat for each set of runs. The steps are turned off while you assign; "
+                "switch to Run From Assignments to run them.",
+                sizing_mode="stretch_width",
+                css_classes=["small"],
+            ),
+            pn.Row(
+                pn.pane.Markdown(
+                    "Start from saved parameters: load any `GuPPyAssignedParameters.json` or "
+                    "`GuPPyParamtersUsed.json` on disk.",
+                    css_classes=["small"],
+                    sizing_mode="stretch_width",
+                ),
+                self.load_assignment_file,
+                sizing_mode="stretch_width",
+                styles={"align-items": "center"},
+            ),
             pn.Row(self.assign_button, self.unassign_button),
+            sizing_mode="stretch_width",
+            visible=False,
+        )
+
+        self.assignments_table = pn.widgets.Tabulator(
+            pd.DataFrame(), disabled=True, show_index=False, sizing_mode="stretch_width", layout="fit_data_table"
+        )
+        self.assignments_view = pn.Column(
+            pn.pane.Markdown(
+                "Each selected run is analyzed with the parameters assigned to it. The table lists the "
+                "selected runs and the parameters that differ between them; the card shows the parameters "
+                "they share and is locked. Switch to Assign to Runs to change an assignment.",
+                sizing_mode="stretch_width",
+                css_classes=["small"],
+            ),
+            self.assignments_table,
             sizing_mode="stretch_width",
             visible=False,
         )
@@ -955,7 +989,8 @@ class ParameterForm:
                 "Read by Steps 2 to 5", sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"]
             ),
             self.parameter_mode,
-            self.assignment_controls,
+            self.assign_controls,
+            self.assignments_view,
             sizing_mode="stretch_width",
             styles=SECTION_STYLES,
         )
@@ -1690,9 +1725,50 @@ class ParameterForm:
         return inputParameters
 
     def _on_parameter_mode_change(self, event: object) -> None:
-        """Show the assignment controls in assigned mode and reload the selected runs' parameters."""
-        self.assignment_controls.visible = event.new == ASSIGNED_MODE
+        """Show the mode's controls, lock the card while running from assignments, and refresh it."""
+        self.assign_controls.visible = event.new == ASSIGN_MODE
+        self.assignments_view.visible = event.new == ASSIGNED_MODE
+        # Parallel Execution changes only speed, so it stays editable in every mode.
+        for widget in self.individual_parameters.select(pn.widgets.Widget):
+            if widget is not self.numberOfCores:
+                widget.disabled = event.new == ASSIGNED_MODE
         self._load_parameters_from_selected_runs(None)
+
+    def _load_parameters_from_file(self, event: object) -> None:
+        """Load the parameters of a saved parameters JSON the user picked from disk into the card."""
+        if not self.load_assignment_file.value:
+            return
+        self.setInputParameters(json.loads(self.load_assignment_file.value.decode("utf-8")))
+        self._notify("info", f"Loaded the parameters in {self.load_assignment_file.filename}.")
+
+    def _show_assignments(self) -> None:
+        """List the selected runs' assignments and load the parameters they share into the card."""
+        run_folders = [
+            run_folder for run_folder in (self.outputs_selector.value or []) if not is_group_folder(run_folder)
+        ]
+        assignments = {run_folder: read_assigned_parameters(run_folder=run_folder) for run_folder in run_folders}
+        assigned = [parameters for parameters in assignments.values() if parameters is not None]
+        keys = list(dict.fromkeys(key for parameters in assigned for key in parameters))
+
+        def encoded(parameters: dict[str, object], key: str) -> str:
+            # Compared as JSON so NaN peak-window entries compare equal.
+            return json.dumps(parameters.get(key))
+
+        differing = [key for key in keys if len({encoded(parameters, key) for parameters in assigned}) > 1]
+        rows = []
+        for run_folder, parameters in assignments.items():
+            row = {
+                "Run": output_label_under(path=run_folder, root=self.output_root_folder),
+                "Assigned": "Yes" if parameters is not None else "No",
+            }
+            for key in differing:
+                row[key] = "" if parameters is None else encoded(parameters, key)
+            rows.append(row)
+        self.assignments_table.value = pd.DataFrame(rows, columns=["Run", "Assigned", *differing])
+        self.assignments_table.visible = bool(rows)
+        if assigned:
+            shared = {key: assigned[0][key] for key in keys if key not in differing}
+            self.setInputParameters(shared)
 
     def _assign_to_selected_runs(self, event: object = None) -> None:
         """Assign the card's values to every run selected under Output Folder Selection."""
@@ -1792,20 +1868,24 @@ class ParameterForm:
             self.comparison_df_widget.value = saved if len(saved) else _blank_comparison_rows(1)
 
     def _load_parameters_from_selected_runs(self, event: object) -> None:
-        """Reload analysis parameters from the saved JSON of the selected output run(s).
+        """Reload the card from the selected output run(s), as the parameter mode calls for.
 
-        Fired when the individual-analysis output selector or the parameter mode changes.
-        Lets a user resume a run (e.g. relaunch and run steps 3–4) without the form's
-        defaults silently overwriting the parameters the earlier steps used. In assigned
-        mode the runs' assigned parameters are loaded instead of the parameters they last
-        ran with. The parameters are applied only if every selected run with a saved file
-        agrees; conflicting files are left for the user to reconcile.
+        Fired when the individual-analysis output selector or the parameter mode changes. In
+        live mode the card loads the parameters the selected runs last ran with, so a user can
+        resume a run without the form's defaults silently overwriting them; they are applied
+        only if every selected run with a saved file agrees. In assign mode the card is left as
+        it is. When running from assignments the selected runs' assignments are listed and the
+        parameters they share are loaded into the card.
         """
-        assigned = self.parameter_mode.value == ASSIGNED_MODE
-        filename = ASSIGNED_PARAMETERS_FILENAME if assigned else "GuPPyParamtersUsed.json"
+        if self.parameter_mode.value == ASSIGN_MODE:
+            return
+        if self.parameter_mode.value == ASSIGNED_MODE:
+            self._show_assignments()
+            return
+
         saved = []
         for run_folder in self.outputs_selector.value or []:
-            json_path = Path(run_folder) / filename
+            json_path = Path(run_folder) / "GuPPyParamtersUsed.json"
             if json_path.exists():
                 with json_path.open() as parameters_file:
                     saved.append(json.load(parameters_file))
@@ -1823,16 +1903,13 @@ class ParameterForm:
         if any(signature(params) != signature(reference) for params in saved[1:]):
             self._notify(
                 "warning",
-                f"Selected output runs have different {'assigned' if assigned else 'saved'} parameters; "
-                "the form was left unchanged. Select runs that share parameters to auto-load them.",
+                "Selected output runs have different saved parameters; the form was left unchanged. "
+                "Select runs that share parameters to auto-load them.",
             )
             return
 
         self.setInputParameters(reference)
-        if assigned:
-            self._notify("info", "Loaded the assigned parameters of the selected output run(s).")
-        else:
-            self._notify("info", "Loaded parameters from the selected output run(s).")
+        self._notify("info", "Loaded parameters from the selected output run(s).")
 
     @staticmethod
     def _notify(level: str, message: str) -> None:

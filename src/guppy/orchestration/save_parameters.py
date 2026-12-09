@@ -187,7 +187,7 @@ def save_parameters(
 
     For every session listed under ``inputParameters['session_folders']`` the
     configuration is written into each output directory selected by the
-    ``selected_runs`` filter. When the card is set to use assigned parameters, each
+    ``selected_runs`` filter. When the card is set to Run From Assignments, each
     output directory is written with the parameters assigned to it. When a session has
     no output directories yet (e.g. parameters are saved before Label Stores (Step 1)
     creates any output directories), the file is written into the output base
