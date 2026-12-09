@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 import os
@@ -10,8 +11,26 @@ import panel as pn
 
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
-from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
+from .header import LOGO_VIOLET
+from .store_labeling_instructions import SESSION_LIST_STYLE, SESSIONS_PREVIEWED
+from .tile_toggle import (
+    ASSIGN_PARAMETERS_TILE,
+    ASSIGNED_PARAMETERS_TILE,
+    DANDI_ARCHIVE_TILE,
+    LIVE_PARAMETERS_TILE,
+    LOCAL_FOLDER_TILE,
+    tile_toggle_stylesheet,
+)
 from ..extractors import find_session_folders
+from ..orchestration.assigned_parameters import (
+    ASSIGN_MODE,
+    ASSIGNED_MODE,
+    LIVE_MODE,
+    assign_parameters,
+    read_assigned_parameters,
+    unassign_parameters,
+)
+from ..orchestration.save_parameters import build_analysis_parameters
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
 from ..utils.input_folder_selections import (
@@ -24,6 +43,7 @@ from ..utils.utils import (
     discover_run_folders,
     is_group_folder,
     legacy_run_folders,
+    output_label_under,
     parse_run_name,
     run_directory_root,
     run_folder_for_run,
@@ -215,6 +235,7 @@ class ParameterForm:
         self.files_1.param.watch(self._on_sessions_changed, "value")
         self.run_names_for_all_sessions.param.watch(self._on_run_names_for_all_sessions_change, "value")
         self.outputs_selector.param.watch(self._load_parameters_from_selected_runs, "value")
+        self.parameter_mode.param.watch(self._on_parameter_mode_change, "value")
         self.same_root_checkbox.param.watch(self._on_same_root_toggled, "value")
         self.output_root_selector.param.watch(self._on_output_location_changed, "value")
         self.input_root_selector.param.watch(self._on_input_root_folder_changed, "value")
@@ -895,7 +916,102 @@ class ParameterForm:
             collapsed=True,
         )
 
-        self.widget = pn.Column(self.individual_parameters)
+        # Not remembered across launches: a mode that quietly ignores the card would surprise
+        # whoever opens GuPPy next.
+        self.parameter_mode = pn.widgets.RadioButtonGroup(
+            name="Parameter Source",
+            options={"Live From Card": LIVE_MODE, "Assign to Runs": ASSIGN_MODE, "Run From Assignments": ASSIGNED_MODE},
+            value=LIVE_MODE,
+            sizing_mode="stretch_width",
+            stylesheets=[
+                tile_toggle_stylesheet(tiles=[LIVE_PARAMETERS_TILE, ASSIGN_PARAMETERS_TILE, ASSIGNED_PARAMETERS_TILE])
+            ],
+        )
+
+        self.load_assignment_file = pn.widgets.FileInput(accept=".json", width=320)
+        self.load_assignment_file.param.watch(self._load_parameters_from_file, "value")
+        self.assign_button = pn.widgets.Button(
+            name="Assign to Selected Runs",
+            button_type="primary",
+            icon="device-floppy",
+            width=220,
+            description="Saves the values on this card as the parameters of every run selected under Output Folder Selection.",
+        )
+        self.assign_button.on_click(self._assign_to_selected_runs)
+        self.unassign_button = pn.widgets.Button(
+            name="Unassign Selected Runs",
+            button_type="primary",
+            button_style="outline",
+            icon="trash",
+            width=220,
+            description="Removes the assigned parameters from every run selected under Output Folder Selection.",
+        )
+        self.unassign_button.on_click(self._unassign_selected_runs)
+        self.assign_controls = pn.Column(
+            pn.pane.Markdown(
+                "Set the values below, select runs under Output Folder Selection, and press Assign to "
+                "Selected Runs. Repeat for each set of runs. The steps are turned off while you assign; "
+                "switch to Run From Assignments to run them.",
+                sizing_mode="stretch_width",
+                css_classes=["small"],
+            ),
+            pn.Row(
+                pn.pane.Markdown(
+                    "Start from saved parameters: load any `GuPPyAssignedParameters.json` or "
+                    "`GuPPyParamtersUsed.json` on disk.",
+                    css_classes=["small"],
+                    sizing_mode="stretch_width",
+                ),
+                self.load_assignment_file,
+                sizing_mode="stretch_width",
+                styles={"align-items": "center"},
+            ),
+            pn.Row(self.assign_button, self.unassign_button),
+            sizing_mode="stretch_width",
+            visible=False,
+        )
+
+        self.assignments_summary = pn.pane.Markdown(
+            sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"]
+        )
+        self.runs_table = pn.pane.HTML(sizing_mode="stretch_width")
+        self.all_parameters_table = pn.pane.HTML(sizing_mode="stretch_width")
+        self.all_parameters_view = pn.WidgetBox(
+            pn.pane.Markdown("### All Parameters", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.Markdown(
+                "Highlighted values differ between sets.",
+                sizing_mode="stretch_width",
+                styles={"margin-top": "0"},
+                css_classes=["small"],
+            ),
+            self.all_parameters_table,
+            sizing_mode="stretch_width",
+            styles=SECTION_STYLES,
+        )
+        self.assignments_view = pn.Column(
+            pn.WidgetBox(
+                pn.pane.Markdown("### Runs", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+                self.assignments_summary,
+                self.runs_table,
+                sizing_mode="stretch_width",
+                styles=SECTION_STYLES,
+            ),
+            self.all_parameters_view,
+            sizing_mode="stretch_width",
+            visible=False,
+        )
+        self.parameter_source_param_wd = pn.WidgetBox(
+            pn.pane.Markdown("### Parameter Source", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.Markdown(
+                "Read by Steps 2 to 5", sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"]
+            ),
+            self.parameter_mode,
+            self.assign_controls,
+            sizing_mode="stretch_width",
+            styles=SECTION_STYLES,
+        )
+
+        self.widget = pn.Column(self.parameter_source_param_wd, self.assignments_view, self.individual_parameters)
         self.individual = pn.Card(
             self.widget, title="Parameter Selection", styles=self.styles, sizing_mode="stretch_width", collapsed=True
         )
@@ -1620,8 +1736,178 @@ class ParameterForm:
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
             "selected_group_folders": list(self.group_folders_selector.value or []),
             "selected_runs": self._collect_selected_runs(),
+            "parameter_mode": self.parameter_mode.value,
         }
         return inputParameters
+
+    def _on_parameter_mode_change(self, event: object) -> None:
+        """Show the mode's controls, swap the card's widgets for the assignments when running from them."""
+        self.assign_controls.visible = event.new == ASSIGN_MODE
+        self.assignments_view.visible = event.new == ASSIGNED_MODE
+        # The widgets hold one value each, which is wrong for any parameter the runs disagree on.
+        self.individual_parameters.visible = event.new != ASSIGNED_MODE
+        self._load_parameters_from_selected_runs(None)
+
+    def _load_parameters_from_file(self, event: object) -> None:
+        """Load the parameters of a saved parameters JSON the user picked from disk into the card."""
+        if not self.load_assignment_file.value:
+            return
+        self.setInputParameters(json.loads(self.load_assignment_file.value.decode("utf-8")))
+        self._notify("info", f"Loaded the parameters in {self.load_assignment_file.filename}.")
+
+    def _show_assignments(self) -> None:
+        """Compare the assignments of the selected runs in one table, one column per distinct set."""
+        run_folders = [
+            run_folder for run_folder in (self.outputs_selector.value or []) if not is_group_folder(run_folder)
+        ]
+        unassigned = []
+        sets = {}
+        for run_folder in run_folders:
+            assigned = read_assigned_parameters(run_folder=run_folder)
+            if assigned is None:
+                unassigned.append(run_folder)
+                continue
+            # Compared as JSON so NaN peak-window entries compare equal.
+            signature = json.dumps(assigned, sort_keys=True)
+            sets.setdefault(signature, {"parameters": assigned, "run_folders": []})["run_folders"].append(run_folder)
+        sets = list(sets.values())
+        keys = list(dict.fromkeys(key for assignment in sets for key in assignment["parameters"]))
+        differing = [
+            key for key in keys if len({json.dumps(assignment["parameters"].get(key)) for assignment in sets}) > 1
+        ]
+
+        if not run_folders:
+            self.assignments_summary.object = "Select runs under Output Folder Selection to see their assignments."
+        else:
+            self.assignments_summary.object = (
+                f"{len(run_folders)} selected run{'' if len(run_folders) == 1 else 's'}, "
+                f"{len(sets)} set{'' if len(sets) == 1 else 's'}"
+            )
+
+        unassigned_note = ""
+        if unassigned:
+            unassigned_note = (
+                f'<p style="color: #B02A37; margin: 0 0 8px;">Not assigned, so steps will refuse to start: '
+                f"{html.escape(', '.join(self._run_label(run_folder=run_folder) for run_folder in unassigned))}</p>"
+            )
+        self.all_parameters_view.visible = bool(sets)
+        if not sets:
+            self.runs_table.object = unassigned_note
+            return
+        self.runs_table.object = (
+            SESSION_LIST_STYLE
+            + unassigned_note
+            + self._comparison_table(sets=sets, keys=[], differing=differing, with_runs=True)
+        )
+        self.all_parameters_table.object = self._comparison_table(
+            sets=sets, keys=keys, differing=differing, with_runs=False
+        )
+
+    def _run_label(self, *, run_folder: str) -> str:
+        return output_label_under(path=run_folder, root=self.output_root_folder)
+
+    def _run_list(self, *, run_folders: list[str]) -> str:
+        """List run folders on a muted line, the first few shown and the rest behind a toggle."""
+        names = [html.escape(self._run_label(run_folder=run_folder)) for run_folder in run_folders]
+        if len(names) <= SESSIONS_PREVIEWED:
+            return f'<div class="session-list">{"<br>".join(names)}</div>'
+        preview = f"{', '.join(names[:SESSIONS_PREVIEWED])}, and {len(names) - SESSIONS_PREVIEWED} more"
+        return (
+            '<details class="session-list"><summary>'
+            f'<span class="preview">{preview}</span>'
+            '<span class="toggle"><span class="closed">Show all</span><span class="opened">Hide</span></span>'
+            f'</summary><p>{"<br>".join(names)}</p></details>'
+        )
+
+    def _comparison_table(self, *, sets: list[dict], keys: list[str], differing: list[str], with_runs: bool) -> str:
+        """Lay out ``keys`` as rows under the card's section headings, one column per assignment set."""
+        entries = self._parameter_widget_and_section()
+        cell = "padding: 5px 10px; border-bottom: 1px solid #E3E5E8; vertical-align: top;"
+        header_cells = ""
+        for number, assignment in enumerate(sets, start=1):
+            count = len(assignment["run_folders"])
+            runs = self._run_list(run_folders=assignment["run_folders"]) if with_runs else ""
+            header_cells += (
+                f'<th style="{cell} text-align: left; font-weight: 600; border-bottom: 1px solid #C8CCD0;">'
+                f'Set {number} <span style="font-weight: 400; color: #5F6368;">'
+                f'({count} run{"" if count == 1 else "s"})</span>'
+                f'<div style="font-weight: 400; margin-top: 2px;">{runs}</div></th>'
+            )
+        set_width = f"{66 / len(sets):.2f}%"
+        columns = (
+            '<colgroup><col style="width: 34%;">' + f'<col style="width: {set_width};">' * len(sets) + "</colgroup>"
+        )
+        rows = [f'<tr><th style="{cell} border-bottom: 1px solid #C8CCD0;"></th>{header_cells}</tr>']
+        current_section = None
+        for key in keys:
+            label, _, section = entries[key]
+            if section != current_section:
+                rows.append(
+                    f'<tr><td colspan="{len(sets) + 1}" style="padding: 10px 10px 4px; font-weight: 600;">'
+                    f"{html.escape(section)}</td></tr>"
+                )
+                current_section = section
+            value_style = f"color: {LOGO_VIOLET}; font-weight: 600;" if key in differing and len(sets) > 1 else ""
+            values = "".join(
+                f'<td style="{cell} {value_style}">'
+                f"{html.escape(self._display_value(key=key, value=assignment['parameters'].get(key)))}</td>"
+                for assignment in sets
+            )
+            rows.append(f'<tr><td style="{cell} color: #5F6368;">{html.escape(label)}</td>{values}</tr>')
+        return f'<table style="border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 13px;">{columns}{"".join(rows)}</table>'
+
+    def _parameter_widget_and_section(self) -> dict[str, tuple[str, pn.widgets.Widget | None, str]]:
+        """Map each assigned key to its card label, backing widget, and the section it sits in."""
+        section_of_widget = {}
+        for section in self.individual_parameters.objects:
+            title = section.objects[0].object.removeprefix("### ")
+            for widget in section.select(pn.widgets.Widget):
+                section_of_widget[id(widget)] = title
+        section_of_widget[id(self.combine_data)] = "Input Folder Selection"
+
+        entries = {
+            key: (widget.name, widget, section_of_widget[id(widget)])
+            for key, widget in self._scalar_parameter_widgets().items()
+        }
+        peak_section = section_of_widget[id(self.df_widget)]
+        comparison_section = section_of_widget[id(self.comparison_df_widget)]
+        entries["peak_startPoint"] = ("Peak Start Times (s)", None, peak_section)
+        entries["peak_endPoint"] = ("Peak End Times (s)", None, peak_section)
+        entries["psthComparisonsA"] = ("Comparison Event A", None, comparison_section)
+        entries["psthComparisonsB"] = ("Comparison Event B", None, comparison_section)
+        return entries
+
+    def _display_value(self, *, key: str, value: object) -> str:
+        """Show an assigned value as the card would, using an option's name where it has one."""
+        widget = self._parameter_widget_and_section()[key][1]
+        if isinstance(value, list):
+            return ", ".join("" if isinstance(item, float) and np.isnan(item) else str(item) for item in value)
+        if widget is not None and isinstance(getattr(widget, "options", None), dict):
+            names = {option_value: name for name, option_value in widget.options.items()}
+            return str(names.get(value, value))
+        return str(value)
+
+    def _assign_to_selected_runs(self, event: object = None) -> None:
+        """Assign the card's values to every run selected under Output Folder Selection."""
+        try:
+            inputParameters = self.getInputParameters()
+            run_folders = assign_parameters(
+                inputParameters=inputParameters,
+                analysis_parameters=build_analysis_parameters(inputParameters=inputParameters),
+            )
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self._notify("info", f"Assigned this card's parameters to {len(run_folders)} run(s).")
+
+    def _unassign_selected_runs(self, event: object = None) -> None:
+        """Remove the assigned parameters from every run selected under Output Folder Selection."""
+        try:
+            run_folders = unassign_parameters(inputParameters=self.getInputParameters())
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self._notify("info", f"Removed the assigned parameters from {len(run_folders)} run(s).")
 
     def _scalar_parameter_widgets(self) -> dict[str, pn.widgets.Widget]:
         """Map each scalar analysis-parameter key to the widget whose ``.value`` holds it.
@@ -1699,17 +1985,23 @@ class ParameterForm:
             self.comparison_df_widget.value = saved if len(saved) else _blank_comparison_rows(1)
 
     def _load_parameters_from_selected_runs(self, event: object) -> None:
-        """Reload analysis parameters from the saved JSON of the selected output run(s).
+        """Reload the card from the selected output run(s), as the parameter mode calls for.
 
-        Fired when the individual-analysis output selector changes. Lets a user
-        resume a run (e.g. relaunch and run steps 3–4) without the form's
-        defaults silently overwriting the parameters the earlier steps used.
-        When several runs are selected the parameters are applied only if every
-        run with a saved snapshot agrees; conflicting snapshots are left for the
-        user to reconcile.
+        Fired when the individual-analysis output selector or the parameter mode changes. In
+        live mode the card loads the parameters the selected runs last ran with, so a user can
+        resume a run without the form's defaults silently overwriting them; they are applied
+        only if every selected run with a saved file agrees. In assign mode the card is left as
+        it is. When running from assignments the selected runs' assignments are listed and the
+        parameters they share are loaded into the card.
         """
+        if self.parameter_mode.value == ASSIGN_MODE:
+            return
+        if self.parameter_mode.value == ASSIGNED_MODE:
+            self._show_assignments()
+            return
+
         saved = []
-        for run_folder in event.new or []:
+        for run_folder in self.outputs_selector.value or []:
             json_path = Path(run_folder) / "GuPPyParamtersUsed.json"
             if json_path.exists():
                 with json_path.open() as parameters_file:

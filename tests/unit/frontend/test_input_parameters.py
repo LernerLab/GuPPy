@@ -9,6 +9,7 @@ import pandas as pd
 import panel as pn
 import pytest
 
+from guppy.frontend.header import LOGO_VIOLET
 from guppy.frontend.input_parameters import (
     ParameterForm,
     _table_heading,
@@ -18,6 +19,10 @@ from guppy.frontend.tile_toggle import (
     DANDI_ARCHIVE_TILE,
     LOCAL_FOLDER_TILE,
     tile_toggle_stylesheet,
+)
+from guppy.orchestration.assigned_parameters import (
+    ASSIGNED_PARAMETERS_FILENAME,
+    read_assigned_parameters,
 )
 from guppy.settings import remember_root_folders, remembered_root_folders
 from guppy.utils.utils import (
@@ -1861,3 +1866,194 @@ class TestSavedSelections:
         bare_parameter_form.source_mode.value = "local"
         assert bare_parameter_form.load_selection_row.visible is True
         assert bare_parameter_form.save_selection_row.visible is True
+
+
+# What Assign to Selected Runs writes: the saved keys without the ones each step records itself.
+ASSIGNED_PARAMETERS = {
+    key: value
+    for key, value in SAVED_PARAMETERS.items()
+    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod"}
+}
+
+
+@pytest.fixture
+def assigned_runs(bare_parameter_form, tmp_path, output_root_folder):
+    """Two sessions whose ``default`` runs ran with timeForLightsTurnOn 2 and 3, each ready to be selected."""
+    sessions = []
+    run_folders = []
+    for name, time_for_lights_turn_on in (("sessionA", 2), ("sessionB", 3)):
+        session = tmp_path / name
+        session.mkdir()
+        run_folder = _write_run_with_parameters(
+            session,
+            "default",
+            {**SAVED_PARAMETERS, "timeForLightsTurnOn": time_for_lights_turn_on},
+            output_root_folder=output_root_folder,
+            input_root_folder=tmp_path,
+        )
+        # storesList.csv must exist so select_run_folders accepts the run name.
+        (Path(run_folder) / "storesList.csv").touch()
+        sessions.append(str(session))
+        run_folders.append(run_folder)
+    return {"sessions": sessions, "run_folders": run_folders}
+
+
+class TestAssignedParameterMode:
+    def test_starts_in_live_mode_with_mode_controls_hidden(self, parameter_form):
+        assert parameter_form.parameter_mode.value == "live"
+        assert parameter_form.assign_controls.visible is False
+        assert parameter_form.assignments_view.visible is False
+        assert parameter_form.getInputParameters()["parameter_mode"] == "live"
+
+    def test_assign_mode_shows_assign_controls_and_leaves_card_editable(self, parameter_form):
+        parameter_form.parameter_mode.value = "assign"
+
+        assert parameter_form.assign_controls.visible is True
+        assert parameter_form.assignments_view.visible is False
+        assert parameter_form.timeForLightsTurnOn.disabled is False
+
+    def test_assigned_mode_hides_the_card_widgets(self, parameter_form):
+        parameter_form.parameter_mode.value = "assigned"
+
+        assert parameter_form.assignments_view.visible is True
+        assert parameter_form.individual_parameters.visible is False
+
+    def test_returning_to_live_mode_shows_the_card_widgets(self, parameter_form):
+        parameter_form.parameter_mode.value = "assigned"
+
+        parameter_form.parameter_mode.value = "live"
+
+        assert parameter_form.individual_parameters.visible is True
+
+    def test_assign_button_writes_the_card_to_every_selected_run(self, bare_parameter_form, assigned_runs):
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+        bare_parameter_form.parameter_mode.value = "assign"
+        bare_parameter_form.timeForLightsTurnOn.value = 9
+
+        bare_parameter_form.assign_button.clicks += 1
+
+        for run_folder in assigned_runs["run_folders"]:
+            assert read_assigned_parameters(run_folder=run_folder)["timeForLightsTurnOn"] == 9
+
+    def test_unassign_button_removes_the_assigned_parameters(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+        bare_parameter_form.parameter_mode.value = "assign"
+
+        bare_parameter_form.unassign_button.clicks += 1
+
+        for run_folder in assigned_runs["run_folders"]:
+            assert read_assigned_parameters(run_folder=run_folder) is None
+
+    def test_assign_mode_does_not_load_selected_runs(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+                json.dumps({**ASSIGNED_PARAMETERS, "timeForLightsTurnOn": 11})
+            )
+        bare_parameter_form.parameter_mode.value = "assign"
+        default_time = bare_parameter_form.timeForLightsTurnOn.value
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        assert bare_parameter_form.timeForLightsTurnOn.value == default_time
+
+    def test_loading_a_parameters_file_fills_the_card(self, parameter_form):
+        parameter_form.parameter_mode.value = "assign"
+        parameter_form.load_assignment_file.filename = "GuPPyAssignedParameters.json"
+
+        parameter_form.load_assignment_file.value = json.dumps(
+            {**ASSIGNED_PARAMETERS, "timeForLightsTurnOn": 13}
+        ).encode()
+
+        assert parameter_form.timeForLightsTurnOn.value == 13
+
+    def test_assigned_mode_flags_unassigned_runs(self, bare_parameter_form, assigned_runs):
+        first_run, _ = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        runs = bare_parameter_form.runs_table.object
+        assert "Not assigned, so steps will refuse to start: sessionB/output_default</p>" in runs
+        assert "Set 1 " in runs
+        assert "Set 2 " not in runs
+        assert bare_parameter_form.assignments_summary.object == "2 selected runs, 1 set"
+
+    def test_assigned_mode_lists_each_sets_runs(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "IRWLS"})
+        )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        runs = bare_parameter_form.runs_table.object
+        assert "(1 run)</span>" in runs
+        assert runs.index("sessionA/output_default") < runs.index("Set 2 ") < runs.index("sessionB/output_default")
+        assert bare_parameter_form.assignments_summary.object == "2 selected runs, 2 sets"
+
+    def test_assigned_mode_highlights_values_that_differ(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "IRWLS"})
+        )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        parameters = bare_parameter_form.all_parameters_table.object
+        highlighted = f"color: {LOGO_VIOLET}; font-weight: 600;"
+        assert f'{highlighted}">OLS</td>' in parameters
+        assert f'{highlighted}">IRWLS</td>' in parameters
+        assert ">Control Channel Fitting</td>" in parameters
+        assert f'{highlighted}">True</td>' not in parameters
+
+    def test_long_run_lists_collapse_behind_show_all(self, bare_parameter_form, tmp_path, output_root_folder):
+        sessions = []
+        run_folders = []
+        for index in range(6):
+            session = tmp_path / f"session{index}"
+            session.mkdir()
+            run_folder = _write_run_with_parameters(
+                session, "default", SAVED_PARAMETERS, output_root_folder=output_root_folder, input_root_folder=tmp_path
+            )
+            (Path(run_folder) / "storesList.csv").touch()
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+            sessions.append(str(session))
+            run_folders.append(run_folder)
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = sessions
+
+        bare_parameter_form.outputs_selector.value = run_folders
+
+        runs = bare_parameter_form.runs_table.object
+        assert "session3/output_default, and 2 more</span>" in runs
+        assert '<span class="closed">Show all</span>' in runs
+
+    def test_identical_assignments_form_one_set(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        parameters = bare_parameter_form.all_parameters_table.object
+        assert "Set 2 " not in parameters
+        assert "(2 runs)</span>" in parameters
+        assert LOGO_VIOLET not in parameters
