@@ -47,6 +47,47 @@ from ..utils.validation import (
 
 logger = logging.getLogger(__name__)
 
+# Parameters that shape the member results a group averages: members computed with different
+# values produce PSTHs, trial bins or event sets that do not line up.
+GROUP_MUST_AGREE_KEYS = (
+    "nSecPrev",
+    "nSecPost",
+    "use_time_or_trials",
+    "bin_psth_trials",
+    "computeBinnedMetrics",
+    "binnedMetricsWidth",
+    "useTransientsAsEvents",
+    "timeInterval",
+)
+
+
+def _validate_member_parameters_agree_for_group(*, member_run_folders: list[str]) -> None:
+    """Refuse a group whose members were computed with different values of a must-agree parameter.
+
+    Parameters
+    ----------
+    member_run_folders : list of str
+        The group's member run directories, each holding a ``GuPPyParamtersUsed.json`` snapshot.
+
+    Raises
+    ------
+    ValueError
+        When two members recorded different values for a key in ``GROUP_MUST_AGREE_KEYS``.
+    """
+    recorded = {}
+    for run_folder in member_run_folders:
+        with (Path(run_folder) / "GuPPyParamtersUsed.json").open() as parameters_file:
+            recorded[run_folder] = json.load(parameters_file)
+    for key in GROUP_MUST_AGREE_KEYS:
+        values = {run_folder: parameters[key] for run_folder, parameters in recorded.items()}
+        if len(set(json.dumps(value) for value in values.values())) > 1:
+            listed = "\n".join(f"{run_folder}: {value}" for run_folder, value in values.items())
+            raise ValueError(
+                f"The group's members were computed with different values of '{key}', so their results "
+                f"cannot be averaged:\n{listed}\nRe-run Step 4 on the members with one value, or "
+                "split them into separate groups."
+            )
+
 
 def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: list[str]) -> None:
     """Check that every member run shares the same fiber (control/signal) store_ids.
@@ -395,11 +436,13 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     ------
     ValueError
         When the group holds no manifest, its members are unusable, the members
+        were computed with different values of a must-agree parameter, they
         disagree on their fiber recording sites, only some members hold a tonic or
         covariate-correlation result, or those results are not comparable across members.
     """
     member_run_folders = read_group_members(group_folder=group_folder)
     validate_group_member_run_folders(member_run_folders=member_run_folders)
+    _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
     _validate_fiber_recording_sites_consistent_for_group(member_run_folders=member_run_folders)
     tonic_sites = _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
     _validate_tonic_epochs_consistent_for_group(member_run_folders=member_run_folders, sites=tonic_sites)

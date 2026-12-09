@@ -8,6 +8,7 @@ from threading import Thread
 import panel as pn
 
 from .artifact_view import open_artifact_view
+from .assigned_parameters import ASSIGN_MODE
 from .export_nwb import run_export_nwb_step
 from .group_analysis import run_group_analysis_step
 from .group_labeling import orchestrate_group_labeling_page
@@ -447,6 +448,14 @@ def build_homepage(
     }
     sidebar.attach_callbacks(button_name_to_onclick_fn=button_name_to_onclick_fn)
     sidebar.add_to_template()
+
+    def _turn_steps_off_while_assigning(event: object) -> None:
+        # Assigning is setting parameters aside for later, so nothing runs until the card
+        # leaves Assign to Runs.
+        for button_name in button_name_to_onclick_fn:
+            getattr(sidebar, button_name).disabled = event.new == ASSIGN_MODE
+
+    parameter_form.parameter_mode.param.watch(_turn_steps_off_while_assigning, "value")
     parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
     parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
@@ -471,6 +480,7 @@ def build_homepage(
     template._widgets = {
         "files_1": parameter_form.files_1,
         "outputs_selector": parameter_form.outputs_selector,
+        "parameter_mode": parameter_form.parameter_mode,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
         "group_folders_selector": parameter_form.group_folders_selector,
@@ -480,6 +490,7 @@ def build_homepage(
         "statuses": sidebar.statuses,
         "results_buttons": sidebar.results_buttons,
         "page_area": page_area,
+        "sidebar": sidebar,
     }
 
     return template
