@@ -12,6 +12,7 @@ from guppy.extractors.detect_acquisition_formats import (
     _is_float,
     detect_acquisition_formats,
     detect_trace_formats,
+    find_session_folders,
 )
 from guppy_test_data import STUBBED_TESTING_DATA
 
@@ -225,3 +226,62 @@ def test_detect_trace_formats_finds_nothing_in_an_events_only_folder(tmp_path):
 
     assert detect_trace_formats(str(tmp_path)) == set()
     assert detect_acquisition_formats(str(tmp_path)) == {"csv"}
+
+
+# ---------------------------------------------------------------------------
+# find_session_folders
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def lab_tree(tmp_path):
+    """A lab folder mixing nested, flat, and shared layouts, plus folders the search must skip."""
+    for relative_path in [
+        "subject1/day1/recording.tsq",
+        "subject1/day2/recording.tsq",
+        "subject2_day1/recording.doric",
+        "shared/mouse3_day1/signal.csv",
+        "shared/mouse4_day1/data.ppd",
+        "nwb_session/session.NWB",
+        "subject1/day1/output_run1/z_score.csv",
+        "subject1/day1_output_run1/z_score.csv",
+        "drug_group/average.csv",
+        ".cache/stale.csv",
+        "notes/readme.txt",
+    ]:
+        file_path = tmp_path / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    return tmp_path
+
+
+class TestFindSessionFolders:
+    def test_finds_sessions_at_every_depth(self, lab_tree):
+        assert find_session_folders(folder_path=str(lab_tree)) == [
+            str(lab_tree / "nwb_session"),
+            str(lab_tree / "shared" / "mouse3_day1"),
+            str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_searches_below_a_subfolder_only(self, lab_tree):
+        assert find_session_folders(folder_path=str(lab_tree / "subject1")) == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+        ]
+
+    def test_never_returns_the_searched_folder(self, lab_tree):
+        (lab_tree / "session_table.csv").touch()
+        assert str(lab_tree) not in find_session_folders(folder_path=str(lab_tree))
+
+    def test_a_folder_with_sessions_below_it_is_not_a_session(self, lab_tree):
+        (lab_tree / "subject1" / "weights.csv").touch()
+        assert find_session_folders(folder_path=str(lab_tree / "subject1")) == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+        ]
+
+    def test_returns_nothing_below_a_session(self, lab_tree):
+        assert find_session_folders(folder_path=str(lab_tree / "subject2_day1")) == []

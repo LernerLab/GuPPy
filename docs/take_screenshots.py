@@ -497,7 +497,7 @@ def screenshot_label_stores(page: Page, tmp_path: Path) -> None:
     template = build_store_labeling_template(
         events=["Sample_Control_Channel", "Sample_Signal_Channel", "Sample_TTL"],
         flags=[],
-        folder_path=str(SAMPLE_DATA_DIR),
+        session_folders=[str(SAMPLE_DATA_DIR)],
         inputParameters={"input_root_folder": str(SAMPLE_DATA_DIR.parent), "output_root_folder": str(tmp_path)},
     )
     url = _serve(template)
@@ -525,7 +525,7 @@ def screenshot_data_selection(page: Page, tmp_path: Path) -> None:
     url = _serve(template)
     page.set_viewport_size(WIDE_VIEWPORT)
     page.goto(url)
-    page.get_by_text("Pick the sessions to analyze").first.wait_for()
+    page.get_by_text("Move the session folders to analyze").first.wait_for()
     page.wait_for_timeout(1000)
     page.screenshot(
         path=OUTPUT_DIR / "02_data_selection.png",

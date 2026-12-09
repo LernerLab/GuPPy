@@ -681,6 +681,37 @@ class NpmRecordingExtractor(CsvRecordingExtractor):
 
         return multiple_event_ttls
 
+    @classmethod
+    def store_signature(cls, folder_path: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """
+        Summarize what the session's store ids depend on, before the NPM configuration is chosen.
+
+        Two sessions with the same signature derive the same store ids under any choice of
+        timestamp column, time unit, and split events, so one NPM configuration and one
+        store labeling apply to both.
+
+        Parameters
+        ----------
+        folder_path : str
+            Path to the folder containing NPM CSV files.
+
+        Returns
+        -------
+        timestamp_column_options : tuple of str
+            The timestamp columns the session's data files offer.
+        store_ids : tuple of str
+            The sorted store ids derived with every event file that holds several TTL values split
+            into one store per value.
+        """
+        streams, _ = cls._decompose_streams(
+            folder_path=folder_path,
+            num_ch=DEFAULT_NUM_CHANNELS,
+            npm_timestamp_column_name=None,
+            npm_time_unit=None,
+            npm_split_events=cls.has_multiple_event_ttls(folder_path=folder_path),
+        )
+        return tuple(cls.timestamp_column_options(folder_path=folder_path)), tuple(sorted(streams))
+
     # function to decide indices of interleaved channels
     # in neurophotometrics data
     @classmethod
