@@ -580,14 +580,14 @@ def offer_label_stores_pages(*, sessions):
     return orchestrate
 
 
-def test_label_stores_shows_a_lone_session_under_the_steps_title(homepage, page_area, selected_session, monkeypatch):
+def test_label_stores_names_a_lone_page_by_the_step(homepage, page_area, selected_session, monkeypatch):
     monkeypatch.setattr(
         "guppy.orchestration.home.orchestrate_store_labeling_page", offer_label_stores_pages(sessions=["mouse_01"])
     )
 
     homepage._hooks["onclickLabelStores"]()
 
-    assert page_area.tabs._names == ["Home", "Label Stores — mouse_01"]
+    assert page_area.tabs._names == ["Home", "Label Stores"]
     assert page_area.tabs[1][0][0].object == "labels for mouse_01"
 
 
@@ -599,7 +599,7 @@ def test_label_stores_shows_every_session_in_one_tab(homepage, page_area, select
 
     homepage._hooks["onclickLabelStores"]()
 
-    assert page_area.tabs._names == ["Home", "Label Stores — 2 sessions"]
+    assert page_area.tabs._names == ["Home", "Label Stores"]
     assert page_area.tabs.active == 1
     session_tabs = page_area.tabs[1][0]
     assert isinstance(session_tabs, pn.Tabs)
@@ -854,13 +854,38 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
 
 
+class TestStepsOffWhileAssigning:
+    def test_assign_mode_turns_every_step_off(self, homepage):
+        sidebar = homepage._widgets["sidebar"]
+
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert sidebar.preprocess.disabled is True
+        assert sidebar.psth_computation.disabled is True
+        assert sidebar.export_nwb.disabled is True
+
+    def test_leaving_assign_mode_turns_steps_back_on(self, homepage):
+        sidebar = homepage._widgets["sidebar"]
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        homepage._widgets["parameter_mode"].value = "assigned"
+
+        assert sidebar.preprocess.disabled is False
+        assert sidebar.psth_computation.disabled is False
+
+
 class TestRunSteps2To4:
+    def test_assign_mode_turns_the_button_off(self, homepage):
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert homepage._widgets["sidebar"].run_steps_2_to_4.disabled is True
+
     def test_status_names_the_running_stage(self, homepage, selected_session, monkeypatch, capture_periodic):
         stage_set = threading.Event()
         release = threading.Event()
 
         def worker(params):
-            progress.set_stage("Preprocess · default (3 of 7)")
+            progress.set_stage("Preprocess (2 of 4)")
             stage_set.set()
             release.wait(timeout=3)
 
@@ -873,7 +898,7 @@ class TestRunSteps2To4:
         release.set()
         poll_until_stopped(capture_periodic)
 
-        assert "Running Preprocess · default (3 of 7)…" in message
+        assert "Running Preprocess (2 of 4)…" in message
 
     def test_failure_notification_names_the_failed_stage(
         self, homepage, selected_session, monkeypatch, capture_periodic
@@ -881,7 +906,7 @@ class TestRunSteps2To4:
         finished = threading.Event()
 
         def worker(params):
-            progress.set_stage("PSTH Computation · long_drop (6 of 7)")
+            progress.set_stage("PSTH Computation (4 of 4)")
             progress.fail("boom")
             finished.set()
 
@@ -893,7 +918,7 @@ class TestRunSteps2To4:
         assert finished.wait(timeout=3), "worker thread did not run"
         poll_until_stopped(capture_periodic)
 
-        assert captured == ["PSTH Computation · long_drop (6 of 7): boom"]
+        assert captured == ["PSTH Computation (4 of 4): boom"]
 
     def test_success_notifies_completion(self, homepage, selected_session, monkeypatch, capture_periodic):
         finished = threading.Event()

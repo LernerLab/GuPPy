@@ -22,7 +22,7 @@ def store_labeling_server_url(panel_extension, ui_base_dir, tmp_path_factory):
     template = build_store_labeling_template(
         events=["Dv1A", "Dv1B"],
         flags=[],
-        folder_path=str(temporary_folder),
+        session_folders=[str(temporary_folder)],
         inputParameters={"input_root_folder": root, "output_root_folder": root},
     )
     port = scanPortsAndFind()

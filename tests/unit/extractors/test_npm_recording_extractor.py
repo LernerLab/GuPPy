@@ -197,6 +197,50 @@ def test_has_multiple_event_ttls_intra_session_mixed_modality_npm_with_csv_event
 
 
 # ---------------------------------------------------------------------------
+# store_signature
+# ---------------------------------------------------------------------------
+
+
+def test_store_signature_names_the_timestamp_columns_and_split_store_ids():
+    # sampleData_NPM_3 records four regions (G0-G3) and a TTL file holding codes 1 and 3.
+    folder_path = Path(STUBBED_TESTING_DATA) / "npm" / "sampleData_NPM_3"
+
+    result = NpmRecordingExtractor.store_signature(folder_path=str(folder_path))
+
+    assert result == (
+        ("SystemTimestamp", "ComputerTimestamp"),
+        (
+            "event1",
+            "event3",
+            "file0_chev1",
+            "file0_chev2",
+            "file0_chev3",
+            "file0_chev4",
+            "file0_chod1",
+            "file0_chod2",
+            "file0_chod3",
+            "file0_chod4",
+        ),
+    )
+
+
+def test_store_signature_splits_an_event_file_into_its_ttl_codes(tmp_path):
+    pd.DataFrame({"timestamp": [0.1, 0.2, 0.3], "value": [1, 3, 1]}).to_csv(tmp_path / "ttls.csv", index=False)
+
+    result = NpmRecordingExtractor.store_signature(folder_path=str(tmp_path))
+
+    assert result == ((), ("event1", "event3"))
+
+
+def test_store_signature_keeps_a_single_code_event_file_whole(tmp_path):
+    pd.DataFrame({"timestamp": [0.1, 0.2, 0.3], "value": [5, 5, 5]}).to_csv(tmp_path / "ttls.csv", index=False)
+
+    result = NpmRecordingExtractor.store_signature(folder_path=str(tmp_path))
+
+    assert result == ((), ("event0",))
+
+
+# ---------------------------------------------------------------------------
 # timestamp_column_options
 # ---------------------------------------------------------------------------
 

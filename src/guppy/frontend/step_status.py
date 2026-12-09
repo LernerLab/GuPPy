@@ -116,7 +116,7 @@ class StepStatus:
         Parameters
         ----------
         stage : str
-            The part that is running, e.g. ``"Preprocess · default (3 of 7)"``.
+            The part that is running, e.g. ``"Preprocess (2 of 4)"``.
         """
         self._show(text=f"Running {stage}…", color=_RUNNING_COLOR)
 

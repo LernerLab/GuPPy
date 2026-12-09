@@ -1,13 +1,15 @@
-import json
-from pathlib import Path
-
 import pytest
 
-from guppy.orchestration.run_through import plan_run_through
+from guppy.orchestration.assigned_parameters import ASSIGNED_MODE
+from guppy.orchestration.run_through import (
+    artifact_removal_parameters,
+    run_steps_2_to_4,
+)
 from guppy.orchestration.save_parameters import (
     build_analysis_parameters,
     write_analysis_parameters,
 )
+from guppy.utils.completed_steps import read_completed_steps
 
 
 @pytest.fixture
@@ -28,113 +30,38 @@ def input_parameters(base_input_parameters, tmp_path):
         **base_input_parameters,
         "session_folders": [session_a, session_b],
         "selected_runs": {session_a: ["default"], session_b: ["default", "long_drop"]},
+        "selected_group_folders": [],
         # The form's PSTH window starts before the event; the shared fixture's does not.
         "nSecPrev": -5.0,
     }
 
 
-def _save_snapshot(*, run_folder: Path, input_parameters: dict, remove_artifacts: bool | None = None, **changes):
-    write_analysis_parameters(
-        destination=str(run_folder),
-        analysis_parameters=build_analysis_parameters(inputParameters={**input_parameters, **changes}),
-        remove_artifacts=remove_artifacts,
-    )
+class TestArtifactRemovalParameters:
+    def test_none_when_no_run_recorded_artifact_removal(self, input_parameters):
+        assert artifact_removal_parameters(input_parameters=input_parameters) is None
 
-
-class TestPlanRunThrough:
-    def test_one_batch_per_run_name_in_selection_order(self, input_parameters, tmp_path):
-        batches = plan_run_through(input_parameters=input_parameters)
-
-        session_a = str(tmp_path / "session_a")
-        session_b = str(tmp_path / "session_b")
-        assert [batch.run_name for batch in batches] == ["default", "long_drop"]
-        assert batches[0].input_parameters["session_folders"] == [session_a, session_b]
-        assert batches[0].input_parameters["selected_runs"] == {session_a: ["default"], session_b: ["default"]}
-        assert batches[1].input_parameters["session_folders"] == [session_b]
-        assert batches[1].input_parameters["selected_runs"] == {session_b: ["long_drop"]}
-
-    def test_run_name_without_saved_parameters_takes_the_form(self, input_parameters):
-        batches = plan_run_through(input_parameters=input_parameters)
-
-        assert [batch.input_parameters["timeForLightsTurnOn"] for batch in batches] == [5.0, 5.0]
-
-    def test_saved_parameters_apply_to_every_run_of_that_name(self, input_parameters, tmp_path):
-        _save_snapshot(
-            run_folder=tmp_path / "session_b" / "output_long_drop",
-            input_parameters=input_parameters,
-            timeForLightsTurnOn=30.0,
-            numberOfCores=8,
-        )
-        _save_snapshot(
-            run_folder=tmp_path / "session_a" / "output_default",
-            input_parameters=input_parameters,
-            isosbestic_control=False,
-        )
-
-        default, long_drop = plan_run_through(input_parameters=input_parameters)
-
-        # session_b's "default" run has no snapshot and runs with session_a's.
-        assert (default.input_parameters["timeForLightsTurnOn"], default.input_parameters["isosbestic_control"]) == (
-            5.0,
-            False,
-        )
-        assert (
-            long_drop.input_parameters["timeForLightsTurnOn"],
-            long_drop.input_parameters["isosbestic_control"],
-        ) == (
-            30.0,
-            True,
-        )
-        # The number of cores is not an analysis parameter and stays the form's.
-        assert long_drop.input_parameters["numberOfCores"] == 1
-
-    def test_disagreeing_saved_parameters_within_a_run_name_raise(self, input_parameters, tmp_path):
-        _save_snapshot(
-            run_folder=tmp_path / "session_a" / "output_default", input_parameters=input_parameters, nSecPost=10.0
-        )
-        _save_snapshot(
-            run_folder=tmp_path / "session_b" / "output_default", input_parameters=input_parameters, nSecPost=20.0
-        )
-
-        with pytest.raises(ValueError, match="The runs named 'default' saved different parameters"):
-            plan_run_through(input_parameters=input_parameters)
-
-    def test_saved_parameters_are_validated_before_anything_runs(self, input_parameters, tmp_path):
-        _save_snapshot(
-            run_folder=tmp_path / "session_b" / "output_long_drop",
-            input_parameters=input_parameters,
-            baselineCorrectionStart=-20.0,
-        )
-
-        with pytest.raises(ValueError, match="baselineCorrectionStart"):
-            plan_run_through(input_parameters=input_parameters)
-
-    def test_runs_that_recorded_artifact_removal_are_listed(self, input_parameters, tmp_path):
-        _save_snapshot(
-            run_folder=tmp_path / "session_b" / "output_default",
-            input_parameters=input_parameters,
+    def test_narrowed_to_the_runs_that_recorded_it(self, input_parameters, tmp_path):
+        write_analysis_parameters(
+            destination=str(tmp_path / "session_b" / "output_long_drop"),
+            analysis_parameters=build_analysis_parameters(inputParameters=input_parameters),
             remove_artifacts=True,
         )
 
-        default, long_drop = plan_run_through(input_parameters=input_parameters)
+        narrowed = artifact_removal_parameters(input_parameters=input_parameters)
 
-        assert default.artifact_session_folders == [str(tmp_path / "session_b")]
-        assert long_drop.artifact_session_folders == []
+        session_b = str(tmp_path / "session_b")
+        assert (narrowed["session_folders"], narrowed["selected_runs"]) == ([session_b], {session_b: ["long_drop"]})
 
-    def test_older_snapshot_missing_a_key_keeps_the_form_value(self, input_parameters, tmp_path):
-        run_folder = tmp_path / "session_b" / "output_long_drop"
-        _save_snapshot(run_folder=run_folder, input_parameters=input_parameters, timeForLightsTurnOn=30.0)
-        snapshot_path = run_folder / "GuPPyParamtersUsed.json"
-        snapshot = json.loads(snapshot_path.read_text())
-        del snapshot["binnedMetricsWidth"]
-        snapshot_path.write_text(json.dumps(snapshot))
 
-        _, long_drop = plan_run_through(input_parameters={**input_parameters, "binnedMetricsWidth": 60})
+class TestRunSteps2To4:
+    def test_invalid_psth_window_stops_before_any_step_runs(self, input_parameters, tmp_path):
+        with pytest.raises(ValueError, match="baselineCorrectionStart=-20"):
+            run_steps_2_to_4({**input_parameters, "baselineCorrectionStart": -20.0})
 
-        assert (
-            long_drop.input_parameters["timeForLightsTurnOn"],
-            long_drop.input_parameters["binnedMetricsWidth"],
-        ) == (
-            30.0,
-            60,
-        )
+        assert read_completed_steps(folder=str(tmp_path / "session_a" / "output_default")) == {}
+
+    def test_unassigned_run_stops_before_any_step_runs(self, input_parameters, tmp_path):
+        with pytest.raises(ValueError, match="these runs have no parameters assigned"):
+            run_steps_2_to_4({**input_parameters, "parameter_mode": ASSIGNED_MODE})
+
+        assert read_completed_steps(folder=str(tmp_path / "session_a" / "output_default")) == {}

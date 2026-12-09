@@ -5,12 +5,11 @@ from pathlib import Path
 import pytest
 
 from guppy.testing.api import (
+    assign_parameters,
     label_groups,
     locate_run_folder,
     run_steps_2_to_4,
     step1,
-    step2,
-    step3,
 )
 from guppy.utils.completed_steps import read_completed_steps, read_group_completed_steps
 from guppy_test_data import STUBBED_TESTING_DATA
@@ -25,7 +24,7 @@ def _saved_parameter(*, run_folder: str, key: str) -> object:
 
 @pytest.fixture(scope="module")
 def experiment(tmp_path_factory):
-    """Two sessions under different run names; "long_drop" was prototyped with a longer initial drop."""
+    """Two sessions whose runs were assigned a 1 s and a 3 s initial drop, run together in assigned mode."""
     base_dir = tmp_path_factory.mktemp("run_steps_2_to_4")
     config = REPRESENTATIVE_SESSIONS["csv"]
     sessions = {}
@@ -40,17 +39,21 @@ def experiment(tmp_path_factory):
         )
         sessions[str(session)] = run_name
 
-    prototype = str(base_dir / "session_b")
-    step2(base_dir=str(base_dir), selected_folders=[prototype], selected_runs={prototype: ["long_drop"]})
-    step3(
-        base_dir=str(base_dir),
-        selected_folders=[prototype],
-        selected_runs={prototype: ["long_drop"]},
-        time_for_lights_turn_on=3.0,
-    )
+    for session, run_name in sessions.items():
+        assign_parameters(
+            base_dir=str(base_dir),
+            selected_folders=[session],
+            selected_runs={session: [run_name]},
+            parameters={"timeForLightsTurnOn": 3.0 if run_name == "long_drop" else 1.0},
+        )
 
     selected_runs = {session: [run_name] for session, run_name in sessions.items()}
-    run_steps_2_to_4(base_dir=str(base_dir), selected_folders=list(sessions), selected_runs=selected_runs)
+    run_steps_2_to_4(
+        base_dir=str(base_dir),
+        selected_folders=list(sessions),
+        selected_runs=selected_runs,
+        parameter_mode="assigned",
+    )
     return {
         "base_dir": str(base_dir),
         "selected_runs": selected_runs,
@@ -66,11 +69,10 @@ class TestRunSteps2To4:
                 completed_steps["read_raw_data"] < completed_steps["preprocess"] < completed_steps["psth"]
             ), run_folder
 
-    def test_each_run_name_runs_with_its_own_parameters(self, experiment):
+    def test_each_run_runs_with_its_assigned_parameters(self, experiment):
         default_run_folder, long_drop_run_folder = experiment["run_folders"]
 
-        # "default" was never prototyped, so it ran with the form's default of 1 s.
-        assert _saved_parameter(run_folder=default_run_folder, key="timeForLightsTurnOn") == 1
+        assert _saved_parameter(run_folder=default_run_folder, key="timeForLightsTurnOn") == 1.0
         assert _saved_parameter(run_folder=long_drop_run_folder, key="timeForLightsTurnOn") == 3.0
 
     def test_group_analysis_runs_last_on_the_selected_groups(self, experiment, tmp_path):
@@ -84,6 +86,7 @@ class TestRunSteps2To4:
             selected_folders=list(experiment["selected_runs"]),
             selected_runs=experiment["selected_runs"],
             selected_group_folders=[group_folder],
+            parameter_mode="assigned",
         )
 
         group_finished = read_group_completed_steps(group_folder=group_folder)["group_analysis"]
