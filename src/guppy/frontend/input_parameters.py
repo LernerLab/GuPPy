@@ -10,7 +10,13 @@ import panel as pn
 
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
-from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
+from .tile_toggle import (
+    ASSIGNED_PARAMETERS_TILE,
+    CARD_PARAMETERS_TILE,
+    DANDI_ARCHIVE_TILE,
+    LOCAL_FOLDER_TILE,
+    tile_toggle_stylesheet,
+)
 from ..extractors import find_session_folders
 from ..orchestration.assigned_parameters import (
     ASSIGNED_MODE,
@@ -907,20 +913,15 @@ class ParameterForm:
         # Not remembered across launches: a mode that quietly ignores the card would surprise
         # whoever opens GuPPy next.
         self.parameter_mode = pn.widgets.RadioButtonGroup(
-            name="Parameters To Run With",
+            name="Parameter Source",
             options={"This Card": LIVE_MODE, "Assigned to Each Run": ASSIGNED_MODE},
             value=LIVE_MODE,
-            button_type="primary",
-            button_style="outline",
-            description=(
-                "This Card runs every selected run with the values below and records them in each run. "
-                "Assigned to Each Run runs every selected run with the parameters assigned to it, so "
-                "sessions that need different parameters can go through the pipeline together."
-            ),
+            sizing_mode="stretch_width",
+            stylesheets=[tile_toggle_stylesheet(tiles=[CARD_PARAMETERS_TILE, ASSIGNED_PARAMETERS_TILE])],
         )
         self.parameter_mode_note = pn.pane.Markdown(
             "Select runs under Output Folder Selection, set the values below, and press "
-            "'Assign to Selected Runs'. Repeat for each set of runs, then select them all and run "
+            "Assign to Selected Runs. Repeat for each set of runs, then select them all and run "
             "the steps. Selecting assigned runs loads their parameters into this card.",
             sizing_mode="stretch_width",
             css_classes=["small"],
@@ -928,22 +929,38 @@ class ParameterForm:
         self.assign_button = pn.widgets.Button(
             name="Assign to Selected Runs",
             button_type="primary",
-            width=200,
+            icon="list-check",
+            width=220,
             description="Saves the values on this card as the parameters of every run selected under Output Folder Selection.",
         )
         self.assign_button.on_click(self._assign_to_selected_runs)
         self.unassign_button = pn.widgets.Button(
             name="Unassign Selected Runs",
-            button_type="default",
-            width=200,
+            button_type="primary",
+            button_style="outline",
+            icon="eraser",
+            width=220,
             description="Removes the assigned parameters from every run selected under Output Folder Selection.",
         )
         self.unassign_button.on_click(self._unassign_selected_runs)
         self.assignment_controls = pn.Column(
-            self.parameter_mode_note, pn.Row(self.assign_button, self.unassign_button), visible=False
+            self.parameter_mode_note,
+            pn.Row(self.assign_button, self.unassign_button),
+            sizing_mode="stretch_width",
+            visible=False,
+        )
+        self.parameter_source_param_wd = pn.WidgetBox(
+            pn.pane.Markdown("### Parameter Source", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.Markdown(
+                "Read by Steps 2 to 5", sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"]
+            ),
+            self.parameter_mode,
+            self.assignment_controls,
+            sizing_mode="stretch_width",
+            styles=SECTION_STYLES,
         )
 
-        self.widget = pn.Column(self.parameter_mode, self.assignment_controls, self.individual_parameters)
+        self.widget = pn.Column(self.parameter_source_param_wd, self.individual_parameters)
         self.individual = pn.Card(
             self.widget, title="Parameter Selection", styles=self.styles, sizing_mode="stretch_width", collapsed=True
         )
