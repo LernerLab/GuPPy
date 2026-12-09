@@ -16,7 +16,7 @@ parameters the steps run with.
 - **Assign to Runs** saves the values on the card to the selected runs, in each run's
   `GuPPyAssignedParameters.json`. The steps are turned off in this mode.
 - **Run From Assignments** analyzes every selected run with the parameters assigned to it. The
-  card is locked, except for **Parallel Execution**, and a table lists the selected runs with the
+  card is locked, and a table lists the selected runs with the
   parameters that differ between them. A step refuses to start if any selected run has no
   parameters assigned, and lists those runs.
 

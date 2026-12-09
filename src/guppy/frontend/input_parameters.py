@@ -1728,10 +1728,8 @@ class ParameterForm:
         """Show the mode's controls, lock the card while running from assignments, and refresh it."""
         self.assign_controls.visible = event.new == ASSIGN_MODE
         self.assignments_view.visible = event.new == ASSIGNED_MODE
-        # Parallel Execution changes only speed, so it stays editable in every mode.
         for widget in self.individual_parameters.select(pn.widgets.Widget):
-            if widget is not self.numberOfCores:
-                widget.disabled = event.new == ASSIGNED_MODE
+            widget.disabled = event.new == ASSIGNED_MODE
         self._load_parameters_from_selected_runs(None)
 
     def _load_parameters_from_file(self, event: object) -> None:

@@ -1903,13 +1903,11 @@ class TestAssignedParameterMode:
         assert parameter_form.assignments_view.visible is False
         assert parameter_form.timeForLightsTurnOn.disabled is False
 
-    def test_assigned_mode_locks_the_card_except_parallel_execution(self, parameter_form):
+    def test_assigned_mode_locks_every_widget_on_the_card(self, parameter_form):
         parameter_form.parameter_mode.value = "assigned"
 
         assert parameter_form.assignments_view.visible is True
-        assert parameter_form.timeForLightsTurnOn.disabled is True
-        assert parameter_form.control_fit_method.disabled is True
-        assert parameter_form.numberOfCores.disabled is False
+        assert all(widget.disabled for widget in parameter_form.individual_parameters.select(pn.widgets.Widget))
 
     def test_returning_to_live_mode_unlocks_the_card(self, parameter_form):
         parameter_form.parameter_mode.value = "assigned"
