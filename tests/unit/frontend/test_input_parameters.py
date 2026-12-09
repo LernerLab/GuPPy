@@ -9,6 +9,7 @@ import pandas as pd
 import panel as pn
 import pytest
 
+from guppy.frontend.header import LOGO_VIOLET
 from guppy.frontend.input_parameters import (
     ParameterForm,
     _table_heading,
@@ -1978,10 +1979,13 @@ class TestAssignedParameterMode:
 
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
 
-        titles = [card.title for card in bare_parameter_form.assignment_sets.objects]
-        assert titles == ["Not Assigned: 1 run(s). Steps will refuse to start.", "Set 1: 1 run(s)"]
+        runs = bare_parameter_form.runs_table.object
+        assert "Not assigned, so steps will refuse to start: sessionB/output_default</p>" in runs
+        assert "Set 1 " in runs
+        assert "Set 2 " not in runs
+        assert bare_parameter_form.assignments_summary.object == "2 selected runs, 1 set"
 
-    def test_assigned_mode_shows_one_card_per_set_named_by_its_differences(self, bare_parameter_form, assigned_runs):
+    def test_assigned_mode_lists_each_sets_runs(self, bare_parameter_form, assigned_runs):
         first_run, second_run = assigned_runs["run_folders"]
         (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
             json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
@@ -1994,17 +1998,52 @@ class TestAssignedParameterMode:
 
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
 
-        cards = bare_parameter_form.assignment_sets.objects
-        assert [card.title for card in cards] == [
-            "Set 1: 1 run(s) (Control Channel Fitting Method OLS)",
-            "Set 2: 1 run(s) (Control Channel Fitting Method IRWLS)",
-        ]
-        assert [card.collapsed for card in cards] == [False, True]
-        differing_rows = cards[0].objects[1].object
-        assert ">Control Channel Fitting</div>" in differing_rows
-        assert ">Control Channel Fitting Method</td>" in differing_rows
-        assert ">OLS</td>" in differing_rows
-        assert "Isosbestic" not in differing_rows
+        runs = bare_parameter_form.runs_table.object
+        assert "(1 run)</span>" in runs
+        assert runs.index("sessionA/output_default") < runs.index("Set 2 ") < runs.index("sessionB/output_default")
+        assert bare_parameter_form.assignments_summary.object == "2 selected runs, 2 sets"
+
+    def test_assigned_mode_highlights_values_that_differ(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "IRWLS"})
+        )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        parameters = bare_parameter_form.all_parameters_table.object
+        highlighted = f"color: {LOGO_VIOLET}; font-weight: 600;"
+        assert f'{highlighted}">OLS</td>' in parameters
+        assert f'{highlighted}">IRWLS</td>' in parameters
+        assert ">Control Channel Fitting</td>" in parameters
+        assert f'{highlighted}">True</td>' not in parameters
+
+    def test_long_run_lists_collapse_behind_show_all(self, bare_parameter_form, tmp_path, output_root_folder):
+        sessions = []
+        run_folders = []
+        for index in range(6):
+            session = tmp_path / f"session{index}"
+            session.mkdir()
+            run_folder = _write_run_with_parameters(
+                session, "default", SAVED_PARAMETERS, output_root_folder=output_root_folder, input_root_folder=tmp_path
+            )
+            (Path(run_folder) / "storesList.csv").touch()
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+            sessions.append(str(session))
+            run_folders.append(run_folder)
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = sessions
+
+        bare_parameter_form.outputs_selector.value = run_folders
+
+        runs = bare_parameter_form.runs_table.object
+        assert "session3/output_default, and 2 more</span>" in runs
+        assert '<span class="closed">Show all</span>' in runs
 
     def test_identical_assignments_form_one_set(self, bare_parameter_form, assigned_runs):
         for run_folder in assigned_runs["run_folders"]:
@@ -2014,4 +2053,7 @@ class TestAssignedParameterMode:
 
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
 
-        assert [card.title for card in bare_parameter_form.assignment_sets.objects] == ["Set 1: 2 run(s)"]
+        parameters = bare_parameter_form.all_parameters_table.object
+        assert "Set 2 " not in parameters
+        assert "(2 runs)</span>" in parameters
+        assert LOGO_VIOLET not in parameters

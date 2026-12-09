@@ -11,6 +11,8 @@ import panel as pn
 
 from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
+from .header import LOGO_VIOLET
+from .store_labeling_instructions import SESSION_LIST_STYLE, SESSIONS_PREVIEWED
 from .tile_toggle import (
     ASSIGN_PARAMETERS_TILE,
     ASSIGNED_PARAMETERS_TILE,
@@ -969,10 +971,34 @@ class ParameterForm:
             visible=False,
         )
 
-        self.assignments_summary = pn.pane.Markdown(sizing_mode="stretch_width", css_classes=["small"])
-        self.assignment_sets = pn.Column(sizing_mode="stretch_width")
+        self.assignments_summary = pn.pane.Markdown(
+            sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"]
+        )
+        self.runs_table = pn.pane.HTML(sizing_mode="stretch_width")
+        self.all_parameters_table = pn.pane.HTML(sizing_mode="stretch_width")
+        self.all_parameters_view = pn.WidgetBox(
+            pn.pane.Markdown("### All Parameters", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.Markdown(
+                "Highlighted values differ between sets.",
+                sizing_mode="stretch_width",
+                styles={"margin-top": "0"},
+                css_classes=["small"],
+            ),
+            self.all_parameters_table,
+            sizing_mode="stretch_width",
+            styles=SECTION_STYLES,
+        )
         self.assignments_view = pn.Column(
-            self.assignments_summary, self.assignment_sets, sizing_mode="stretch_width", visible=False
+            pn.WidgetBox(
+                pn.pane.Markdown("### Runs", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+                self.assignments_summary,
+                self.runs_table,
+                sizing_mode="stretch_width",
+                styles=SECTION_STYLES,
+            ),
+            self.all_parameters_view,
+            sizing_mode="stretch_width",
+            visible=False,
         )
         self.parameter_source_param_wd = pn.WidgetBox(
             pn.pane.Markdown("### Parameter Source", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
@@ -981,12 +1007,11 @@ class ParameterForm:
             ),
             self.parameter_mode,
             self.assign_controls,
-            self.assignments_view,
             sizing_mode="stretch_width",
             styles=SECTION_STYLES,
         )
 
-        self.widget = pn.Column(self.parameter_source_param_wd, self.individual_parameters)
+        self.widget = pn.Column(self.parameter_source_param_wd, self.assignments_view, self.individual_parameters)
         self.individual = pn.Card(
             self.widget, title="Parameter Selection", styles=self.styles, sizing_mode="stretch_width", collapsed=True
         )
@@ -1731,7 +1756,7 @@ class ParameterForm:
         self._notify("info", f"Loaded the parameters in {self.load_assignment_file.filename}.")
 
     def _show_assignments(self) -> None:
-        """Group the selected runs by their assigned parameters and lay out one collapsible card per set."""
+        """Compare the assignments of the selected runs in one table, one column per distinct set."""
         run_folders = [
             run_folder for run_folder in (self.outputs_selector.value or []) if not is_group_folder(run_folder)
         ]
@@ -1751,59 +1776,85 @@ class ParameterForm:
             key for key in keys if len({json.dumps(assignment["parameters"].get(key)) for assignment in sets}) > 1
         ]
 
-        cards = []
-        if unassigned:
-            cards.append(
-                pn.Card(
-                    self._run_list(run_folders=unassigned),
-                    title=f"Not Assigned: {len(unassigned)} run(s). Steps will refuse to start.",
-                    collapsed=False,
-                    sizing_mode="stretch_width",
-                    header_color="#B02A37",
-                    styles={"border": "1px solid #B02A37"},
-                )
-            )
-        for number, assignment in enumerate(sets, start=1):
-            parameters = assignment["parameters"]
-            summary = ", ".join(
-                f"{self._parameter_label(key=key)} {self._display_value(key=key, value=parameters.get(key))}"
-                for key in differing[:2]
-            )
-            count = len(assignment["run_folders"])
-            title = f"Set {number}: {count} run(s)" + (f" ({summary})" if summary else "")
-            contents = [
-                pn.Card(
-                    self._run_list(run_folders=assignment["run_folders"]),
-                    title=f"Runs ({count})",
-                    collapsed=True,
-                    sizing_mode="stretch_width",
-                )
-            ]
-            if differing:
-                contents.append(self._parameter_rows(parameters=parameters, keys=differing, highlight=True))
-            contents.append(
-                pn.Card(
-                    self._parameter_rows(parameters=parameters, keys=keys, highlight=False),
-                    title=f"All Parameters ({len(keys)})",
-                    collapsed=True,
-                    sizing_mode="stretch_width",
-                )
-            )
-            cards.append(
-                pn.Card(
-                    *contents, title=title, collapsed=number > 1, sizing_mode="stretch_width", styles=SECTION_STYLES
-                )
-            )
-        self.assignment_sets.objects = cards
-
         if not run_folders:
             self.assignments_summary.object = "Select runs under Output Folder Selection to see their assignments."
         else:
             self.assignments_summary.object = (
-                f"The {len(run_folders)} selected run(s) use {len(sets)} set(s) of assigned parameters. "
-                "Each set lists the parameters that differ from the other sets; the rest are under All Parameters."
-                " Switch to Assign to Runs to change an assignment."
+                f"{len(run_folders)} selected run{'' if len(run_folders) == 1 else 's'}, "
+                f"{len(sets)} set{'' if len(sets) == 1 else 's'}"
             )
+
+        unassigned_note = ""
+        if unassigned:
+            unassigned_note = (
+                f'<p style="color: #B02A37; margin: 0 0 8px;">Not assigned, so steps will refuse to start: '
+                f"{html.escape(', '.join(self._run_label(run_folder=run_folder) for run_folder in unassigned))}</p>"
+            )
+        self.all_parameters_view.visible = bool(sets)
+        if not sets:
+            self.runs_table.object = unassigned_note
+            return
+        self.runs_table.object = (
+            SESSION_LIST_STYLE
+            + unassigned_note
+            + self._comparison_table(sets=sets, keys=[], differing=differing, with_runs=True)
+        )
+        self.all_parameters_table.object = self._comparison_table(
+            sets=sets, keys=keys, differing=differing, with_runs=False
+        )
+
+    def _run_label(self, *, run_folder: str) -> str:
+        return output_label_under(path=run_folder, root=self.output_root_folder)
+
+    def _run_list(self, *, run_folders: list[str]) -> str:
+        """List run folders on a muted line, the first few shown and the rest behind a toggle."""
+        names = [html.escape(self._run_label(run_folder=run_folder)) for run_folder in run_folders]
+        if len(names) <= SESSIONS_PREVIEWED:
+            return f'<div class="session-list">{"<br>".join(names)}</div>'
+        preview = f"{', '.join(names[:SESSIONS_PREVIEWED])}, and {len(names) - SESSIONS_PREVIEWED} more"
+        return (
+            '<details class="session-list"><summary>'
+            f'<span class="preview">{preview}</span>'
+            '<span class="toggle"><span class="closed">Show all</span><span class="opened">Hide</span></span>'
+            f'</summary><p>{"<br>".join(names)}</p></details>'
+        )
+
+    def _comparison_table(self, *, sets: list[dict], keys: list[str], differing: list[str], with_runs: bool) -> str:
+        """Lay out ``keys`` as rows under the card's section headings, one column per assignment set."""
+        entries = self._parameter_widget_and_section()
+        cell = "padding: 5px 10px; border-bottom: 1px solid #E3E5E8; vertical-align: top;"
+        header_cells = ""
+        for number, assignment in enumerate(sets, start=1):
+            count = len(assignment["run_folders"])
+            runs = self._run_list(run_folders=assignment["run_folders"]) if with_runs else ""
+            header_cells += (
+                f'<th style="{cell} text-align: left; font-weight: 600; border-bottom: 1px solid #C8CCD0;">'
+                f'Set {number} <span style="font-weight: 400; color: #5F6368;">'
+                f'({count} run{"" if count == 1 else "s"})</span>'
+                f'<div style="font-weight: 400; margin-top: 2px;">{runs}</div></th>'
+            )
+        set_width = f"{66 / len(sets):.2f}%"
+        columns = (
+            '<colgroup><col style="width: 34%;">' + f'<col style="width: {set_width};">' * len(sets) + "</colgroup>"
+        )
+        rows = [f'<tr><th style="{cell} border-bottom: 1px solid #C8CCD0;"></th>{header_cells}</tr>']
+        current_section = None
+        for key in keys:
+            label, _, section = entries[key]
+            if section != current_section:
+                rows.append(
+                    f'<tr><td colspan="{len(sets) + 1}" style="padding: 10px 10px 4px; font-weight: 600;">'
+                    f"{html.escape(section)}</td></tr>"
+                )
+                current_section = section
+            value_style = f"color: {LOGO_VIOLET}; font-weight: 600;" if key in differing and len(sets) > 1 else ""
+            values = "".join(
+                f'<td style="{cell} {value_style}">'
+                f"{html.escape(self._display_value(key=key, value=assignment['parameters'].get(key)))}</td>"
+                for assignment in sets
+            )
+            rows.append(f'<tr><td style="{cell} color: #5F6368;">{html.escape(label)}</td>{values}</tr>')
+        return f'<table style="border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 13px;">{columns}{"".join(rows)}</table>'
 
     def _parameter_widget_and_section(self) -> dict[str, tuple[str, pn.widgets.Widget | None, str]]:
         """Map each assigned key to its card label, backing widget, and the section it sits in."""
@@ -1826,9 +1877,6 @@ class ParameterForm:
         entries["psthComparisonsB"] = ("Comparison Event B", None, comparison_section)
         return entries
 
-    def _parameter_label(self, *, key: str) -> str:
-        return self._parameter_widget_and_section()[key][0]
-
     def _display_value(self, *, key: str, value: object) -> str:
         """Show an assigned value as the card would, using an option's name where it has one."""
         widget = self._parameter_widget_and_section()[key][1]
@@ -1838,37 +1886,6 @@ class ParameterForm:
             names = {option_value: name for name, option_value in widget.options.items()}
             return str(names.get(value, value))
         return str(value)
-
-    def _parameter_rows(self, *, parameters: dict[str, object], keys: list[str], highlight: bool) -> pn.pane.HTML:
-        """Lay out ``keys`` as label-value rows grouped under the card's section headings."""
-        entries = self._parameter_widget_and_section()
-        by_section = {}
-        for key in keys:
-            label, _, section = entries[key]
-            value = self._display_value(key=key, value=parameters.get(key))
-            by_section.setdefault(section, []).append((label, value))
-        row_style = "background: color-mix(in srgb, #6E56CF 8%, white);" if highlight else ""
-        blocks = []
-        for section, rows in by_section.items():
-            cells = "".join(
-                f'<tr style="{row_style}"><td style="padding: 3px 6px;">{html.escape(label)}</td>'
-                f'<td style="padding: 3px 6px; text-align: right;">{html.escape(value)}</td></tr>'
-                for label, value in rows
-            )
-            blocks.append(
-                f'<div style="font-weight: 600; margin: 6px 0 2px;">{html.escape(section)}</div>'
-                f'<table style="width: 100%; border-collapse: collapse;">{cells}</table>'
-            )
-        return pn.pane.HTML("".join(blocks), sizing_mode="stretch_width")
-
-    def _run_list(self, *, run_folders: list[str]) -> pn.pane.Markdown:
-        """List run folders by their path below the output root folder."""
-        return pn.pane.Markdown(
-            "\n".join(
-                f"- `{output_label_under(path=run_folder, root=self.output_root_folder)}`" for run_folder in run_folders
-            ),
-            sizing_mode="stretch_width",
-        )
 
     def _assign_to_selected_runs(self, event: object = None) -> None:
         """Assign the card's values to every run selected under Output Folder Selection."""
