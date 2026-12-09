@@ -312,18 +312,36 @@ class TestSaveToAllRuns:
             run_folders=[str(run_folder)] + unmatched_run_folders,
             run_field=pn.Column(),
         )
-        assert config.unmatched_runs_container.visible is False
+        assert config.unmatched_runs_panel.visible is False
         config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
 
         config._on_save_to_all_runs(None)
 
-        assert config.unmatched_runs_container.visible is True
-        assert config.unmatched_runs_list.object == (
-            "**2 runs left unchanged** because they record none of this run's recording sites (DMS, DLS):\n"
-            "\n"
-            "- session_f/output_1\n"
-            "- session_g/output_1"
+        assert config.unmatched_runs_panel.visible is True
+        panel_html = config.unmatched_runs_panel.object
+        assert "2 runs left unchanged" in panel_html
+        # This run's sites are shown as tags, and each skipped run by its Run Folder label.
+        assert ">DMS</code>" in panel_html
+        assert ">DLS</code>" in panel_html
+        assert ">session_f/output_1</li>" in panel_html
+        assert ">session_g/output_1</li>" in panel_html
+
+    def test_unmatched_runs_note_hides_once_every_run_matches(self, panel_extension, tmp_path, run_folder, site_traces):
+        other_run_folder = tmp_path / "session_h" / "output_1"
+        other_run_folder.mkdir(parents=True)
+        _write_preprocessed_site(other_run_folder, "VTA", end=10.0)
+        config = TonicEpochConfig(
+            str(run_folder), site_traces, run_folders=[str(run_folder), str(other_run_folder)], run_field=pn.Column()
         )
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+        config._on_save_to_all_runs(None)
+        assert config.unmatched_runs_panel.visible is True
+
+        _write_preprocessed_site(other_run_folder, "DMS", end=10.0)
+        config._on_save_to_all_runs(None)
+
+        assert config.unmatched_runs_panel.visible is False
+        assert config.unmatched_runs_panel.object == ""
 
     def test_a_window_outside_another_runs_recording_writes_nothing(
         self, panel_extension, tmp_path, run_folder, site_traces

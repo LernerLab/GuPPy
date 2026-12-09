@@ -77,7 +77,8 @@ This saves the current run and writes each recording site's epochs to the site o
 same name in every other selected run, replacing whatever epochs that site had. A site
 with no epochs here has its saved epochs removed in the other runs too. Sites that only
 the other runs record are left as they are, and a run that shares no recording site
-with the current one is skipped and named in a warning.
+with the current one is skipped. Skipped runs are listed in a box below the Save buttons,
+alongside the recording sites they were matched against.
 
 Each run's means are computed from that run's own traces. Every window is checked
 against every run's recording before anything is written, so if a window falls outside
