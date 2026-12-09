@@ -15,9 +15,10 @@ parameters the steps run with.
   and each step records them in the run's `GuPPyParamtersUsed.json`.
 - **Assign to Runs** saves the values on the card to the selected runs, in each run's
   `GuPPyAssignedParameters.json`. The steps are turned off in this mode.
-- **Run From Assignments** analyzes every selected run with the parameters assigned to it. The
-  card is locked, and a table lists the selected runs with the
-  parameters that differ between them. A step refuses to start if any selected run has no
+- **Run From Assignments** analyzes every selected run with the parameters assigned to it. In
+  place of its parameter widgets, the card groups the selected runs by the parameters assigned to
+  them, one collapsible set each, and lists the parameters that differ between the sets. A step
+  refuses to start if any selected run has no
   parameters assigned, and lists those runs.
 
 The card returns to **Live From Card** each time GuPPy starts.
@@ -36,8 +37,8 @@ The card returns to **Live From Card** each time GuPPy starts.
    to Selected Runs** again. Repeat until every run has parameters assigned.
    **Unassign Selected Runs** removes an assignment.
 5. **Check the assignments.** Switch the card to **Run From Assignments** and select all the runs.
-   The table shows each run and the parameters that differ between them, and flags any run with
-   no assignment.
+   Each set shows its runs and the parameters that differ from the other sets, with every other
+   parameter under **All Parameters**. Runs with no assignment are listed first.
 6. **Run everything together.** Run Steps 2 to 5. Each run is analyzed with its assigned
    parameters, and its `GuPPyParamtersUsed.json` records them as usual.
 

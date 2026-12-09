@@ -1867,6 +1867,14 @@ class TestSavedSelections:
         assert bare_parameter_form.save_selection_row.visible is True
 
 
+# What Assign to Selected Runs writes: the saved keys without the ones each step records itself.
+ASSIGNED_PARAMETERS = {
+    key: value
+    for key, value in SAVED_PARAMETERS.items()
+    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod"}
+}
+
+
 @pytest.fixture
 def assigned_runs(bare_parameter_form, tmp_path, output_root_folder):
     """Two sessions whose ``default`` runs ran with timeForLightsTurnOn 2 and 3, each ready to be selected."""
@@ -1903,18 +1911,18 @@ class TestAssignedParameterMode:
         assert parameter_form.assignments_view.visible is False
         assert parameter_form.timeForLightsTurnOn.disabled is False
 
-    def test_assigned_mode_locks_every_widget_on_the_card(self, parameter_form):
+    def test_assigned_mode_hides_the_card_widgets(self, parameter_form):
         parameter_form.parameter_mode.value = "assigned"
 
         assert parameter_form.assignments_view.visible is True
-        assert all(widget.disabled for widget in parameter_form.individual_parameters.select(pn.widgets.Widget))
+        assert parameter_form.individual_parameters.visible is False
 
-    def test_returning_to_live_mode_unlocks_the_card(self, parameter_form):
+    def test_returning_to_live_mode_shows_the_card_widgets(self, parameter_form):
         parameter_form.parameter_mode.value = "assigned"
 
         parameter_form.parameter_mode.value = "live"
 
-        assert parameter_form.timeForLightsTurnOn.disabled is False
+        assert parameter_form.individual_parameters.visible is True
 
     def test_assign_button_writes_the_card_to_every_selected_run(self, bare_parameter_form, assigned_runs):
         bare_parameter_form.files_1.value = assigned_runs["sessions"]
@@ -1929,7 +1937,7 @@ class TestAssignedParameterMode:
 
     def test_unassign_button_removes_the_assigned_parameters(self, bare_parameter_form, assigned_runs):
         for run_folder in assigned_runs["run_folders"]:
-            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(SAVED_PARAMETERS))
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
         bare_parameter_form.files_1.value = assigned_runs["sessions"]
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
         bare_parameter_form.parameter_mode.value = "assign"
@@ -1942,7 +1950,7 @@ class TestAssignedParameterMode:
     def test_assign_mode_does_not_load_selected_runs(self, bare_parameter_form, assigned_runs):
         for run_folder in assigned_runs["run_folders"]:
             (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(
-                json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11})
+                json.dumps({**ASSIGNED_PARAMETERS, "timeForLightsTurnOn": 11})
             )
         bare_parameter_form.parameter_mode.value = "assign"
         default_time = bare_parameter_form.timeForLightsTurnOn.value
@@ -1956,35 +1964,54 @@ class TestAssignedParameterMode:
         parameter_form.parameter_mode.value = "assign"
         parameter_form.load_assignment_file.filename = "GuPPyAssignedParameters.json"
 
-        parameter_form.load_assignment_file.value = json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 13}).encode()
+        parameter_form.load_assignment_file.value = json.dumps(
+            {**ASSIGNED_PARAMETERS, "timeForLightsTurnOn": 13}
+        ).encode()
 
         assert parameter_form.timeForLightsTurnOn.value == 13
 
-    def test_assigned_mode_lists_differing_parameters_and_loads_shared_ones(self, bare_parameter_form, assigned_runs):
-        first_run, second_run = assigned_runs["run_folders"]
-        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
-            json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11, "control_fit_method": "OLS"})
-        )
-        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
-            json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11, "control_fit_method": "IRWLS"})
-        )
-        bare_parameter_form.parameter_mode.value = "assigned"
-        bare_parameter_form.files_1.value = assigned_runs["sessions"]
-
-        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
-
-        table = bare_parameter_form.assignments_table.value
-        assert list(table.columns) == ["Run", "Assigned", "control_fit_method"]
-        assert list(table["control_fit_method"]) == ['"OLS"', '"IRWLS"']
-        assert list(table["Assigned"]) == ["Yes", "Yes"]
-        assert bare_parameter_form.timeForLightsTurnOn.value == 11
-
     def test_assigned_mode_flags_unassigned_runs(self, bare_parameter_form, assigned_runs):
         first_run, _ = assigned_runs["run_folders"]
-        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(SAVED_PARAMETERS))
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
         bare_parameter_form.parameter_mode.value = "assigned"
         bare_parameter_form.files_1.value = assigned_runs["sessions"]
 
         bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
 
-        assert list(bare_parameter_form.assignments_table.value["Assigned"]) == ["Yes", "No"]
+        titles = [card.title for card in bare_parameter_form.assignment_sets.objects]
+        assert titles == ["Not Assigned: 1 run(s). Steps will refuse to start.", "Set 1: 1 run(s)"]
+
+    def test_assigned_mode_shows_one_card_per_set_named_by_its_differences(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "IRWLS"})
+        )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        cards = bare_parameter_form.assignment_sets.objects
+        assert [card.title for card in cards] == [
+            "Set 1: 1 run(s) (Control Channel Fitting Method OLS)",
+            "Set 2: 1 run(s) (Control Channel Fitting Method IRWLS)",
+        ]
+        assert [card.collapsed for card in cards] == [False, True]
+        differing_rows = cards[0].objects[1].object
+        assert ">Control Channel Fitting</div>" in differing_rows
+        assert ">Control Channel Fitting Method</td>" in differing_rows
+        assert ">OLS</td>" in differing_rows
+        assert "Isosbestic" not in differing_rows
+
+    def test_identical_assignments_form_one_set(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        assert [card.title for card in bare_parameter_form.assignment_sets.objects] == ["Set 1: 2 run(s)"]

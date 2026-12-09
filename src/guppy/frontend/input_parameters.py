@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 import os
@@ -968,20 +969,10 @@ class ParameterForm:
             visible=False,
         )
 
-        self.assignments_table = pn.widgets.Tabulator(
-            pd.DataFrame(), disabled=True, show_index=False, sizing_mode="stretch_width", layout="fit_data_table"
-        )
+        self.assignments_summary = pn.pane.Markdown(sizing_mode="stretch_width", css_classes=["small"])
+        self.assignment_sets = pn.Column(sizing_mode="stretch_width")
         self.assignments_view = pn.Column(
-            pn.pane.Markdown(
-                "Each selected run is analyzed with the parameters assigned to it. The table lists the "
-                "selected runs and the parameters that differ between them; the card shows the parameters "
-                "they share and is locked. Switch to Assign to Runs to change an assignment.",
-                sizing_mode="stretch_width",
-                css_classes=["small"],
-            ),
-            self.assignments_table,
-            sizing_mode="stretch_width",
-            visible=False,
+            self.assignments_summary, self.assignment_sets, sizing_mode="stretch_width", visible=False
         )
         self.parameter_source_param_wd = pn.WidgetBox(
             pn.pane.Markdown("### Parameter Source", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
@@ -1725,11 +1716,11 @@ class ParameterForm:
         return inputParameters
 
     def _on_parameter_mode_change(self, event: object) -> None:
-        """Show the mode's controls, lock the card while running from assignments, and refresh it."""
+        """Show the mode's controls, swap the card's widgets for the assignments when running from them."""
         self.assign_controls.visible = event.new == ASSIGN_MODE
         self.assignments_view.visible = event.new == ASSIGNED_MODE
-        for widget in self.individual_parameters.select(pn.widgets.Widget):
-            widget.disabled = event.new == ASSIGNED_MODE
+        # The widgets hold one value each, which is wrong for any parameter the runs disagree on.
+        self.individual_parameters.visible = event.new != ASSIGNED_MODE
         self._load_parameters_from_selected_runs(None)
 
     def _load_parameters_from_file(self, event: object) -> None:
@@ -1740,33 +1731,144 @@ class ParameterForm:
         self._notify("info", f"Loaded the parameters in {self.load_assignment_file.filename}.")
 
     def _show_assignments(self) -> None:
-        """List the selected runs' assignments and load the parameters they share into the card."""
+        """Group the selected runs by their assigned parameters and lay out one collapsible card per set."""
         run_folders = [
             run_folder for run_folder in (self.outputs_selector.value or []) if not is_group_folder(run_folder)
         ]
-        assignments = {run_folder: read_assigned_parameters(run_folder=run_folder) for run_folder in run_folders}
-        assigned = [parameters for parameters in assignments.values() if parameters is not None]
-        keys = list(dict.fromkeys(key for parameters in assigned for key in parameters))
-
-        def encoded(parameters: dict[str, object], key: str) -> str:
+        unassigned = []
+        sets = {}
+        for run_folder in run_folders:
+            assigned = read_assigned_parameters(run_folder=run_folder)
+            if assigned is None:
+                unassigned.append(run_folder)
+                continue
             # Compared as JSON so NaN peak-window entries compare equal.
-            return json.dumps(parameters.get(key))
+            signature = json.dumps(assigned, sort_keys=True)
+            sets.setdefault(signature, {"parameters": assigned, "run_folders": []})["run_folders"].append(run_folder)
+        sets = list(sets.values())
+        keys = list(dict.fromkeys(key for assignment in sets for key in assignment["parameters"]))
+        differing = [
+            key for key in keys if len({json.dumps(assignment["parameters"].get(key)) for assignment in sets}) > 1
+        ]
 
-        differing = [key for key in keys if len({encoded(parameters, key) for parameters in assigned}) > 1]
-        rows = []
-        for run_folder, parameters in assignments.items():
-            row = {
-                "Run": output_label_under(path=run_folder, root=self.output_root_folder),
-                "Assigned": "Yes" if parameters is not None else "No",
-            }
-            for key in differing:
-                row[key] = "" if parameters is None else encoded(parameters, key)
-            rows.append(row)
-        self.assignments_table.value = pd.DataFrame(rows, columns=["Run", "Assigned", *differing])
-        self.assignments_table.visible = bool(rows)
-        if assigned:
-            shared = {key: assigned[0][key] for key in keys if key not in differing}
-            self.setInputParameters(shared)
+        cards = []
+        if unassigned:
+            cards.append(
+                pn.Card(
+                    self._run_list(run_folders=unassigned),
+                    title=f"Not Assigned: {len(unassigned)} run(s). Steps will refuse to start.",
+                    collapsed=False,
+                    sizing_mode="stretch_width",
+                    header_color="#B02A37",
+                    styles={"border": "1px solid #B02A37"},
+                )
+            )
+        for number, assignment in enumerate(sets, start=1):
+            parameters = assignment["parameters"]
+            summary = ", ".join(
+                f"{self._parameter_label(key=key)} {self._display_value(key=key, value=parameters.get(key))}"
+                for key in differing[:2]
+            )
+            count = len(assignment["run_folders"])
+            title = f"Set {number}: {count} run(s)" + (f" ({summary})" if summary else "")
+            contents = [
+                pn.Card(
+                    self._run_list(run_folders=assignment["run_folders"]),
+                    title=f"Runs ({count})",
+                    collapsed=True,
+                    sizing_mode="stretch_width",
+                )
+            ]
+            if differing:
+                contents.append(self._parameter_rows(parameters=parameters, keys=differing, highlight=True))
+            contents.append(
+                pn.Card(
+                    self._parameter_rows(parameters=parameters, keys=keys, highlight=False),
+                    title=f"All Parameters ({len(keys)})",
+                    collapsed=True,
+                    sizing_mode="stretch_width",
+                )
+            )
+            cards.append(
+                pn.Card(
+                    *contents, title=title, collapsed=number > 1, sizing_mode="stretch_width", styles=SECTION_STYLES
+                )
+            )
+        self.assignment_sets.objects = cards
+
+        if not run_folders:
+            self.assignments_summary.object = "Select runs under Output Folder Selection to see their assignments."
+        else:
+            self.assignments_summary.object = (
+                f"The {len(run_folders)} selected run(s) use {len(sets)} set(s) of assigned parameters. "
+                "Each set lists the parameters that differ from the other sets; the rest are under All Parameters."
+                " Switch to Assign to Runs to change an assignment."
+            )
+
+    def _parameter_widget_and_section(self) -> dict[str, tuple[str, pn.widgets.Widget | None, str]]:
+        """Map each assigned key to its card label, backing widget, and the section it sits in."""
+        section_of_widget = {}
+        for section in self.individual_parameters.objects:
+            title = section.objects[0].object.removeprefix("### ")
+            for widget in section.select(pn.widgets.Widget):
+                section_of_widget[id(widget)] = title
+        section_of_widget[id(self.combine_data)] = "Input Folder Selection"
+
+        entries = {
+            key: (widget.name, widget, section_of_widget[id(widget)])
+            for key, widget in self._scalar_parameter_widgets().items()
+        }
+        peak_section = section_of_widget[id(self.df_widget)]
+        comparison_section = section_of_widget[id(self.comparison_df_widget)]
+        entries["peak_startPoint"] = ("Peak Start Times (s)", None, peak_section)
+        entries["peak_endPoint"] = ("Peak End Times (s)", None, peak_section)
+        entries["psthComparisonsA"] = ("Comparison Event A", None, comparison_section)
+        entries["psthComparisonsB"] = ("Comparison Event B", None, comparison_section)
+        return entries
+
+    def _parameter_label(self, *, key: str) -> str:
+        return self._parameter_widget_and_section()[key][0]
+
+    def _display_value(self, *, key: str, value: object) -> str:
+        """Show an assigned value as the card would, using an option's name where it has one."""
+        widget = self._parameter_widget_and_section()[key][1]
+        if isinstance(value, list):
+            return ", ".join("" if isinstance(item, float) and np.isnan(item) else str(item) for item in value)
+        if widget is not None and isinstance(getattr(widget, "options", None), dict):
+            names = {option_value: name for name, option_value in widget.options.items()}
+            return str(names.get(value, value))
+        return str(value)
+
+    def _parameter_rows(self, *, parameters: dict[str, object], keys: list[str], highlight: bool) -> pn.pane.HTML:
+        """Lay out ``keys`` as label-value rows grouped under the card's section headings."""
+        entries = self._parameter_widget_and_section()
+        by_section = {}
+        for key in keys:
+            label, _, section = entries[key]
+            value = self._display_value(key=key, value=parameters.get(key))
+            by_section.setdefault(section, []).append((label, value))
+        row_style = "background: color-mix(in srgb, #6E56CF 8%, white);" if highlight else ""
+        blocks = []
+        for section, rows in by_section.items():
+            cells = "".join(
+                f'<tr style="{row_style}"><td style="padding: 3px 6px;">{html.escape(label)}</td>'
+                f'<td style="padding: 3px 6px; text-align: right;">{html.escape(value)}</td></tr>'
+                for label, value in rows
+            )
+            blocks.append(
+                f'<div style="font-weight: 600; margin: 6px 0 2px;">{html.escape(section)}</div>'
+                f'<table style="width: 100%; border-collapse: collapse;">{cells}</table>'
+            )
+        return pn.pane.HTML("".join(blocks), sizing_mode="stretch_width")
+
+    def _run_list(self, *, run_folders: list[str]) -> pn.pane.Markdown:
+        """List run folders by their path below the output root folder."""
+        return pn.pane.Markdown(
+            "\n".join(
+                f"- `{output_label_under(path=run_folder, root=self.output_root_folder)}`" for run_folder in run_folders
+            ),
+            sizing_mode="stretch_width",
+        )
 
     def _assign_to_selected_runs(self, event: object = None) -> None:
         """Assign the card's values to every run selected under Output Folder Selection."""
