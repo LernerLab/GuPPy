@@ -23,6 +23,9 @@ from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
 from guppy.frontend.store_labeling_instructions import StoreLabelingInstructionsNPM
 from guppy.frontend.tonic_epochs import load_site_traces
+from guppy.orchestration.assigned_parameters import (
+    assign_parameters as assign_parameters_to_selected_runs,
+)
 from guppy.orchestration.export_nwb import orchestrate_export_nwb
 from guppy.orchestration.group_analysis import run_group_analysis_step
 from guppy.orchestration.group_labeling import build_group_labeling_page
@@ -32,7 +35,10 @@ from guppy.orchestration.metadata import build_metadata_templates
 from guppy.orchestration.preprocess import extractTsAndSignal, removeArtifactsFromSignal
 from guppy.orchestration.psth import psthForEachStore
 from guppy.orchestration.read_raw_data import orchestrate_read_raw_data
-from guppy.orchestration.save_parameters import save_parameters
+from guppy.orchestration.save_parameters import (
+    build_analysis_parameters,
+    save_parameters,
+)
 from guppy.orchestration.store_labeling import build_store_labeling_templates
 from guppy.orchestration.transients import executeFindFreqAndAmp
 from guppy.orchestration.visualize import visualizeResults
@@ -224,6 +230,45 @@ def save_parameters_snapshot(*, base_dir: str, selected_folders: Iterable[str]) 
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = list(selected_folders)
     save_parameters(inputParameters=template._hooks["getInputParameters"]())
+
+
+def assign_parameters(
+    *,
+    base_dir: str,
+    selected_folders: Iterable[str],
+    selected_runs: dict[str, list[str]],
+    parameters: dict[str, object],
+) -> None:
+    """
+    Assign parameters to the selected runs, as pressing 'Assign to Selected Runs' does.
+
+    Builds the form headlessly, selects ``selected_folders`` and ``selected_runs``,
+    overwrites the card's values with ``parameters``, and writes the result as each
+    selected run's ``GuPPyAssignedParameters.json``.
+
+    Parameters
+    ----------
+    base_dir : str
+        Root directory used to initialize the FileSelector. All ``selected_folders``
+        must reside somewhere under this path.
+    selected_folders : Iterable[str]
+        Absolute paths to the session directories whose runs are assigned.
+    selected_runs : dict[str, list[str]]
+        Per-session run names to assign to.
+    parameters : dict
+        Input-parameter keys to set in place of the card's defaults (e.g.
+        ``{"timeForLightsTurnOn": 5.0}``).
+    """
+    template = build_homepage()
+    abs_sessions = [str(Path(session).resolve()) for session in selected_folders]
+    _point_form_at_output_directory(template=template, base_dir=base_dir)
+    template._widgets["files_1"].value = abs_sessions
+    input_params = template._hooks["getInputParameters"]()
+    input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
+    input_params.update(parameters)
+    assign_parameters_to_selected_runs(
+        inputParameters=input_params, analysis_parameters=build_analysis_parameters(inputParameters=input_params)
+    )
 
 
 def import_custom_events(
@@ -690,6 +735,7 @@ def _build_preprocess_input_parameters(
     photobleaching_detrend: bool,
     time_for_lights_turn_on: float,
     selected_runs: dict[str, list[str]],
+    parameter_mode: Literal["live", "assigned"] = "live",
 ) -> tuple[dict[str, object], list[str], dict[str, list[str]]]:
     """
     Build the input-parameter dict the preprocessing workers consume, headlessly.
@@ -778,6 +824,9 @@ def _build_preprocess_input_parameters(
     normalized_selected_runs = _normalize_selected_runs(selected_runs, abs_sessions)
     input_params["selected_runs"] = normalized_selected_runs
 
+    # Whether each run is preprocessed with the card's values or its assigned parameters
+    input_params["parameter_mode"] = parameter_mode
+
     return input_params, abs_sessions, normalized_selected_runs
 
 
@@ -801,6 +850,7 @@ def step3(
     photobleaching_detrend: bool = False,
     time_for_lights_turn_on: float = 1.0,
     selected_runs: dict[str, list[str]],
+    parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
     """
     Run pipeline Step 3 (Extract timestamps and signal) via the Panel-backed logic, headlessly.
@@ -862,6 +912,9 @@ def step3(
     time_for_lights_turn_on : float
         Seconds of warm-up discarded from the start of the recording. Defaults to 1.0.
         Accepts fractional values; the GUI widget is integer-only.
+    parameter_mode : {"live", "assigned"}
+        ``"live"`` (default) runs every selected run with the values above; ``"assigned"``
+        runs each with the parameters assigned to it by :func:`assign_parameters`.
     Raises
     ------
     ValueError
@@ -888,6 +941,7 @@ def step3(
         photobleaching_detrend=photobleaching_detrend,
         time_for_lights_turn_on=time_for_lights_turn_on,
         selected_runs=selected_runs,
+        parameter_mode=parameter_mode,
     )
 
     # Call the underlying Step 3 worker directly, as the GUI does
@@ -1136,6 +1190,7 @@ def step4(
     psth_significance_alpha: float = 0.05,
     psth_bootstrap_resamples: int = 1000,
     selected_runs: dict[str, list[str]],
+    parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
     """
     Run pipeline Step 4 (PSTH Computation) via the Panel-backed logic, headlessly.
@@ -1202,6 +1257,9 @@ def step4(
     binned_metrics_width : int
         Width of those bins in seconds. Only meaningful when ``compute_binned_metrics`` is
         ``True``. Defaults to 120.
+    parameter_mode : {"live", "assigned"}
+        ``"live"`` (default) runs every selected run with the values above; ``"assigned"``
+        runs each with the parameters assigned to it by :func:`assign_parameters`.
 
     Raises
     ------
@@ -1287,6 +1345,9 @@ def step4(
     input_params["psthComparisonsB"] = [pair[1] for pair in psth_comparisons]
     input_params["psthSignificanceAlpha"] = psth_significance_alpha
     input_params["psthBootstrapResamples"] = psth_bootstrap_resamples
+
+    # Whether each run is computed with the card's values or its assigned parameters
+    input_params["parameter_mode"] = parameter_mode
 
     # Call the underlying Step 4 workers directly, in the order the GUI runs them:
     # transients first, so their timestamps are available as events for the PSTH.

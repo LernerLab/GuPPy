@@ -5,12 +5,11 @@ from pathlib import Path
 
 from guppy.utils.utils import (
     discover_run_folders,
-    parse_run_name,
     run_directory_root,
     select_run_folders,
 )
 
-from .parameter_sets import split_by_parameter_set, write_parameter_set
+from .assigned_parameters import split_by_assigned_parameters
 
 logger = logging.getLogger(__name__)
 
@@ -188,9 +187,8 @@ def save_parameters(
 
     For every session listed under ``inputParameters['session_folders']`` the
     configuration is written into each output directory selected by the
-    ``selected_runs`` filter, and saved as the project's parameter set for that
-    directory's run name. When the selected runs span several saved parameter sets,
-    each output directory is written with its own run name's set. When a session has
+    ``selected_runs`` filter. When the card is set to use assigned parameters, each
+    output directory is written with the parameters assigned to it. When a session has
     no output directories yet (e.g. parameters are saved before Label Stores (Step 1)
     creates any output directories), the file is written into the output base
     directory instead — or, under the inside-the-session layout, at the session root.
@@ -208,7 +206,7 @@ def save_parameters(
         keeps whatever it already recorded.
     """
     logger.debug("Saving Input Parameters file.")
-    for parameter_set_inputs in split_by_parameter_set(inputParameters=inputParameters):
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
         _save_parameter_set(
             inputParameters=parameter_set_inputs,
             remove_artifacts=remove_artifacts,
@@ -225,7 +223,7 @@ def _save_parameter_set(
     remove_artifacts: bool | None,
     artifacts_removal_method: str | None,
 ) -> None:
-    """Write one parameter set into its selected output directories and save it under their run names."""
+    """Write one set of parameters into its selected output directories."""
     analysisParameters = build_analysis_parameters(inputParameters=inputParameters)
     output_root_folder = inputParameters.get("output_root_folder")
     input_root_folder = inputParameters.get("input_root_folder")
@@ -242,12 +240,6 @@ def _save_parameter_set(
             ]
         else:
             destinations = select_run_folders(session, inputParameters=inputParameters)
-            for destination in destinations:
-                write_parameter_set(
-                    output_root_folder=output_root_folder,
-                    run_name=parse_run_name(destination),
-                    analysis_parameters=analysisParameters,
-                )
         for destination in destinations:
             write_analysis_parameters(
                 destination=destination,

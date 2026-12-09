@@ -12,7 +12,14 @@ from .dandi_file_panel import DandiFilePanel
 from .frontend_utils import browser_root, default_root_path
 from .tile_toggle import DANDI_ARCHIVE_TILE, LOCAL_FOLDER_TILE, tile_toggle_stylesheet
 from ..extractors import find_session_folders
-from ..orchestration.parameter_sets import saved_parameter_sets
+from ..orchestration.assigned_parameters import (
+    ASSIGNED_MODE,
+    ASSIGNED_PARAMETERS_FILENAME,
+    LIVE_MODE,
+    assign_parameters,
+    unassign_parameters,
+)
+from ..orchestration.save_parameters import build_analysis_parameters
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
 from ..utils.input_folder_selections import (
@@ -216,6 +223,7 @@ class ParameterForm:
         self.files_1.param.watch(self._on_sessions_changed, "value")
         self.run_names_for_all_sessions.param.watch(self._on_run_names_for_all_sessions_change, "value")
         self.outputs_selector.param.watch(self._load_parameters_from_selected_runs, "value")
+        self.parameter_mode.param.watch(self._on_parameter_mode_change, "value")
         self.same_root_checkbox.param.watch(self._on_same_root_toggled, "value")
         self.output_root_selector.param.watch(self._on_output_location_changed, "value")
         self.input_root_selector.param.watch(self._on_input_root_folder_changed, "value")
@@ -896,7 +904,46 @@ class ParameterForm:
             collapsed=True,
         )
 
-        self.widget = pn.Column(self.individual_parameters)
+        # Not remembered across launches: a mode that quietly ignores the card would surprise
+        # whoever opens GuPPy next.
+        self.parameter_mode = pn.widgets.RadioButtonGroup(
+            name="Parameters To Run With",
+            options={"This Card": LIVE_MODE, "Assigned to Each Run": ASSIGNED_MODE},
+            value=LIVE_MODE,
+            button_type="primary",
+            button_style="outline",
+            description=(
+                "This Card runs every selected run with the values below and records them in each run. "
+                "Assigned to Each Run runs every selected run with the parameters assigned to it, so "
+                "sessions that need different parameters can go through the pipeline together."
+            ),
+        )
+        self.parameter_mode_note = pn.pane.Markdown(
+            "Select runs under Output Folder Selection, set the values below, and press "
+            "'Assign to Selected Runs'. Repeat for each set of runs, then select them all and run "
+            "the steps. Selecting assigned runs loads their parameters into this card.",
+            sizing_mode="stretch_width",
+            css_classes=["small"],
+        )
+        self.assign_button = pn.widgets.Button(
+            name="Assign to Selected Runs",
+            button_type="primary",
+            width=200,
+            description="Saves the values on this card as the parameters of every run selected under Output Folder Selection.",
+        )
+        self.assign_button.on_click(self._assign_to_selected_runs)
+        self.unassign_button = pn.widgets.Button(
+            name="Unassign Selected Runs",
+            button_type="default",
+            width=200,
+            description="Removes the assigned parameters from every run selected under Output Folder Selection.",
+        )
+        self.unassign_button.on_click(self._unassign_selected_runs)
+        self.assignment_controls = pn.Column(
+            self.parameter_mode_note, pn.Row(self.assign_button, self.unassign_button), visible=False
+        )
+
+        self.widget = pn.Column(self.parameter_mode, self.assignment_controls, self.individual_parameters)
         self.individual = pn.Card(
             self.widget, title="Parameter Selection", styles=self.styles, sizing_mode="stretch_width", collapsed=True
         )
@@ -1621,8 +1668,36 @@ class ParameterForm:
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
             "selected_group_folders": list(self.group_folders_selector.value or []),
             "selected_runs": self._collect_selected_runs(),
+            "parameter_mode": self.parameter_mode.value,
         }
         return inputParameters
+
+    def _on_parameter_mode_change(self, event: object) -> None:
+        """Show the assignment controls in assigned mode and reload the selected runs' parameters."""
+        self.assignment_controls.visible = event.new == ASSIGNED_MODE
+        self._load_parameters_from_selected_runs(None)
+
+    def _assign_to_selected_runs(self, event: object = None) -> None:
+        """Assign the card's values to every run selected under Output Folder Selection."""
+        try:
+            inputParameters = self.getInputParameters()
+            run_folders = assign_parameters(
+                inputParameters=inputParameters,
+                analysis_parameters=build_analysis_parameters(inputParameters=inputParameters),
+            )
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self._notify("info", f"Assigned this card's parameters to {len(run_folders)} run(s).")
+
+    def _unassign_selected_runs(self, event: object = None) -> None:
+        """Remove the assigned parameters from every run selected under Output Folder Selection."""
+        try:
+            run_folders = unassign_parameters(inputParameters=self.getInputParameters())
+        except ValueError as error:
+            self._notify("error", str(error))
+            return
+        self._notify("info", f"Removed the assigned parameters from {len(run_folders)} run(s).")
 
     def _scalar_parameter_widgets(self) -> dict[str, pn.widgets.Widget]:
         """Map each scalar analysis-parameter key to the widget whose ``.value`` holds it.
@@ -1702,41 +1777,18 @@ class ParameterForm:
     def _load_parameters_from_selected_runs(self, event: object) -> None:
         """Reload analysis parameters from the saved JSON of the selected output run(s).
 
-        Fired when the individual-analysis output selector changes. Lets a user
-        resume a run (e.g. relaunch and run steps 3–4) without the form's
-        defaults silently overwriting the parameters the earlier steps used.
-        When the selected runs' names carry one saved parameter set, the form loads
-        it. When they carry several, the form is left unchanged, since each run
-        name is analyzed with its own set. When they carry none, the parameters are
-        applied only if every run with a saved snapshot agrees; conflicting
-        snapshots are left for the user to reconcile.
+        Fired when the individual-analysis output selector or the parameter mode changes.
+        Lets a user resume a run (e.g. relaunch and run steps 3–4) without the form's
+        defaults silently overwriting the parameters the earlier steps used. In assigned
+        mode the runs' assigned parameters are loaded instead of the parameters they last
+        ran with. The parameters are applied only if every selected run with a saved file
+        agrees; conflicting files are left for the user to reconcile.
         """
-        run_folders = [run_folder for run_folder in (event.new or []) if not is_group_folder(run_folder)]
-        run_names = list(dict.fromkeys(parse_run_name(run_folder) for run_folder in run_folders))
-        output_root_folder = self.output_root_folder
-        parameter_sets = (
-            saved_parameter_sets(output_root_folder=output_root_folder, run_names=run_names)
-            if output_root_folder is not None
-            else {}
-        )
-        if len(parameter_sets) == 1:
-            ((run_name, parameter_set),) = parameter_sets.items()
-            self.setInputParameters(parameter_set)
-            self._notify("info", f"Loaded the parameters of run name '{run_name}'.")
-            return
-        if len(parameter_sets) > 1:
-            names = ", ".join(f"'{run_name}'" for run_name in parameter_sets)
-            self._notify(
-                "info",
-                f"The selected runs use the parameters saved for run names {names}. Steps run each "
-                "session with its own run name's parameters, so the form applies only to run names "
-                "without saved parameters. Select one run name's runs to view or change its parameters.",
-            )
-            return
-
+        assigned = self.parameter_mode.value == ASSIGNED_MODE
+        filename = ASSIGNED_PARAMETERS_FILENAME if assigned else "GuPPyParamtersUsed.json"
         saved = []
-        for run_folder in event.new or []:
-            json_path = Path(run_folder) / "GuPPyParamtersUsed.json"
+        for run_folder in self.outputs_selector.value or []:
+            json_path = Path(run_folder) / filename
             if json_path.exists():
                 with json_path.open() as parameters_file:
                     saved.append(json.load(parameters_file))
@@ -1754,13 +1806,16 @@ class ParameterForm:
         if any(signature(params) != signature(reference) for params in saved[1:]):
             self._notify(
                 "warning",
-                "Selected output runs have different saved parameters; the form was left unchanged. "
-                "Select runs that share parameters to auto-load them.",
+                f"Selected output runs have different {'assigned' if assigned else 'saved'} parameters; "
+                "the form was left unchanged. Select runs that share parameters to auto-load them.",
             )
             return
 
         self.setInputParameters(reference)
-        self._notify("info", "Loaded parameters from the selected output run(s).")
+        if assigned:
+            self._notify("info", "Loaded the assigned parameters of the selected output run(s).")
+        else:
+            self._notify("info", "Loaded parameters from the selected output run(s).")
 
     @staticmethod
     def _notify(level: str, message: str) -> None:

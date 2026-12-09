@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .parameter_sets import split_by_parameter_set
+from .assigned_parameters import split_by_assigned_parameters
 from .save_parameters import read_artifact_provenance, save_parameters
 from ..analysis.artifact_removal import remove_artifacts
 from ..analysis.combine_data import combine_data
@@ -419,7 +419,7 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     """
     Orchestrate step-3 preprocessing (timestamp correction and z-score over the full recording).
 
-    Each parameter set among the selected runs is preprocessed with its own parameters.
+    When the card is set to use assigned parameters, each run is preprocessed with the parameters assigned to it.
 
     Parameters
     ----------
@@ -437,7 +437,7 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     clear_step_completion(folders=run_folders, step="preprocess")
 
     _start_progress(inputParameters, passes_per_folder=2)
-    for parameter_set_inputs in split_by_parameter_set(inputParameters=inputParameters):
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
         logger.info("Combine Data : %s", parameter_set_inputs["combine_data"])
         logger.info("Isosbestic Control Channel : %s", parameter_set_inputs["isosbestic_control"])
         folders = _correct_and_maybe_combine(parameter_set_inputs["session_folders"], parameter_set_inputs)
@@ -451,8 +451,8 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
 
     Re-runs timestamp correction and z-score against the artifact windows saved by the
     Select Artifact Windows step, then excises the artifacts from the corrected data,
-    timestamps, and TTLs. Each parameter set among the selected runs is processed with its
-    own parameters.
+    timestamps, and TTLs. When the card is set to use assigned parameters, each run is
+    processed with the parameters assigned to it.
 
     Parameters
     ----------
@@ -471,7 +471,7 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
     clear_step_completion(folders=run_folders, step="remove_artifacts")
 
     _start_progress(inputParameters, passes_per_folder=3)
-    for parameter_set_inputs in split_by_parameter_set(inputParameters=inputParameters):
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
         logger.info("Combine Data : %s", parameter_set_inputs["combine_data"])
         logger.info("Isosbestic Control Channel : %s", parameter_set_inputs["isosbestic_control"])
         folders = _correct_and_maybe_combine(parameter_set_inputs["session_folders"], parameter_set_inputs)

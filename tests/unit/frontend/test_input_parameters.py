@@ -19,7 +19,10 @@ from guppy.frontend.tile_toggle import (
     LOCAL_FOLDER_TILE,
     tile_toggle_stylesheet,
 )
-from guppy.orchestration.parameter_sets import write_parameter_set
+from guppy.orchestration.assigned_parameters import (
+    ASSIGNED_PARAMETERS_FILENAME,
+    read_assigned_parameters,
+)
 from guppy.settings import remember_root_folders, remembered_root_folders
 from guppy.utils.utils import (
     run_directory_root,
@@ -1656,57 +1659,6 @@ class TestParameterAutoPopulate:
         # Conflicting snapshots: form must be left untouched for the user to reconcile.
         assert bare_parameter_form.timeForLightsTurnOn.value == default_time
 
-    def test_one_saved_parameter_set_populates_widgets_over_disagreeing_snapshots(
-        self, bare_parameter_form, tmp_path, output_root_folder
-    ):
-        sessions = []
-        run_folders = []
-        for name, time_for_lights_turn_on in (("sessionA", 2), ("sessionB", 3)):
-            session = tmp_path / name
-            session.mkdir()
-            run_folders.append(
-                _write_run_with_parameters(
-                    session,
-                    "default",
-                    {**SAVED_PARAMETERS, "timeForLightsTurnOn": time_for_lights_turn_on},
-                    output_root_folder=output_root_folder,
-                    input_root_folder=tmp_path,
-                )
-            )
-            sessions.append(str(session))
-        write_parameter_set(
-            output_root_folder=str(output_root_folder), run_name="default", analysis_parameters=SAVED_PARAMETERS
-        )
-
-        bare_parameter_form.files_1.value = sessions
-        bare_parameter_form.outputs_selector.value = run_folders
-
-        assert bare_parameter_form.timeForLightsTurnOn.value == 7
-
-    def test_several_saved_parameter_sets_leave_form_unchanged(self, bare_parameter_form, tmp_path, output_root_folder):
-        session = tmp_path / "sessionA"
-        session.mkdir()
-        run_folders = [
-            _write_run_with_parameters(
-                session, run_name, SAVED_PARAMETERS, output_root_folder=output_root_folder, input_root_folder=tmp_path
-            )
-            for run_name in ("default", "long_drop")
-        ]
-        write_parameter_set(
-            output_root_folder=str(output_root_folder), run_name="default", analysis_parameters=SAVED_PARAMETERS
-        )
-        write_parameter_set(
-            output_root_folder=str(output_root_folder),
-            run_name="long_drop",
-            analysis_parameters={**SAVED_PARAMETERS, "timeForLightsTurnOn": 20},
-        )
-
-        default_time = bare_parameter_form.timeForLightsTurnOn.value
-        bare_parameter_form.files_1.value = [str(session)]
-        bare_parameter_form.outputs_selector.value = run_folders
-
-        assert bare_parameter_form.timeForLightsTurnOn.value == default_time
-
     def test_selecting_run_without_json_is_noop(self, bare_parameter_form, tmp_path):
         session = tmp_path / "sessionA"
         session.mkdir()
@@ -1913,3 +1865,88 @@ class TestSavedSelections:
         bare_parameter_form.source_mode.value = "local"
         assert bare_parameter_form.load_selection_row.visible is True
         assert bare_parameter_form.save_selection_row.visible is True
+
+
+@pytest.fixture
+def assigned_runs(bare_parameter_form, tmp_path, output_root_folder):
+    """Two sessions whose ``default`` runs ran with timeForLightsTurnOn 2 and 3, each ready to be selected."""
+    sessions = []
+    run_folders = []
+    for name, time_for_lights_turn_on in (("sessionA", 2), ("sessionB", 3)):
+        session = tmp_path / name
+        session.mkdir()
+        run_folder = _write_run_with_parameters(
+            session,
+            "default",
+            {**SAVED_PARAMETERS, "timeForLightsTurnOn": time_for_lights_turn_on},
+            output_root_folder=output_root_folder,
+            input_root_folder=tmp_path,
+        )
+        # storesList.csv must exist so select_run_folders accepts the run name.
+        (Path(run_folder) / "storesList.csv").touch()
+        sessions.append(str(session))
+        run_folders.append(run_folder)
+    return {"sessions": sessions, "run_folders": run_folders}
+
+
+class TestAssignedParameterMode:
+    def test_starts_in_live_mode_with_assignment_controls_hidden(self, parameter_form):
+        assert parameter_form.parameter_mode.value == "live"
+        assert parameter_form.assignment_controls.visible is False
+        assert parameter_form.getInputParameters()["parameter_mode"] == "live"
+
+    def test_assigned_mode_shows_assignment_controls(self, parameter_form):
+        parameter_form.parameter_mode.value = "assigned"
+
+        assert parameter_form.assignment_controls.visible is True
+        assert parameter_form.getInputParameters()["parameter_mode"] == "assigned"
+
+    def test_assign_button_writes_the_card_to_every_selected_run(self, bare_parameter_form, assigned_runs):
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.timeForLightsTurnOn.value = 9
+
+        bare_parameter_form.assign_button.clicks += 1
+
+        for run_folder in assigned_runs["run_folders"]:
+            assert read_assigned_parameters(run_folder=run_folder)["timeForLightsTurnOn"] == 9
+
+    def test_unassign_button_removes_the_assigned_parameters(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(SAVED_PARAMETERS))
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+        bare_parameter_form.parameter_mode.value = "assigned"
+
+        bare_parameter_form.unassign_button.clicks += 1
+
+        for run_folder in assigned_runs["run_folders"]:
+            assert read_assigned_parameters(run_folder=run_folder) is None
+
+    def test_assigned_mode_loads_assigned_parameters_over_disagreeing_snapshots(
+        self, bare_parameter_form, assigned_runs
+    ):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+                json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11})
+            )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        assert bare_parameter_form.timeForLightsTurnOn.value == 11
+
+    def test_switching_to_assigned_mode_reloads_the_selected_runs(self, bare_parameter_form, assigned_runs):
+        first_run = assigned_runs["run_folders"][0]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**SAVED_PARAMETERS, "timeForLightsTurnOn": 11})
+        )
+        bare_parameter_form.files_1.value = assigned_runs["sessions"][:1]
+        bare_parameter_form.outputs_selector.value = [first_run]
+        assert bare_parameter_form.timeForLightsTurnOn.value == 2
+
+        bare_parameter_form.parameter_mode.value = "assigned"
+
+        assert bare_parameter_form.timeForLightsTurnOn.value == 11

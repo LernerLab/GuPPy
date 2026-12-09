@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .parameter_sets import split_by_parameter_set
+from .assigned_parameters import split_by_assigned_parameters
 from .save_parameters import read_artifact_provenance
 from ..analysis.binned_metrics import compute_binned_metrics
 from ..analysis.covariates import (
@@ -224,7 +224,7 @@ def findCovariateCorrelations(filepath: str, inputParameters: dict[str, object],
 def executeFindFreqAndAmp(inputParameters: dict[str, object]) -> None:
     """Entry point for step-4 transient analysis: dispatches to the appropriate sub-routine.
 
-    Each parameter set among the selected runs is analyzed with its own parameters.
+    When the card is set to use assigned parameters, each run is analyzed with the parameters assigned to it.
 
     Parameters
     ----------
@@ -245,7 +245,7 @@ def executeFindFreqAndAmp(inputParameters: dict[str, object]) -> None:
         )
         numProcesses = mp.cpu_count() - 1
 
-    for parameter_set_inputs in split_by_parameter_set(inputParameters=inputParameters):
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
         session_folders = parameter_set_inputs["session_folders"]
         moving_window = parameter_set_inputs["moving_window"]
         if parameter_set_inputs["combine_data"] == True:

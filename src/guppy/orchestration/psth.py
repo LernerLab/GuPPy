@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal as ss
 
-from .parameter_sets import split_by_parameter_set
+from .assigned_parameters import split_by_assigned_parameters
 from .psth_significance import execute_compute_psth_significance
 from .save_parameters import read_artifact_provenance, save_parameters
 from .transients import executeFindFreqAndAmp
@@ -489,7 +489,7 @@ def _validate_events_overlap_signal(inputParameters: dict[str, object]) -> None:
 def psthForEachStore(inputParameters: dict[str, object]) -> None:
     """Entry point for step-4 PSTH computation: validates parameters and dispatches to the appropriate sub-routine.
 
-    Each parameter set among the selected runs is computed with its own parameters.
+    When the card is set to use assigned parameters, each run is computed with the parameters assigned to it.
 
     Parameters
     ----------
@@ -499,7 +499,7 @@ def psthForEachStore(inputParameters: dict[str, object]) -> None:
     logger.info("Computing PSTH, Peak and Area for each event...")
     inputParameters = inputParameters
 
-    parameter_set_inputs_list = split_by_parameter_set(inputParameters=inputParameters)
+    parameter_set_inputs_list = split_by_assigned_parameters(inputParameters=inputParameters)
     for parameter_set_inputs in parameter_set_inputs_list:
         _validate_psth_window_parameters(parameter_set_inputs)
         _validate_psth_significance_parameters(parameter_set_inputs)
@@ -561,7 +561,7 @@ def run_psth_step(input_parameters: dict[str, object]) -> None:
     input_parameters : dict
         Full pipeline input parameters.
     """
-    for parameter_set_inputs in split_by_parameter_set(inputParameters=input_parameters):
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=input_parameters):
         _validate_psth_window_parameters(parameter_set_inputs)
         _validate_psth_significance_parameters(parameter_set_inputs)
         _validate_events_overlap_signal(parameter_set_inputs)

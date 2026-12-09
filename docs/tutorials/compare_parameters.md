@@ -119,11 +119,11 @@ folder holds its own copy of the raw HDF5 data, and a run folder fresh from Labe
 empty until Read Raw Data fills it. Each run therefore costs another copy of the raw data
 on disk.
 
-Run one run at a time through Steps 2–4 the first time. Until a second run name has saved
-parameters, the form applies to every run you have selected, so selecting both here would
-compute both runs with identical parameters and defeat the comparison. Once both runs have been
-analyzed, each run name keeps its own saved parameters, and selecting both reruns each with its
-own; see [Run sessions that need different parameters](../how-to/different-parameter-sets.md).
+Run one run at a time through Steps 2–4. The parameters in the form apply to every run you
+have selected, so selecting both here would compute both runs with identical parameters and
+defeat the comparison.
+To run both at once, each with its own parameters, assign the parameters to each run first; see
+[Run sessions that need different parameters](../how-to/different-parameter-sets.md).
 
 ## Compare the two runs
 
@@ -131,10 +131,9 @@ Select **both** runs under **Existing Runs (Steps 2–5)**, then click **Open
 Visualization**. GuPPy opens one Visualization tab with a dashboard per selected run, each in its own
 inner tab, so you can flip between them with the same event and view selected.
 
-Selecting two runs with different run names shows a notification that the selected runs use
-the parameters saved for run names `filter_100` and `filter_250`, and the form is left as it
-was. That is expected here: each run name keeps its own parameter set, and Step 5 only reads
-the results.
+Selecting two runs whose saved parameters differ shows the notification "Selected output
+runs have different saved parameters; the form was left unchanged." That is expected here:
+each run's parameters are already saved in its outputs, and Step 5 only reads them.
 
 Each inner tab is named after its run folder. Put the two tabs on the same z-score PSTH and the trade-off is there to see: the
 wider window gives a smoother curve, at the cost of a lower peak amplitude and coarser
@@ -153,10 +152,6 @@ stubbed_testing_data/csv/          the input root folder
 └── sample_data_csv_1/             the session folder
 
 guppy_output/                      the output root folder
-├── parameter_sets/                one saved parameter set per run name
-│   ├── 1.json
-│   ├── filter_100.json
-│   └── filter_250.json
 └── sample_data_csv_1/             the session's mirror
     ├── output_1/
     ├── output_filter_100/

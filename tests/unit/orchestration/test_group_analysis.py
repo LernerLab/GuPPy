@@ -17,6 +17,7 @@ from guppy.orchestration.group_analysis import (
     _recording_sites_with_results,
     _validate_covariate_correlations_consistent_for_group,
     _validate_fiber_recording_sites_consistent_for_group,
+    _validate_member_parameters_agree_for_group,
     _validate_tonic_epochs_consistent_for_group,
 )
 from guppy.utils.utils import GROUP_MEMBERS_FILENAME
@@ -285,3 +286,37 @@ class TestValidateCovariateCorrelationsConsistentForGroup:
 
         with pytest.raises(ValueError, match="covariates akinesia, grooming"):
             _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+
+
+def write_parameters_used(run_folder, **parameters):
+    """Write a member's GuPPyParamtersUsed.json with the must-agree keys at shared defaults."""
+    recorded = {
+        "nSecPrev": -10,
+        "nSecPost": 20,
+        "use_time_or_trials": "Time (min)",
+        "bin_psth_trials": 0,
+        "computeBinnedMetrics": False,
+        "binnedMetricsWidth": 120,
+        "useTransientsAsEvents": False,
+        "timeInterval": 2,
+        "timeForLightsTurnOn": 1,
+        **parameters,
+    }
+    (Path(run_folder) / "GuPPyParamtersUsed.json").write_text(json.dumps(recorded))
+
+
+class TestValidateMemberParametersAgreeForGroup:
+    def test_members_differing_only_in_preprocessing_pass(self, member_run_folders):
+        write_parameters_used(member_run_folders[0], timeForLightsTurnOn=1)
+        write_parameters_used(member_run_folders[1], timeForLightsTurnOn=5)
+
+        _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+
+    def test_members_with_different_psth_windows_raise_naming_the_key(self, member_run_folders):
+        write_parameters_used(member_run_folders[0], nSecPost=20)
+        write_parameters_used(member_run_folders[1], nSecPost=30)
+
+        with pytest.raises(ValueError, match="'nSecPost'") as error:
+            _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+
+        assert f"{member_run_folders[1]}: 30" in str(error.value)
