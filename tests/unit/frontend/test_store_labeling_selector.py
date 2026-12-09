@@ -86,19 +86,25 @@ class TestStoreLabelingSelector:
         assert selector.cross_selector.options == ["file0_chev1", "file0_chod1", "event0"]
         assert selector.multi_choice.options == ["file0_chev1", "file0_chod1", "event0"]
 
-    def test_set_select_location_options_labels_runs_by_folder_name(self, selector):
-        selector.set_select_location_options(["/data/session/session_output_1", "/data/session/session_output_2"])
+    def test_set_select_location_options_offers_run_names_and_picks_the_first(self, selector):
+        selector.set_select_location_options(
+            {"output_1 (in 2 of 3 sessions)": "1", "output_2 (in 1 of 3 sessions)": "2"}
+        )
         assert selector.select_location.options == {
-            "session_output_1": "/data/session/session_output_1",
-            "session_output_2": "/data/session/session_output_2",
+            "output_1 (in 2 of 3 sessions)": "1",
+            "output_2 (in 1 of 3 sessions)": "2",
         }
-        assert selector.select_location.value == "/data/session/session_output_1"
+        assert selector.get_select_location() == "1"
 
     def test_set_select_location_options_keeps_a_value_still_offered(self, selector):
-        selector.set_select_location_options(["/data/session/session_output_1", "/data/session/session_output_2"])
-        selector.select_location.value = "/data/session/session_output_2"
-        selector.set_select_location_options(["/data/session/session_output_2", "/data/session/session_output_3"])
-        assert selector.select_location.value == "/data/session/session_output_2"
+        selector.set_select_location_options({"output_1": "1", "output_2": "2"})
+        selector.select_location.value = "2"
+        selector.set_select_location_options({"output_2": "2", "output_3": "3"})
+        assert selector.get_select_location() == "2"
+
+    def test_set_select_location_options_with_no_runs_picks_nothing(self, selector):
+        selector.set_select_location_options({})
+        assert selector.get_select_location() is None
 
     def test_set_alert_message(self, selector):
         selector.set_alert_message("test message")

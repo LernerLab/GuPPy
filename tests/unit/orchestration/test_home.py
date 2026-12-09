@@ -579,14 +579,14 @@ def offer_label_stores_pages(*, sessions):
     return orchestrate
 
 
-def test_label_stores_shows_a_lone_session_under_the_steps_title(homepage, page_area, selected_session, monkeypatch):
+def test_label_stores_names_a_lone_page_by_the_step(homepage, page_area, selected_session, monkeypatch):
     monkeypatch.setattr(
         "guppy.orchestration.home.orchestrate_store_labeling_page", offer_label_stores_pages(sessions=["mouse_01"])
     )
 
     homepage._hooks["onclickLabelStores"]()
 
-    assert page_area.tabs._names == ["Home", "Label Stores — mouse_01"]
+    assert page_area.tabs._names == ["Home", "Label Stores"]
     assert page_area.tabs[1][0][0].object == "labels for mouse_01"
 
 
@@ -598,7 +598,7 @@ def test_label_stores_shows_every_session_in_one_tab(homepage, page_area, select
 
     homepage._hooks["onclickLabelStores"]()
 
-    assert page_area.tabs._names == ["Home", "Label Stores — 2 sessions"]
+    assert page_area.tabs._names == ["Home", "Label Stores"]
     assert page_area.tabs.active == 1
     session_tabs = page_area.tabs[1][0]
     assert isinstance(session_tabs, pn.Tabs)

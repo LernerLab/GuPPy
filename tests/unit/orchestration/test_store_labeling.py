@@ -1,4 +1,5 @@
 import json
+import shutil
 import types
 from pathlib import Path
 
@@ -14,9 +15,14 @@ from guppy.orchestration.store_labeling import (
     _npm_params_to_persist,
     _save,
     build_store_labeling_template,
+    build_store_labeling_templates,
+    existing_run_name_options,
+    first_free_run_name,
+    group_sessions_by_store_signature,
     orchestrate_store_labeling_page,
     read_header,
-    show_dir,
+    run_folders_by_name,
+    save_store_labels_to_sessions,
 )
 from guppy.utils import page_links
 from guppy.utils.completed_steps import read_completed_steps, record_step_completion
@@ -42,7 +48,7 @@ def isolated_cache(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# show_dir
+# run_folders_by_name / first_free_run_name / existing_run_name_options
 # ---------------------------------------------------------------------------
 
 
@@ -55,83 +61,97 @@ def _roots_for(session) -> dict[str, str]:
     return {"input_root_folder": parent, "output_root_folder": parent}
 
 
-def test_show_dir_returns_output_1_when_no_existing_dirs(tmp_path):
+@pytest.fixture
+def three_sessions(tmp_path):
+    """Three empty sessions under one root, whose runs sit inside each session."""
+    sessions = []
+    for session_name in ("sessionA", "sessionB", "sessionC"):
+        session = tmp_path / session_name
+        session.mkdir()
+        sessions.append(session)
+    return sessions
+
+
+def test_run_folders_by_name_maps_current_and_legacy_runs(tmp_path):
     session = tmp_path / "session1"
     session.mkdir()
-
-    result = show_dir(str(session), output_root_folder=str(tmp_path), input_root_folder=str(tmp_path))
-
-    assert result == str(session / "output_1")
-
-
-def test_show_dir_returns_output_3_when_output_1_and_2_exist(tmp_path):
-    session = tmp_path / "session1"
-    session.mkdir()
+    (session / "output_2").mkdir()
     (session / "session1_output_1").mkdir()
-    (session / "session1_output_2").mkdir()
 
-    result = show_dir(str(session), output_root_folder=str(tmp_path), input_root_folder=str(tmp_path))
+    result = run_folders_by_name(str(session), output_root_folder=str(tmp_path), input_root_folder=str(tmp_path))
 
-    # The pre-2.0.0-beta4 folders occupy run names 1 and 2, so the next free name is 3.
-    assert result == str(session / "output_3")
+    assert result == {"1": str(session / "session1_output_1"), "2": str(session / "output_2")}
 
 
-def test_show_dir_sequential_numbering_no_gap_filling(tmp_path):
-    """show_dir counts up from 1; if only run 1 exists it returns run 2."""
-    session = tmp_path / "session1"
-    session.mkdir()
-    (session / "output_1").mkdir()
-
-    result = show_dir(str(session), output_root_folder=str(tmp_path), input_root_folder=str(tmp_path))
-
-    assert result == str(session / "output_2")
-
-
-def test_show_dir_with_explicit_run_name_returns_named_path(tmp_path):
-    session = tmp_path / "session1"
-    session.mkdir()
-
-    result = show_dir(
-        str(session), run_name="strict", output_root_folder=str(tmp_path), input_root_folder=str(tmp_path)
+def test_first_free_run_name_is_1_when_no_session_has_runs(three_sessions, tmp_path):
+    result = first_free_run_name(
+        session_folders=[str(session) for session in three_sessions],
+        output_root_folder=str(tmp_path),
+        input_root_folder=str(tmp_path),
     )
 
-    assert result == str(session / "output_strict")
-    assert not Path(result).exists()
+    assert result == "1"
 
 
-def test_show_dir_numbers_runs_in_the_output_root_folder(tmp_path):
+def test_first_free_run_name_skips_names_used_in_any_session(three_sessions, tmp_path):
+    session_a, session_b, _ = three_sessions
+    (session_a / "output_1").mkdir()
+    # A pre-2.0.0-beta4 folder occupies its run name too.
+    (session_b / "sessionB_output_2").mkdir()
+
+    result = first_free_run_name(
+        session_folders=[str(session) for session in three_sessions],
+        output_root_folder=str(tmp_path),
+        input_root_folder=str(tmp_path),
+    )
+
+    assert result == "3"
+
+
+def test_first_free_run_name_looks_in_the_output_root_folder(tmp_path):
     input_root_folder = tmp_path / "data"
     session = input_root_folder / "session1"
     session.mkdir(parents=True)
-    output_base = tmp_path / "derivatives"
-    (output_base / "session1" / "output_1").mkdir(parents=True)
-    # Another session's run in the same base directory must not shift this session's numbering.
-    (output_base / "otherSession" / "output_2").mkdir(parents=True)
+    output_root_folder = tmp_path / "derivatives"
+    (output_root_folder / "session1" / "output_1").mkdir(parents=True)
+    # Another session's run in the same output root must not shift this session's numbering.
+    (output_root_folder / "otherSession" / "output_2").mkdir(parents=True)
 
-    result = show_dir(str(session), output_root_folder=str(output_base), input_root_folder=str(input_root_folder))
-
-    assert result == str(output_base / "session1" / "output_2")
-
-
-def test_show_dir_with_explicit_run_name_in_the_output_root_folder(tmp_path):
-    input_root_folder = tmp_path / "data"
-    session = input_root_folder / "session1"
-    session.mkdir(parents=True)
-    output_base = tmp_path / "derivatives"
-
-    result = show_dir(
-        str(session), run_name="strict", output_root_folder=str(output_base), input_root_folder=str(input_root_folder)
+    result = first_free_run_name(
+        session_folders=[str(session)],
+        output_root_folder=str(output_root_folder),
+        input_root_folder=str(input_root_folder),
     )
 
-    assert result == str(output_base / "session1" / "output_strict")
+    assert result == "2"
 
 
-def test_show_dir_invalid_run_name_raises(tmp_path):
-    session = tmp_path / "session1"
+def test_existing_run_name_options_labels_a_single_session_by_folder_name(tmp_path):
+    session = tmp_path / "my_session"
     session.mkdir()
+    (session / "my_session_output_1").mkdir()
+    (session / "output_filter_100").mkdir()
 
-    with pytest.raises(ValueError, match="forbidden character"):
-        show_dir(str(session), run_name="bad/name", output_root_folder=str(tmp_path), input_root_folder=str(tmp_path))
+    result = existing_run_name_options(
+        session_folders=[str(session)], output_root_folder=str(tmp_path), input_root_folder=str(tmp_path)
+    )
+
+    assert result == {"my_session_output_1": "1", "output_filter_100": "filter_100"}
+
+
+def test_existing_run_name_options_counts_the_sessions_holding_each_run(three_sessions, tmp_path):
+    session_a, session_b, _ = three_sessions
+    (session_a / "output_1").mkdir()
+    (session_a / "output_2").mkdir()
+    (session_b / "output_1").mkdir()
+
+    result = existing_run_name_options(
+        session_folders=[str(session) for session in three_sessions],
+        output_root_folder=str(tmp_path),
+        input_root_folder=str(tmp_path),
+    )
+
+    assert result == {"output_1 (in 2 of 3 sessions)": "1", "output_2 (in 1 of 3 sessions)": "2"}
 
 
 # ---------------------------------------------------------------------------
@@ -586,7 +606,7 @@ class CapturingStoreLabelingSelector:
         self._literal_input_2 = {}
         self._cross_selector_value = []
         self._take_widgets = [[], []]
-        self._select_location_value = ""
+        self._select_location_value = None
         self.widget = types.SimpleNamespace()
         self.store_ids = []
         self.store_id_dropdowns = {}
@@ -596,6 +616,7 @@ class CapturingStoreLabelingSelector:
 
     def set_select_location_options(self, options):
         self.select_location_options = options
+        self._select_location_value = next(iter(options.values()), None)
 
     def set_alert_message(self, message):
         self.alert_message = message
@@ -651,7 +672,7 @@ class CapturingStoreLabelingSelector:
 
 
 class FakeStoreLabelingInstructions:
-    def __init__(self, folder_path=None):
+    def __init__(self, session_folders=None):
         self.widget = types.SimpleNamespace()
 
 
@@ -689,7 +710,7 @@ def store_labeling_closures(tmp_path, monkeypatch, panel_extension):
     build_store_labeling_template(
         ["Dv1A", "Dv2A", "PulA"],
         [],
-        str(folder),
+        [str(folder)],
         inputParameters=_roots_for(folder),
         on_saved=lambda: captured_selector.on_saved_calls.append(None),
     )
@@ -698,10 +719,9 @@ def store_labeling_closures(tmp_path, monkeypatch, panel_extension):
 
 
 def test_build_fills_run_name_with_next_free_integer(store_labeling_closures):
-    selector, folder_path = store_labeling_closures
+    selector, _ = store_labeling_closures
 
     assert selector.get_run_name() == "1"
-    assert selector.select_location_options == [str(Path(folder_path) / "output_1")]
 
 
 # ---------------------------------------------------------------------------
@@ -709,24 +729,21 @@ def test_build_fills_run_name_with_next_free_integer(store_labeling_closures):
 # ---------------------------------------------------------------------------
 
 
-def test_overwrite_button_actions_create_new_file_targets_the_run_name(store_labeling_closures):
-    selector, folder_path = store_labeling_closures
-    selector._run_name_value = "myrun"
+def test_overwrite_button_actions_create_new_file_leaves_run_options_alone(store_labeling_closures):
+    selector, _ = store_labeling_closures
 
     selector.overwrite_mode_callback(types.SimpleNamespace(new="create_new_file"))
 
-    assert selector.select_location_options == [str(Path(folder_path) / "output_myrun")]
+    assert selector.select_location_options is None
 
 
-def test_overwrite_button_actions_over_write_file_returns_existing_output_dirs(store_labeling_closures):
+def test_overwrite_button_actions_over_write_file_offers_existing_runs(store_labeling_closures):
     selector, folder_path = store_labeling_closures
-
-    run_folder = Path(folder_path) / "output_1"
-    run_folder.mkdir()
+    (Path(folder_path) / "output_1").mkdir()
 
     selector.overwrite_mode_callback(types.SimpleNamespace(new="over_write_file"))
 
-    assert selector.select_location_options == [str(run_folder)]
+    assert selector.select_location_options == {"output_1": "1"}
 
 
 # ---------------------------------------------------------------------------
@@ -734,48 +751,30 @@ def test_overwrite_button_actions_over_write_file_returns_existing_output_dirs(s
 # ---------------------------------------------------------------------------
 
 
-def test_run_name_input_changed_no_op_when_not_create_new_file(store_labeling_closures):
+def test_run_name_input_changed_accepts_a_valid_run_name(store_labeling_closures):
     selector, _ = store_labeling_closures
-    selector._overwrite_mode_value = "over_write_file"
-    selector.select_location_options = "untouched"
-    selector.alert_message = "untouched"
+    selector.alert_message = "stale"
 
     selector.run_name_callback(types.SimpleNamespace(new="myrun"))
 
-    assert selector.select_location_options == "untouched"
-    assert selector.alert_message == "untouched"
-
-
-def test_run_name_input_changed_updates_select_location_options(store_labeling_closures):
-    selector, folder_path = store_labeling_closures
-    selector._overwrite_mode_value = "create_new_file"
-
-    selector.run_name_callback(types.SimpleNamespace(new="myrun"))
-
-    expected = str(Path(folder_path) / "output_myrun")
-    assert selector.select_location_options == [expected]
     assert selector.alert_message == "#### No alerts !!"
 
 
-def test_run_name_input_changed_empty_string_falls_back_to_numeric(store_labeling_closures):
-    selector, folder_path = store_labeling_closures
-    selector._overwrite_mode_value = "create_new_file"
+def test_run_name_input_changed_accepts_an_empty_run_name(store_labeling_closures):
+    selector, _ = store_labeling_closures
+    selector.alert_message = "stale"
 
     selector.run_name_callback(types.SimpleNamespace(new=""))
 
-    expected = str(Path(folder_path) / "output_1")
-    assert selector.select_location_options == [expected]
+    assert selector.alert_message == "#### No alerts !!"
 
 
 def test_run_name_input_changed_invalid_run_name_sets_alert(store_labeling_closures):
-    selector, folder_path = store_labeling_closures
-    selector._overwrite_mode_value = "create_new_file"
+    selector, _ = store_labeling_closures
 
     selector.run_name_callback(types.SimpleNamespace(new="bad/name"))
 
-    assert "Alert" in selector.alert_message
-    # When show_dir raises, the run folder resolved when the page was built stands.
-    assert selector.select_location_options == [str(Path(folder_path) / "output_1")]
+    assert "forbidden character" in selector.alert_message
 
 
 # ---------------------------------------------------------------------------
@@ -893,58 +892,94 @@ def test_update_values_passes_empty_cache_when_no_json_file_exists(store_labelin
 # ---------------------------------------------------------------------------
 
 
-def test_save_button_writes_storeslist_and_shows_saved_message(store_labeling_closures, tmp_path):
-    selector, _ = store_labeling_closures
-    run_folder = str(tmp_path / "my_session_output_1")
-
+def test_save_button_writes_storeslist_and_shows_saved_message(store_labeling_closures):
+    selector, folder_path = store_labeling_closures
+    run_folder = str(Path(folder_path) / "output_1")
     selector._literal_input_2 = {
         "store_ids": ["Dv1A", "Dv2A"],
         "store_labels": ["control_DMS", "signal_DMS"],
     }
-    selector._select_location_value = run_folder
 
     selector.callbacks["save"](None)
 
     assert selector.alert_message == "#### No alerts !!"
     assert selector.saved_message == f"Saved the store labels to <b>{run_folder}</b>."
     assert selector.on_saved_calls == [None]
-    assert (Path(run_folder) / "storesList.csv").exists()
+    assert (Path(run_folder) / "storesList.csv").read_text().splitlines() == ["Dv1A,Dv2A", "control_DMS,signal_DMS"]
 
 
-def test_save_button_sets_alert_on_mismatched_lengths(store_labeling_closures, tmp_path):
-    selector, _ = store_labeling_closures
-    run_folder = str(tmp_path / "my_session_output_1")
+def test_save_button_with_an_empty_run_name_uses_the_next_free_integer(store_labeling_closures):
+    selector, folder_path = store_labeling_closures
+    (Path(folder_path) / "output_1").mkdir()
+    selector._run_name_value = ""
+    selector._literal_input_2 = {"store_ids": ["Dv1A"], "store_labels": ["control_DMS"]}
 
+    selector.callbacks["save"](None)
+
+    assert (Path(folder_path) / "output_2" / "storesList.csv").exists()
+
+
+def test_save_button_sets_alert_on_mismatched_lengths(store_labeling_closures):
+    selector, folder_path = store_labeling_closures
     selector._literal_input_2 = {
         "store_ids": ["Dv1A"],
         "store_labels": ["control_DMS", "signal_DMS"],  # length mismatch
     }
-    selector._select_location_value = run_folder
 
     selector.callbacks["save"](None)
 
-    assert "Alert" in selector.alert_message
+    assert "is not equal" in selector.alert_message
     assert selector.saved_message is None
     assert selector.on_saved_calls == []
+    assert not (Path(folder_path) / "output_1").exists()
 
 
-def test_save_button_failed_resave_hides_saved_message(store_labeling_closures, tmp_path):
+def test_save_button_in_create_mode_keeps_an_existing_run(store_labeling_closures):
     selector, _ = store_labeling_closures
-    run_folder = str(tmp_path / "my_session_output_1")
-
     selector._literal_input_2 = {
         "store_ids": ["Dv1A", "Dv2A"],
         "store_labels": ["control_DMS", "signal_DMS"],
     }
-    selector._select_location_value = run_folder
 
     selector.callbacks["save"](None)
-    # Saving again in create mode collides with the run folder the first save made.
+    # Saving again in create mode finds the run the first save made.
     selector.callbacks["save"](None)
 
-    assert "Output directory already exists" in selector.alert_message
+    assert selector.alert_message == (
+        "#### Alert !! \n Run '1' already exists in 1 of 1 session(s), so those were left unchanged. "
+        "Choose Overwrite Existing Run to replace them:\n- my_session"
+    )
     assert selector.saved_message is None
     assert selector.on_saved_calls == [None]
+
+
+def test_save_button_in_overwrite_mode_replaces_the_picked_run(store_labeling_closures):
+    selector, folder_path = store_labeling_closures
+    run_folder = Path(folder_path) / "output_1"
+    run_folder.mkdir()
+    (run_folder / "stale.hdf5").write_bytes(b"stale")
+    selector._overwrite_mode_value = "over_write_file"
+    selector.overwrite_mode_callback(types.SimpleNamespace(new="over_write_file"))
+    selector._literal_input_2 = {"store_ids": ["Dv1A"], "store_labels": ["control_DMS"]}
+
+    selector.callbacks["save"](None)
+
+    assert selector.alert_message == "#### No alerts !!"
+    assert sorted(path.name for path in run_folder.iterdir()) == ["completed_steps.json", "storesList.csv"]
+
+
+def test_save_button_in_overwrite_mode_without_runs_sets_alert(store_labeling_closures):
+    selector, _ = store_labeling_closures
+    selector._overwrite_mode_value = "over_write_file"
+    selector.overwrite_mode_callback(types.SimpleNamespace(new="over_write_file"))
+    selector._literal_input_2 = {"store_ids": ["Dv1A"], "store_labels": ["control_DMS"]}
+
+    selector.callbacks["save"](None)
+
+    assert selector.alert_message == (
+        "#### Alert !! \n None of these sessions has a run to overwrite. Choose Create New Run."
+    )
+    assert selector.on_saved_calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -1006,12 +1041,11 @@ def test_build_template_run_name_skips_existing_runs(panel_extension, tmp_path):
     session.mkdir()
     (session / "my_session_output_1").mkdir()
 
-    selector = build_store_labeling_template(["Dv1A"], [], str(session), inputParameters=_roots_for(session))._widgets[
-        "selector"
-    ]
+    selector = build_store_labeling_template(
+        ["Dv1A"], [], [str(session)], inputParameters=_roots_for(session)
+    )._widgets["selector"]
 
     assert selector.run_name.value == "2"
-    assert selector.select_location.value == str(session / "output_2")
 
 
 def test_build_template_overwrite_mode_offers_existing_runs_by_folder_name(panel_extension, tmp_path):
@@ -1019,19 +1053,80 @@ def test_build_template_overwrite_mode_offers_existing_runs_by_folder_name(panel
     session.mkdir()
     (session / "my_session_output_1").mkdir()
     (session / "my_session_output_filter_100").mkdir()
-    selector = build_store_labeling_template(["Dv1A"], [], str(session), inputParameters=_roots_for(session))._widgets[
-        "selector"
-    ]
+    selector = build_store_labeling_template(
+        ["Dv1A"], [], [str(session)], inputParameters=_roots_for(session)
+    )._widgets["selector"]
 
     selector.overwrite_mode.value = "over_write_file"
 
     assert selector.select_location.options == {
-        "my_session_output_1": str(session / "my_session_output_1"),
-        "my_session_output_filter_100": str(session / "my_session_output_filter_100"),
+        "my_session_output_1": "1",
+        "my_session_output_filter_100": "filter_100",
     }
-    assert selector.select_location.value == str(session / "my_session_output_1")
+    assert selector.select_location.value == "1"
     assert selector.select_location.visible is True
     assert selector.run_name.visible is False
+
+
+class TestStoreLabelingPageForSeveralSessions:
+    """One page saving the same store labels to every session it labels."""
+
+    @pytest.fixture
+    def template(self, panel_extension, isolated_cache, three_sessions):
+        session_a, _, _ = three_sessions
+        existing_run_folder = session_a / "output_1"
+        existing_run_folder.mkdir()
+        (existing_run_folder / "stale.hdf5").write_bytes(b"stale")
+        template = build_store_labeling_template(
+            ["Dv1A", "Dv2A"],
+            [],
+            [str(session) for session in three_sessions],
+            inputParameters=_roots_for(session_a),
+        )
+        template._widgets["selector"].set_literal_input_2(
+            {"store_ids": ["Dv1A", "Dv2A"], "store_labels": ["control_DMS", "signal_DMS"]}
+        )
+        return template
+
+    def test_run_name_is_free_in_every_session(self, template):
+        assert template._widgets["selector"].run_name.value == "2"
+
+    def test_overwrite_picker_counts_the_sessions_holding_each_run(self, template):
+        selector = template._widgets["selector"]
+
+        selector.overwrite_mode.value = "over_write_file"
+
+        assert selector.select_location.options == {"output_1 (in 1 of 3 sessions)": "1"}
+
+    def test_create_writes_the_run_where_missing_and_keeps_it_where_present(self, template, three_sessions):
+        session_a, session_b, session_c = three_sessions
+        selector = template._widgets["selector"]
+        selector.run_name.value = "1"
+
+        template._hooks["save_button"]()
+
+        for session in (session_b, session_c):
+            stores_list = session / "output_1" / "storesList.csv"
+            assert stores_list.read_text().splitlines() == ["Dv1A,Dv2A", "control_DMS,signal_DMS"]
+        assert sorted(path.name for path in (session_a / "output_1").iterdir()) == ["stale.hdf5"]
+        assert selector.alert.object == (
+            "#### Alert !! \n Run '1' already exists in 1 of 3 session(s), so those were left unchanged. "
+            "Choose Overwrite Existing Run to replace them:\n- sessionA"
+        )
+
+    def test_overwrite_replaces_the_run_where_present_and_creates_it_where_missing(self, template, three_sessions):
+        selector = template._widgets["selector"]
+        selector.overwrite_mode.value = "over_write_file"
+        selector.select_location.value = "1"
+
+        template._hooks["save_button"]()
+
+        for session in three_sessions:
+            stores_list = session / "output_1" / "storesList.csv"
+            assert stores_list.read_text().splitlines() == ["Dv1A,Dv2A", "control_DMS,signal_DMS"]
+        assert not (three_sessions[0] / "output_1" / "stale.hdf5").exists()
+        assert selector.alert.visible is False
+        assert selector.select_location.options == {"output_1 (in 3 of 3 sessions)": "1"}
 
 
 # ---------------------------------------------------------------------------
@@ -1044,7 +1139,7 @@ def test_build_template_npm_interactive_uses_npm_instructions(panel_extension):
     _, _, npm_interactive = read_header(input_parameters, num_ch=2, folder_path=NPM_3_FOLDER)
 
     template = build_store_labeling_template(
-        [], [], NPM_3_FOLDER, inputParameters=input_parameters, npm_interactive=npm_interactive
+        [], [], [str(NPM_3_FOLDER)], inputParameters=input_parameters, npm_interactive=npm_interactive
     )
 
     instructions = template._widgets["instructions"]
@@ -1057,7 +1152,7 @@ def test_confirm_npm_configuration_writes_params_and_populates_page(panel_extens
     _, _, npm_interactive = read_header(input_parameters, num_ch=2, folder_path=NPM_3_FOLDER)
 
     template = build_store_labeling_template(
-        [], [], NPM_3_FOLDER, inputParameters=input_parameters, npm_interactive=npm_interactive
+        [], [], [str(NPM_3_FOLDER)], inputParameters=input_parameters, npm_interactive=npm_interactive
     )
     instructions = template._widgets["instructions"]
     selector = template._widgets["selector"]
@@ -1156,17 +1251,61 @@ def test_fetchValues_returns_alert_when_whitespace_in_covariate_name():
 
 
 # ---------------------------------------------------------------------------
-# orchestrate_store_labeling_page
+# group_sessions_by_store_signature / orchestrate_store_labeling_page
 # ---------------------------------------------------------------------------
 
 
-def test_orchestrate_store_labeling_page_offers_one_page_per_session(panel_extension):
-    csv_root = str(Path(str(STUBBED_TESTING_DATA)) / "csv")
+def test_group_sessions_by_store_signature_groups_matching_store_ids_and_flags():
+    headers = {
+        "/data/mouse_01": (["Dv1A", "Dv2A", "PrtN"], [], None),
+        "/data/mouse_02": (["Dv2A", "Dv1A", "PrtN"], [], None),
+        "/data/mouse_03": (["Dv1A", "Dv2A"], [], None),
+        "/data/mouse_04": (["Dv1A", "Dv2A", "PrtN"], ["data_np"], None),
+    }
+
+    groups = group_sessions_by_store_signature(headers=headers)
+
+    assert groups == [["/data/mouse_01", "/data/mouse_02"], ["/data/mouse_03"], ["/data/mouse_04"]]
+
+
+@pytest.fixture
+def npm_sessions(tmp_path):
+    """Two copies of sampleData_NPM_3, a third whose TTL file never fires code 3, and sampleData_NPM_4."""
+    npm_folder = Path(STUBBED_TESTING_DATA) / "npm"
+    for session_name in ("npm_3_copy_1", "npm_3_copy_2", "npm_3_without_code_3"):
+        shutil.copytree(npm_folder / "sampleData_NPM_3", tmp_path / session_name)
+    ttls_path = tmp_path / "npm_3_without_code_3" / "ttls.csv"
+    ttls_path.write_text(ttls_path.read_text().replace(",3\n", ",2\n"))
+    shutil.copytree(npm_folder / "sampleData_NPM_4", tmp_path / "npm_4")
+    return [
+        str(tmp_path / session_name)
+        for session_name in ("npm_3_copy_1", "npm_3_without_code_3", "npm_3_copy_2", "npm_4")
+    ]
+
+
+def test_group_sessions_by_store_signature_separates_npm_sessions_by_ttl_codes(npm_sessions):
+    headers = {session: read_header({}, num_ch=2, folder_path=session) for session in npm_sessions}
+
+    groups = group_sessions_by_store_signature(headers=headers)
+
+    copy_1, without_code_3, copy_2, npm_4 = npm_sessions
+    assert groups == [[copy_1, copy_2], [without_code_3], [npm_4]]
+
+
+def test_orchestrate_store_labeling_page_offers_one_page_per_store_signature(panel_extension, tmp_path):
+    csv_folder = Path(str(STUBBED_TESTING_DATA)) / "csv"
+    for session_name in ("sample_data_csv_1", "sample_data_csv_1_copy"):
+        shutil.copytree(csv_folder / "sample_data_csv_1", tmp_path / session_name)
+    shutil.copytree(csv_folder / "sample_data_csv_covariate_1", tmp_path / "sample_data_csv_covariate_1")
     input_parameters = {
-        "session_folders": [str(Path(csv_root) / "sample_data_csv_1")],
-        "abspath": Path(csv_root),
-        "input_root_folder": csv_root,
-        "output_root_folder": csv_root,
+        "session_folders": [
+            str(tmp_path / "sample_data_csv_1"),
+            str(tmp_path / "sample_data_csv_covariate_1"),
+            str(tmp_path / "sample_data_csv_1_copy"),
+        ],
+        "abspath": tmp_path,
+        "input_root_folder": str(tmp_path),
+        "output_root_folder": str(tmp_path),
         "isosbestic_control": True,
         "noChannels": 2,
     }
@@ -1174,7 +1313,115 @@ def test_orchestrate_store_labeling_page_offers_one_page_per_session(panel_exten
     with page_links.collect() as pages:
         orchestrate_store_labeling_page(input_parameters)
 
-    (page,) = pages
-    assert page.name == "sample_data_csv_1"
-    (layout,) = page.content
+    assert [page.name for page in pages] == ["sample_data_csv_1 and 1 more", "sample_data_csv_covariate_1"]
+    (layout,) = pages[0].content
     assert isinstance(layout, pn.FlexBox)
+
+
+def test_build_store_labeling_templates_gives_each_page_its_own_npm_configuration(panel_extension, npm_sessions):
+    copy_1, without_code_3, copy_2, _ = npm_sessions
+    input_parameters = {
+        "session_folders": [copy_1, without_code_3, copy_2],
+        **_roots_for(copy_1),
+        "isosbestic_control": True,
+        "noChannels": 2,
+    }
+    first_page, second_page = build_store_labeling_templates(input_parameters)
+    first_page._widgets["instructions"].split_event_checkboxes[1].value = True
+
+    first_page._hooks["confirm_npm_configuration"]()
+    second_page._hooks["confirm_npm_configuration"]()
+
+    assert first_page._session_folders == [copy_1, copy_2]
+    assert "event3" in first_page._widgets["selector"].cross_selector.options
+    assert "event0" in second_page._widgets["selector"].cross_selector.options
+    assert "npm_split_events" not in input_parameters
+
+
+# ---------------------------------------------------------------------------
+# save_store_labels_to_sessions
+# ---------------------------------------------------------------------------
+
+
+class TestSaveStoreLabelsToSessions:
+    @pytest.fixture
+    def store_labeling_config(self):
+        return {"store_ids": ["Dv1A", "Dv2A"], "store_labels": ["control_DMS", "signal_DMS"]}
+
+    @pytest.fixture
+    def save_kwargs(self, isolated_cache, three_sessions, store_labeling_config):
+        return {
+            "store_labeling_config": store_labeling_config,
+            "run_name": "1",
+            "session_folders": [str(session) for session in three_sessions],
+            **_roots_for(three_sessions[0]),
+        }
+
+    def test_create_writes_every_session_without_the_run(self, save_kwargs, three_sessions):
+        saved_run_folders, kept_sessions, alert_message = save_store_labels_to_sessions(
+            overwrite_mode="create_new_file", **save_kwargs
+        )
+
+        assert saved_run_folders == [str(session / "output_1") for session in three_sessions]
+        assert kept_sessions == []
+        assert alert_message == "#### No alerts !!"
+        stores_list = (three_sessions[1] / "output_1" / "storesList.csv").read_text()
+        assert stores_list.splitlines() == ["Dv1A,Dv2A", "control_DMS,signal_DMS"]
+
+    def test_create_keeps_a_session_that_has_the_run(self, save_kwargs, three_sessions):
+        session_a, session_b, session_c = three_sessions
+        (session_a / "output_1").mkdir()
+
+        saved_run_folders, kept_sessions, _ = save_store_labels_to_sessions(
+            overwrite_mode="create_new_file", **save_kwargs
+        )
+
+        assert saved_run_folders == [str(session_b / "output_1"), str(session_c / "output_1")]
+        assert kept_sessions == [str(session_a)]
+        assert list((session_a / "output_1").iterdir()) == []
+
+    def test_overwrite_replaces_a_legacy_run_in_place(self, save_kwargs, three_sessions):
+        session_a, session_b, session_c = three_sessions
+        legacy_run_folder = session_a / "sessionA_output_1"
+        legacy_run_folder.mkdir()
+        (legacy_run_folder / "stale.hdf5").write_bytes(b"stale")
+
+        saved_run_folders, kept_sessions, _ = save_store_labels_to_sessions(
+            overwrite_mode="over_write_file", **save_kwargs
+        )
+
+        assert saved_run_folders == [
+            str(legacy_run_folder),
+            str(session_b / "output_1"),
+            str(session_c / "output_1"),
+        ]
+        assert kept_sessions == []
+        assert sorted(path.name for path in legacy_run_folder.iterdir()) == ["completed_steps.json", "storesList.csv"]
+
+    def test_an_invalid_labeling_writes_nothing(self, save_kwargs, three_sessions):
+        save_kwargs["store_labeling_config"] = {"store_ids": ["Dv1A"], "store_labels": ["control_DMS", "signal_DMS"]}
+
+        saved_run_folders, kept_sessions, alert_message = save_store_labels_to_sessions(
+            overwrite_mode="create_new_file", **save_kwargs
+        )
+
+        assert saved_run_folders == []
+        assert kept_sessions == []
+        assert alert_message == (
+            "#### Alert !! \n Length of list store_ids (1) and store_labels (2) is not equal; "
+            "each store_id must be paired with exactly one store label."
+        )
+        assert not any((session / "output_1").exists() for session in three_sessions)
+
+    def test_npm_params_are_written_beside_each_stores_list(self, save_kwargs, three_sessions):
+        npm_params = {
+            "npm_split_events": [False, True],
+            "npm_time_unit": "seconds",
+            "npm_timestamp_column_name": None,
+            "noChannels": 2,
+        }
+
+        save_store_labels_to_sessions(overwrite_mode="create_new_file", npm_params=npm_params, **save_kwargs)
+
+        for session in three_sessions:
+            assert json.loads((session / "output_1" / ".npm_params.json").read_text()) == npm_params

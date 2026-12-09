@@ -268,11 +268,15 @@ def build_homepage(
             parameter_form.refresh_individual_outputs()
             mark_saved()
 
-        return _collect_page(
+        # Each in-page tab labels a group of sessions, so the step's tab carries no session count or name.
+        page = _collect_page(
             lambda: orchestrate_store_labeling_page(inputParameters, on_saved=on_saved),
             title="Label Stores",
-            plural_noun="sessions",
+            plural_noun="pages",
         )
+        if page is None:
+            return None
+        return page_links.Page(name="Label Stores", content=page.content)
 
     def _open_visualization() -> page_links.Page | None:
         # Unlike steps 2-4, visualization can run on groups alone, so it does not require

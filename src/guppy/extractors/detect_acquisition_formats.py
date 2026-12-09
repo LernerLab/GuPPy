@@ -1,10 +1,17 @@
 import logging
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from ..utils.utils import is_group_folder, is_run_folder
+
 logger = logging.getLogger(__name__)
+
+# The file types _detect looks for. Matching on the suffix alone, without opening the files,
+# keeps a scan of a whole lab tree fast and lets an unrelated CSV through rather than failing on it.
+_ACQUISITION_FILE_SUFFIXES = (".nwb", ".tsq", ".doric", ".ppd", ".csv")
 
 
 def _classify_csv_file(path: str | Path) -> str:
@@ -194,3 +201,37 @@ def detect_acquisition_formats(folder_path: str) -> set[str]:
         formats.add("csv")
 
     return formats
+
+
+def find_session_folders(*, folder_path: str) -> list[str]:
+    """
+    Find the session folders anywhere below a folder.
+
+    A session folder is one that directly holds an acquisition file (``.nwb``, ``.tsq``,
+    ``.doric``, ``.ppd``, or ``.csv``) and has no session folder below it, so a subject folder
+    holding a stray CSV beside its sessions is not one. Run folders, group folders, and hidden
+    folders are not searched, and ``folder_path`` itself is never returned.
+
+    Parameters
+    ----------
+    folder_path : str
+        Folder to search below.
+
+    Returns
+    -------
+    list of str
+        Paths of the session folders found, sorted.
+    """
+    candidates = []
+    for directory, subdirectory_names, file_names in os.walk(folder_path):
+        subdirectory_names[:] = [
+            name
+            for name in subdirectory_names
+            if not name.startswith(".") and not is_run_folder(name) and not is_group_folder(name)
+        ]
+        if directory == folder_path:
+            continue
+        if any(Path(name).suffix.lower() in _ACQUISITION_FILE_SUFFIXES for name in file_names):
+            candidates.append(directory)
+    folders_holding_a_candidate = {parent for candidate in candidates for parent in Path(candidate).parents}
+    return sorted(candidate for candidate in candidates if Path(candidate) not in folders_holding_a_candidate)
