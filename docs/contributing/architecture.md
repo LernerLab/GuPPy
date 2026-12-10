@@ -172,6 +172,7 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 | *optional* — Tonic Analysis | `orchestration/tonic_analysis.py` | `orchestrate_tonic_analysis` |
 | *optional* — Label Groups | `orchestration/group_labeling.py` | `orchestrate_group_labeling_page` |
 | *optional* — Group Analysis | `orchestration/group_analysis.py` | `orchestrate_group_analysis` |
+| *optional* — Run Steps 2–4 | `orchestration/run_through.py` | `run_steps_2_to_4` (steps 2–4 over every selected run, then Group Analysis) |
 
 Saving the parameters is not a step of its own. `orchestration/save_parameters.py` is called by each
 worker, so `GuPPyParamtersUsed.json` in an output folder always reflects the configuration that
@@ -187,7 +188,10 @@ every folder it worked on, through `utils/completed_steps.py`. A worker clears i
 starts and writes it when it succeeds, and the pages that save from the main area write theirs on
 save. `UPSTREAM_STEPS` in that module says which steps read each step's outputs. The sidebar reads
 the records of the selected run and group folders whenever the selection changes or a step finishes,
-and marks a step out of date when any step upstream of it finished more recently.
+and marks a step out of date when any step upstream of it finished more recently. The homepage's
+Session Status card (`frontend/session_status.py`) reads the same records one run at a time, for
+every run of the selected sessions, and re-reads them when the sessions, the roots or the run
+selection change or a step finishes.
 
 ## Adding a new acquisition format
 

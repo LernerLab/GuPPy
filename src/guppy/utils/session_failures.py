@@ -26,12 +26,22 @@ class SessionFailureError(Exception):
         Number of sessions the step ran over.
     failures : dict of {str: Exception}
         The exception each failed session raised, keyed by the session's label.
+    failed_session_folders : list of str
+        The failed sessions' folders, in the order of ``failures``.
     """
 
-    def __init__(self, *, step_name: str, session_count: int, failures: dict[str, Exception]) -> None:
+    def __init__(
+        self,
+        *,
+        step_name: str,
+        session_count: int,
+        failures: dict[str, Exception],
+        failed_session_folders: list[str],
+    ) -> None:
         self.step_name = step_name
         self.session_count = session_count
         self.failures = failures
+        self.failed_session_folders = failed_session_folders
         summary = f"{step_name} failed for {len(failures)} of {session_count} session(s)."
         finished_count = session_count - len(failures)
         if finished_count > 0:
@@ -89,6 +99,7 @@ class SessionFailures:
             step_name=self.step_name,
             session_count=len(self.session_folders),
             failures={self._labels[session]: exception for session, exception in self._failures.items()},
+            failed_session_folders=list(self._failures),
         )
 
 

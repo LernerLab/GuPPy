@@ -39,6 +39,7 @@ from guppy.orchestration.preprocess import (
 )
 from guppy.orchestration.psth import run_psth_step
 from guppy.orchestration.read_raw_data import run_read_raw_data_step
+from guppy.orchestration.run_through import run_steps_2_to_4 as run_steps_2_to_4_worker
 from guppy.orchestration.save_parameters import (
     build_analysis_parameters,
     save_parameters,
@@ -1442,6 +1443,57 @@ def group_analysis(
     input_params["psthBootstrapResamples"] = psth_bootstrap_resamples
 
     run_group_analysis_step(input_params)
+
+
+def run_steps_2_to_4(
+    *,
+    base_dir: str,
+    selected_folders: Iterable[str],
+    selected_runs: dict[str, list[str]],
+    selected_group_folders: Iterable[str] = (),
+    number_of_cores: int = 1,
+    parameter_mode: Literal["live", "assigned"] = "live",
+) -> None:
+    """Run Steps 2–4 on every selected run, then Group Analysis, headlessly, as the sidebar's button does.
+
+    Every analysis parameter comes from the homepage form's defaults, or in assigned mode from each
+    run's ``GuPPyAssignedParameters.json``, exactly as in the app.
+
+    Parameters
+    ----------
+    base_dir : str
+        Root directory used to initialize the FileSelector. All ``selected_folders`` must reside
+        somewhere under this path.
+    selected_folders : Iterable[str]
+        Absolute paths to the session directories to process.
+    selected_runs : dict of str to list of str
+        The run names selected for each session.
+    selected_group_folders : Iterable[str]
+        Group output directories Group Analysis averages into once Step 4 finishes. Empty (the
+        default) skips Group Analysis.
+    number_of_cores : int
+        Number of worker processes. Defaults to ``1`` (single-process) to avoid multiprocessing
+        conflicts in test environments.
+    parameter_mode : {"live", "assigned"}
+        ``"live"`` (the default) runs every run with the card's values; ``"assigned"`` runs each
+        run with the parameters assigned to it.
+    """
+    base_dir = str(Path(base_dir).resolve())
+    abs_sessions = [str(Path(session).resolve()) for session in selected_folders]
+    _validate_sessions_under_base_dir(abs_sessions=abs_sessions, base_dir=base_dir)
+
+    template = build_homepage()
+    _point_form_at_output_directory(template=template, base_dir=base_dir)
+    template._widgets["files_1"].value = abs_sessions
+    input_params = template._hooks["getInputParameters"]()
+
+    input_params["numberOfCores"] = number_of_cores
+    input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
+    input_params["selected_group_folders"] = [str(Path(folder).resolve()) for folder in selected_group_folders]
+    input_params["curr_dir"] = str(Path.cwd())
+    input_params["parameter_mode"] = parameter_mode
+
+    run_steps_2_to_4_worker(input_params)
 
 
 def step5(
