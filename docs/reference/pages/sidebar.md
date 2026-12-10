@@ -1,27 +1,29 @@
 # Sidebar and step status
 
-The homepage sidebar lists every step in pipeline order, each with a button and a status line under it. The **Session Status** card on the homepage shows the same record run by run. For which step to run when, follow [Your First Analysis](../../tutorials/first_analysis.md).
+The homepage sidebar lists every step in pipeline order, each with a button and a status line under it. The **Session Status** card on the homepage shows the same record run by run.
 
 ## Steps
 
-| Step | Button | What the button does |
-|------|--------|----------------------|
-| Import Custom Events (optional) | Import Custom Events | Opens the event import page. |
-| Step 1: Label Stores | Label Stores | Opens the store labeling page, which creates or overwrites a run. |
-| Step 2: Read Raw Data | Read Raw Data | Runs in the background on the selected runs. |
-| Step 3: Preprocess | Preprocess | Runs in the background on the selected runs. |
-| Select Artifact Windows (optional) | Select Artifact Windows | Opens the [artifact marking page](select-artifact-windows.md). |
-| Remove Artifacts (optional) | Remove Artifacts | Reruns Step 3 on the selected runs with their marked periods removed. Stops if a selected run has no periods saved. |
-| Tonic Analysis (optional) | Tonic Analysis | Opens the tonic epochs page. |
-| Step 4: PSTH Computation | PSTH Computation | Runs in the background on the selected runs. |
-| Label Groups (optional) | Label Groups | Opens the group labeling page. |
-| Group Analysis (optional) | Group Analysis | Runs in the background on the selected groups. |
-| Run Steps 2–4 (optional) | Run Steps 2–4 | Runs Read Raw Data, Preprocess and PSTH Computation on the selected runs, then Group Analysis on the selected groups. See [Run a whole experiment through Steps 2 to 4](../../how-to/run-whole-experiment.md). |
-| Step 5: Visualization | Open Visualization | Opens the visualization dashboard. |
-| Step 6: Input Metadata | Input Metadata | Opens the NWB metadata page. |
-| Step 7: Export to NWB | Export to NWB | Runs in the background on the selected runs. |
+Each button carries its step's name, except Step 5's, which reads **Open Visualization**.
 
-A page opens as a tab beside the homepage. A step that runs in the background shows a progress bar under its button while it runs, and a notification when it finishes or fails.
+| Step | What the button does |
+|------|----------------------|
+| Import Custom Events (optional) | Opens a page for saving event timestamps recorded outside the acquisition system as event CSVs in a session folder. |
+| Step 1: Label Stores | Opens a page for naming each store in a session's acquisition files and saving the names as a run. |
+| Step 2: Read Raw Data | Reads each labeled store from the acquisition files into the run folder, one HDF5 file per store. |
+| Step 3: Preprocess | Trims the start of each recording, smooths both channels, fits the control channel to the signal, and computes the z-score and ΔF/F for each recording site. |
+| Select Artifact Windows (optional) | Opens the [artifact marking page](select-artifact-windows.md). |
+| Remove Artifacts (optional) | Reruns Step 3 on the selected runs with their marked periods removed. Stops if a selected run has no periods saved. |
+| Tonic Analysis (optional) | Opens a page for naming epoch windows and averaging the z-score and ΔF/F over each one. |
+| Step 4: PSTH Computation | Aligns the z-score, ΔF/F or both to each event and averages across trials. It also measures peak and area under the curve, detects transients, and cross-correlates recording sites when that is turned on. |
+| Label Groups (optional) | Opens a page for naming a group and choosing the runs it averages. |
+| Group Analysis (optional) | Averages the PSTH results of each selected group's runs. |
+| Run Steps 2–4 (optional) | Runs Read Raw Data, Preprocess and PSTH Computation on the selected runs, then Group Analysis on the selected groups. See [Run a whole experiment through Steps 2 to 4](../../how-to/run-whole-experiment.md). |
+| Step 5: Visualization | Opens the visualization dashboard. |
+| Step 6: Input Metadata | Opens a page for entering the session, subject and hardware details an NWB file needs. |
+| Step 7: Export to NWB | Writes an NWB file for each selected run. |
+
+A page opens as a tab beside the homepage. A step that computes something shows a progress bar under its button while it runs, and a notification when it finishes or fails. When Read Raw Data, Preprocess, Remove Artifacts or PSTH Computation fails on one of several selected runs, it still finishes the others and then names each run that failed.
 
 ## Status line
 
