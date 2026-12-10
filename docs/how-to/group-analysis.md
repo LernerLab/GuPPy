@@ -29,9 +29,11 @@ sessions that recorded it.
    session, named by its path below the input root folder.
 3. Under Columns, type a name such as `treatment` into **New Column** and click **Add Column**.
    Add a column for each fact that separates the sessions you want to compare.
-4. Fill in the column. Double-click a cell, or select it and press Enter, to type a value. You can
-   also copy a column from a spreadsheet and paste it into the table, and pasting one value into a
-   selection of cells fills every cell in it. Each change is saved as you make it.
+4. Fill in the column as you would in a spreadsheet. Select a cell and type a value, and press
+   Enter to move to the cell below. To give several sessions the same value, drag the small square
+   at the corner of a filled cell down over them. You can also copy cells from a spreadsheet program
+   and paste them into the table. To delete a row, right-click it and choose **Delete selected
+   rows**. Each change is saved as you make it.
 
 The table is saved as `guppy_session_table.csv` in the output root folder, and it keeps its rows
 and columns between visits. You can also edit it in a spreadsheet program while the Label Groups

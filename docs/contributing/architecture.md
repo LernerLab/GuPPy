@@ -114,6 +114,11 @@ A few modules hold the pieces the pages share, so every page is laid out and set
   resize the panel and hides it with its button.
 - `row_controls.py` holds the column headings and delete button of the editable tables, such as
   the artifact windows, the tonic epochs and the custom events.
+- `spreadsheet.py` is the spreadsheet grid of the Label Groups page, a Panel `JSComponent` over
+  the jspreadsheet CE library. Its source is `spreadsheet_assets/spreadsheet.js`, and the app loads
+  the compiled `spreadsheet_assets/spreadsheet.bundle.js`, which carries the library so the grid
+  works offline. After changing the source, rebuild the bundle with
+  `panel compile src/guppy/frontend/spreadsheet.py`, which needs Node.js and `esbuild`.
 - `tile_toggle.py` draws a choice between a few options as tiles, each with an icon and the color
   it takes when selected: full tiles with a one-line description for the homepage's Data Source,
   and compact one-line tiles at dropdown height for a toolbar, such as the Drag Gesture toggle.

@@ -1,7 +1,6 @@
 import pandas as pd
 import panel as pn
 import pytest
-from panel.models.tabulator import CellClickEvent, TableEditEvent
 
 from guppy.frontend.group_labeling import GroupLabelingPage
 from guppy.frontend.input_parameters import NO_COMPARISON_LABEL
@@ -43,8 +42,10 @@ class TestGroupLabelingPage:
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
         assert list(page.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
 
-    def test_session_column_is_not_editable(self, page):
-        assert page.table_widget.editors == {"session": None}
+    def test_grid_shows_the_table_with_the_session_column_read_only(self, page):
+        assert page.spreadsheet.headers == ["session"]
+        assert page.spreadsheet.rows == [["mouse1/day1"], ["mouse1/day2"], ["mouse2_day1"]]
+        assert page.spreadsheet.read_only_columns == 1
 
     def test_add_column_saves_it_and_offers_it_for_removing(self, page, output_root):
         page.new_column_name.value = " subject "
@@ -74,37 +75,22 @@ class TestGroupLabelingPage:
         ).read_text() == "session,sex\nmouse1/day1,\nmouse1/day2,\nmouse2_day1,\n"
         assert page.remove_column_select.options == ["sex"]
 
-    def test_cell_edit_is_saved(self, page, output_root):
+    def test_grid_edit_is_saved(self, page, output_root):
         page.add_column(name="sex")
-        page.table_widget.patch({"sex": [(2, "F")]})
 
-        page.on_cell_edited(TableEditEvent(model=None, column="sex", row=2, value="F", old=""))
+        page.spreadsheet.rows = [["mouse1/day1", ""], ["mouse1/day2", ""], ["mouse2_day1", "F"]]
 
         expected = pd.DataFrame({"session": ["mouse1/day1", "mouse1/day2", "mouse2_day1"], "sex": ["", "", "F"]})
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
 
-    def test_edit_to_the_session_column_is_undone_and_not_saved(self, page, output_root):
-        page.table_widget.patch({"session": [(1, "")]})
-
-        page.on_cell_edited(TableEditEvent(model=None, column="session", row=1, value="", old="mouse1/day2"))
-
-        assert list(page.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
-        assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
-
-    def test_trash_icon_deletes_its_row_and_saves(self, page, output_root):
+    def test_row_deleted_in_the_grid_is_saved(self, page, output_root):
         page.add_column(name="subject")
-        page.table_widget.patch({"subject": [(0, "mouse1"), (2, "mouse2")]})
 
-        page.on_cell_clicked(CellClickEvent(model=None, column="delete", row=1))
+        page.spreadsheet.rows = [["mouse1/day1", "mouse1"], ["mouse2_day1", "mouse2"]]
 
         expected = pd.DataFrame({"session": ["mouse1/day1", "mouse2_day1"], "subject": ["mouse1", "mouse2"]})
         pd.testing.assert_frame_equal(page.table, expected)
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
-
-    def test_clicking_a_cell_deletes_nothing(self, page):
-        page.on_cell_clicked(CellClickEvent(model=None, column="session", row=1))
-
-        assert list(page.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
 
     def test_reopening_keeps_saved_columns_and_adds_newly_selected_sessions(
         self, page, input_root, output_root, compare_by
@@ -128,8 +114,7 @@ class TestGroupsSection:
     @pytest.fixture
     def page_with_treatment(self, page):
         page.add_column(name="treatment")
-        page.table_widget.patch({"treatment": [(0, "saline"), (1, "drug")]})
-        page.on_cell_edited(TableEditEvent(model=None, column="treatment", row=1, value="drug", old=""))
+        page.spreadsheet.rows = [["mouse1/day1", "saline"], ["mouse1/day2", "drug"], ["mouse2_day1", ""]]
         return page
 
     def test_offers_each_added_column_to_compare_by(self, page, compare_by):
@@ -156,11 +141,12 @@ class TestGroupsSection:
 
     def test_filling_a_cell_updates_the_preview(self, page_with_treatment, compare_by):
         compare_by.value = "treatment"
-        page_with_treatment.table_widget.patch({"treatment": [(2, "saline")]})
 
-        page_with_treatment.on_cell_edited(
-            TableEditEvent(model=None, column="treatment", row=2, value="saline", old="")
-        )
+        page_with_treatment.spreadsheet.rows = [
+            ["mouse1/day1", "saline"],
+            ["mouse1/day2", "drug"],
+            ["mouse2_day1", "saline"],
+        ]
 
         assert page_with_treatment.groups_preview.object == (
             "2 group(s) from the 3 selected session(s):\n\n- drug: 1 session(s)\n- saline: 2 session(s)"

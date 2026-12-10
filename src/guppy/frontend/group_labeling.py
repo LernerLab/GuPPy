@@ -1,9 +1,9 @@
 """Label Groups page: record facts about each session and choose the column the groups are made by.
 
 The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
-the user has defined. Cells are selected in ranges, typed into, cleared, copied and pasted; columns are
-added and removed by name; rows are deleted one at a time. Every change is written to the CSV as it is
-made. Below the table, the Compare By choice picks the column whose values name the groups, and a preview
+the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are
+added and removed by name; rows are deleted from the grid's right-click menu. Every change is written to
+the CSV as it is made. Below the table, the Compare By choice picks the column whose values name the groups, and a preview
 lists the groups the selected sessions make.
 """
 
@@ -12,10 +12,9 @@ from collections.abc import Callable
 
 import pandas as pd
 import panel as pn
-from panel.io.model import JSCode
-from panel.models.tabulator import CellClickEvent, TableEditEvent
 
 from .input_parameters import SECTION_STYLES, offer_compare_by_columns
+from .spreadsheet import Spreadsheet
 from ..utils.group_definitions import session_values
 from ..utils.session_table import (
     SESSION_COLUMN,
@@ -34,56 +33,6 @@ _INTRODUCTION = (
     "where a spreadsheet program can also edit it; close this page while editing it there, and reopen it "
     "afterwards."
 )
-
-_DELETE_ROW_BUTTON = "delete"
-
-# Tabulator's own range paste updates whole rows at once, which Panel does not send back to Python.
-# This action writes each pasted cell through cell.setValue, the single-cell edit Panel does send, skips
-# columns without an editor (the session column and the delete button), and repeats the pasted rows to
-# fill a selection taller than them, so one value pasted into a column selection fills it.
-_PASTE_INTO_RANGE = JSCode(
-    """function(data) {
-  const range = this.table.modules.selectRange.activeRange
-  if (!range) { return [] }
-  const bounds = range.getBounds()
-  const rows = this.table.rowManager.activeRows
-  const startRow = rows.indexOf(bounds.start.row)
-  const singleCell = bounds.start === bounds.end
-  const rowCount = singleCell ? data.length : rows.indexOf(bounds.end.row) - startRow + 1
-  const pasted = rows.slice(startRow, startRow + rowCount)
-  pasted.forEach((row, i) => {
-    for (const [field, value] of Object.entries(data[i % data.length])) {
-      const cell = row.getCell(field)
-      if (cell && cell.column.definition.editor) { cell.getComponent().setValue(value) }
-    }
-  })
-  return pasted
-}"""
-)
-
-_SPREADSHEET_CONFIGURATION = {
-    "selectableRange": True,
-    "selectableRangeColumns": True,
-    "selectableRangeRows": True,
-    "selectableRangeClearCells": True,
-    "selectableRangeClearCellsValue": "",
-    "editTriggerEvent": "dblclick",
-    "clipboard": True,
-    "clipboardCopyStyled": False,
-    "clipboardCopyConfig": {"rowHeaders": False, "columnHeaders": False},
-    "clipboardCopyRowRange": "range",
-    "clipboardPasteParser": "range",
-    "clipboardPasteAction": _PASTE_INTO_RANGE,
-    "rowHeader": {
-        "formatter": "rownum",
-        "headerSort": False,
-        "resizable": False,
-        "frozen": True,
-        "hozAlign": "center",
-        "width": 40,
-    },
-    "columnDefaults": {"headerSort": False},
-}
 
 
 def _section(*, title: str, note: str, contents: list) -> pn.WidgetBox:
@@ -154,18 +103,12 @@ class GroupLabelingPage:
         table : pandas.DataFrame
             The session table to show.
         """
-        self.table_widget = pn.widgets.Tabulator(
-            table,
-            show_index=False,
-            selectable=False,
-            sortable=False,
-            editors={SESSION_COLUMN: None},
-            buttons={_DELETE_ROW_BUTTON: '<i class="fa fa-trash" title="Delete this row"></i>'},
-            frozen_columns=[SESSION_COLUMN],
-            configuration=_SPREADSHEET_CONFIGURATION,
-            layout="fit_data_fill",
+        self.spreadsheet = Spreadsheet(
+            headers=list(table.columns),
+            rows=table.values.tolist(),
+            read_only_columns=1,
+            table_height=500,
             sizing_mode="stretch_width",
-            max_height=600,
         )
 
         self.new_column_name = pn.widgets.TextInput(name="New Column", placeholder="e.g. subject", width=200)
@@ -187,11 +130,12 @@ class GroupLabelingPage:
             title="Sessions",
             note=(
                 "One row for each session selected on the homepage, named by its path below the input root folder. "
-                "Click or drag to select cells, double-click or press Enter to edit one, and paste from a "
-                "spreadsheet; pasting one value into a selection fills it. Delete clears the selected cells, and "
-                "the trash icon deletes a row. Every change is saved as you make it."
+                "Select a cell and type to fill it, and press Enter to move down. Drag the small square at the "
+                "corner of a selection to copy its value into the cells you drag over, or paste from another "
+                "spreadsheet. Delete clears the selected cells, and right-clicking a row deletes it. Every change "
+                "is saved as you make it."
             ),
-            contents=[self.table_widget],
+            contents=[self.spreadsheet],
         )
         columns_section = _section(
             title="Columns",
@@ -225,9 +169,8 @@ class GroupLabelingPage:
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and clicks, and each button, to their handlers."""
-        self.table_widget.on_edit(self.on_cell_edited)
-        self.table_widget.on_click(self.on_cell_clicked)
+        """Wire the grid's edits and each button to their handlers."""
+        self.spreadsheet.param.watch(self.save, ["headers", "rows"])
         self.add_column_button.on_click(self._notify_errors(self.add_column_from_widgets))
         self.remove_column_button.on_click(self._notify_errors(self.remove_column_from_widgets))
         self.compare_by.param.watch(self._show_groups_preview, "value")
@@ -235,44 +178,16 @@ class GroupLabelingPage:
     @property
     def table(self) -> pd.DataFrame:
         """The table as currently shown."""
-        return self.table_widget.value
+        return pd.DataFrame(self.spreadsheet.rows, columns=self.spreadsheet.headers, dtype=str)
 
     @property
     def user_columns(self) -> list[str]:
         """The columns the user has defined, in order."""
         return [column for column in self.table.columns if column != SESSION_COLUMN]
 
-    def _show_and_save(self, table: pd.DataFrame) -> None:
-        self.table_widget.value = table.reset_index(drop=True)
-        self.remove_column_select.options = self.user_columns
-        if self.remove_column_select.value not in self.user_columns:
-            self.remove_column_select.value = self.user_columns[0] if self.user_columns else None
-        self.save()
-
-    def on_cell_edited(self, event: TableEditEvent) -> None:
-        """Save a cell edit from the grid, or undo it if it changed the session column.
-
-        Parameters
-        ----------
-        event : panel.models.tabulator.TableEditEvent
-            The edit: its column, row, and the value it replaced.
-        """
-        # Clearing a range with Delete ignores which columns are editable.
-        if event.column == SESSION_COLUMN:
-            self.table_widget.patch({SESSION_COLUMN: [(event.row, event.old)]})
-            return
-        self.save()
-
-    def on_cell_clicked(self, event: CellClickEvent) -> None:
-        """Delete the row whose trash icon was clicked.
-
-        Parameters
-        ----------
-        event : panel.models.tabulator.CellClickEvent
-            The click: its column and row.
-        """
-        if event.column == _DELETE_ROW_BUTTON:
-            self.delete_row(row=event.row)
+    def _show(self, table: pd.DataFrame) -> None:
+        # Setting the grid saves the table through the watcher on its headers and rows.
+        self.spreadsheet.param.update(headers=list(table.columns), rows=table.values.tolist())
 
     def add_column(self, *, name: str) -> None:
         """Add an empty column to the table.
@@ -294,7 +209,7 @@ class GroupLabelingPage:
             raise ValueError(f"The session table already has a column named {name!r}. Pick another name.")
         table = self.table.copy()
         table[name] = ""
-        self._show_and_save(table)
+        self._show(table)
 
     def add_column_from_widgets(self) -> None:
         """Add the column named in the New Column field."""
@@ -309,7 +224,7 @@ class GroupLabelingPage:
         name : str
             The column to remove. The ``session`` column cannot be removed.
         """
-        self._show_and_save(self.table.drop(columns=[name]))
+        self._show(self.table.drop(columns=[name]))
 
     def remove_column_from_widgets(self) -> None:
         """Remove the column picked beside the Remove Column button."""
@@ -317,18 +232,11 @@ class GroupLabelingPage:
             raise ValueError("The session table has no column to remove. Only added columns can be removed.")
         self.remove_column(name=self.remove_column_select.value)
 
-    def delete_row(self, *, row: int) -> None:
-        """Remove one row, and everything entered in it, from the table.
-
-        Parameters
-        ----------
-        row : int
-            Position of the row in the table.
-        """
-        self._show_and_save(self.table.drop(index=row))
-
-    def save(self) -> None:
+    def save(self, *events: object) -> None:
         """Write the table to the project's session table file and show the groups it now makes."""
+        self.remove_column_select.options = self.user_columns
+        if self.remove_column_select.value not in self.user_columns:
+            self.remove_column_select.value = self.user_columns[0] if self.user_columns else None
         write_session_table(output_root_folder=self.output_root_folder, table=self.table)
         logger.info("Saved the session table with %s rows.", len(self.table))
         self._show_groups()
