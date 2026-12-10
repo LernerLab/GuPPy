@@ -1,10 +1,8 @@
 # Visualization
 
-Shows the results of Step 4, Tonic Analysis and Group Analysis for the selected runs and groups. The page opens as a tab beside the homepage when you click **Open Visualization** in the sidebar, under **Step 5: Visualization**. It covers every run selected under **Output Folder Selection** and every group selected under **Group Output Folder Selection**. The tab's name ends with the output folder's name, or with `<number> Output Folders` when there are several.
+This page shows the results of Step 4, Tonic Analysis and Group Analysis for the selected runs and groups. To open it, click **Open Visualization** in the sidebar. It covers every run selected under **Output Folder Selection** and every group selected under **Group Output Folder Selection**. The tab's name ends with the output folder's name, or with `<number> Output Folders` when there are several.
 
 An output folder with nothing to show is left off the page, and the terminal logs a warning naming it. When none of the selected folders has anything to show, the page does not open and an error notification names the folders.
-
-The View Results pages that open after Steps 2 to 4 are described under [Step results pages](#step-results-pages).
 
 ```{image} ../../_static/images/03_visualization.png
 :alt: GuPPy's Visualization page showing the PSTH tab with the RewardPort event selected
