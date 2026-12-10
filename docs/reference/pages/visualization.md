@@ -177,8 +177,6 @@ Changing **Event** keeps each chosen folder that holds the new event.
 
 Each of these opens as a tab beside the homepage when its step finishes, and the step's **View Results** link in the sidebar opens it again. Each page has a **Run Folder** dropdown, naming runs as the Output Folder dropdown does. On the Raw Data and Preprocessing pages, zooming or panning one panel moves the others.
 
-The Artifact Removal tab that opens after Remove Artifacts is described in [Select Artifact Windows](select-artifact-windows.md#after-remove-artifacts).
-
 ### Raw Data
 
 Opens after **Read Raw Data** (Step 2).
@@ -197,6 +195,10 @@ The control and signal channels are stacked as recorded, with time in seconds fr
 ### Preprocessing
 
 Opens after **Preprocess** (Step 3). **Recording Site** chooses the site. Five traces are stacked: control, signal, signal with the fitted control, z-score and ΔF/F.
+
+### Artifact Removal
+
+Opens after **Remove Artifacts**. It shows the same five traces as the Preprocessing page, recomputed with the marked periods removed.
 
 ### Transient Peaks
 
