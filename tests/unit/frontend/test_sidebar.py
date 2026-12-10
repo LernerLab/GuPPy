@@ -68,8 +68,8 @@ class TestSidebar:
             "preprocess",
             "remove_artifacts",
             "psth_computation",
-            "group_analysis",
             "run_steps_2_to_4",
+            "group_analysis",
             "export_nwb",
         ]
 

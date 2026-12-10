@@ -1462,11 +1462,10 @@ def run_steps_2_to_4(
     base_dir: str,
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
-    compare_by: Iterable[str] = (),
     number_of_cores: int = 1,
     parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
-    """Run Steps 2–4 on every selected run, then Group Analysis, headlessly, as the sidebar's button does.
+    """Run Steps 2–4 on every selected run headlessly, as the sidebar's button does.
 
     Every analysis parameter comes from the homepage form's defaults, or in assigned mode from each
     run's ``GuPPyAssignedParameters.json``, exactly as in the app.
@@ -1480,9 +1479,6 @@ def run_steps_2_to_4(
         Absolute paths to the session directories to process.
     selected_runs : dict of str to list of str
         The run names selected for each session.
-    compare_by : iterable of str
-        Session-table columns Group Analysis groups the sessions by once Step 4 finishes. None chosen
-        (the default) skips Group Analysis.
     number_of_cores : int
         Number of worker processes. Defaults to ``1`` (single-process) to avoid multiprocessing
         conflicts in test environments.
@@ -1497,7 +1493,6 @@ def run_steps_2_to_4(
     template = build_homepage()
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
-    template._widgets["compare_by"].value = list(compare_by)
     input_params = template._hooks["getInputParameters"]()
 
     input_params["numberOfCores"] = number_of_cores

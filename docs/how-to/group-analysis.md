@@ -78,8 +78,7 @@ A value becomes the name of its group's folder, so it may not contain path separ
 8. Click **Group Analysis** in the sidebar.
 
 Group Analysis writes each group to `groups/<column>/<value>_group/` in the output root folder, so
-this experiment gets `groups/treatment/drug_group/` and `groups/treatment/saline_group/`. Once a
-column is chosen, **Run Steps 2–4** runs Group Analysis too, after the session steps.
+this experiment gets `groups/treatment/drug_group/` and `groups/treatment/saline_group/`.
 
 ## Compare the groups
 
