@@ -5,9 +5,10 @@ import pandas as pd
 import pytest
 
 from guppy.testing.api import (
+    default_output_root_folder,
     group_analysis,
-    label_groups,
     locate_run_folder,
+    set_session_table_column,
     step1,
     step2,
     step3,
@@ -106,14 +107,14 @@ def test_bin_psth_trials_by_number_of_trials(tmp_path):
     # Run group averaging on the binned per-session output.  This exercises the
     # `if len(bin_columns) > 0:` branch inside psth_average.average_psth_for_group, which
     # concatenates and aggregates bin columns across the member runs.
-    label_groups(
-        member_run_folders=[locate_run_folder(session=folder) for folder in selected_folders],
-        destination_directory=base_dir,
-        group_name="binned",
+    set_session_table_column(
+        base_dir=base_dir, column="binning", values={folder: "binned" for folder in selected_folders}
     )
-    group_analysis(base_dir=base_dir, selected_group_folders=[Path(base_dir) / "binned_group"])
+    group_analysis(
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by=["binning"]
+    )
 
-    average_directory = Path(base_dir) / "binned_group"
+    average_directory = Path(default_output_root_folder(base_dir=base_dir)) / "groups" / "binning" / "binned_group"
     assert Path(average_directory).is_dir(), f"No group directory found under {base_dir}"
 
     average_psth_file_path = Path(average_directory) / (

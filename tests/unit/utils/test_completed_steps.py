@@ -81,12 +81,11 @@ class TestReadGroupCompletedSteps:
         group_folder = tmp_path / "control_group"
         group_folder.mkdir()
         write_group_members(group_folder=str(group_folder), member_run_folders=[str(f) for f in run_folders])
-        write_record(group_folder, {"label_groups": at_hour(8), "group_analysis": at_hour(11)})
+        write_record(group_folder, {"group_analysis": at_hour(11)})
 
         assert read_group_completed_steps(group_folder=str(group_folder)) == {
             "preprocess": at_hour(9),
             "psth": at_hour(12),
-            "label_groups": at_hour(8),
             "group_analysis": at_hour(11),
         }
 
