@@ -3,8 +3,8 @@
 The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
 the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
 renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
-made. Below the table, the Compare By choice picks the column whose values name the groups, and a preview
-lists the groups the selected sessions make.
+made. The group toggle in a column's heading makes it the Compare By column, whose values name the groups;
+the grid shows how many groups it makes and flags the selected sessions with no value in it.
 """
 
 import logging
@@ -12,9 +12,8 @@ import logging
 import pandas as pd
 import panel as pn
 
-from .input_parameters import _titled_box, offer_compare_by_columns
+from .input_parameters import offer_compare_by_columns
 from .spreadsheet import Spreadsheet
-from ..utils.group_definitions import session_values
 from ..utils.session_table import (
     SESSION_COLUMN,
     SESSION_TABLE_FILENAME,
@@ -27,8 +26,8 @@ logger = logging.getLogger(__name__)
 
 _INTRODUCTION = (
     "Record the facts about each session that you will compare by, such as the subject, its sex, or the "
-    "treatment, then choose the column the groups are made by. Group Analysis makes one group for each value "
-    f"in that column. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
+    "treatment, then click the group icon in the heading of the column the groups are made by. Group Analysis "
+    f"makes one group for each value in that column. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
     "where a spreadsheet program can also edit it while this page is closed."
 )
 
@@ -81,27 +80,24 @@ class GroupLabelingPage:
         """
         self.spreadsheet = Spreadsheet(
             table={"headers": list(table.columns), "rows": table.values.tolist()},
+            chosen_column=self.compare_by.value,
             read_only_columns=1,
             table_height=480,
             sizing_mode="stretch_width",
             margin=(5, 10, 12, 10),
         )
-        self.groups_preview = pn.pane.Markdown("", sizing_mode="stretch_width")
-        groups_section = _titled_box(
-            title="Groups", read_by="Group Analysis and Step 5", contents=[self.compare_by, self.groups_preview]
-        )
         self.widget = pn.Column(
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
             self.spreadsheet,
-            groups_section,
             sizing_mode="stretch_width",
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and the Compare By choice to their handlers."""
+        """Wire the grid's edits and its chosen column to the table file and the Compare By choice."""
         self.spreadsheet.param.watch(self.save, "table")
-        self.compare_by.param.watch(self._show_groups_preview, "value")
+        self.spreadsheet.param.watch(self._on_column_chosen, "chosen_column")
+        self.compare_by.param.watch(self._mark_chosen_column, "value")
 
     @property
     def table(self) -> pd.DataFrame:
@@ -120,42 +116,35 @@ class GroupLabelingPage:
         self._show_groups()
 
     def _show_groups(self) -> None:
-        """Offer the table's columns in Compare By and preview the groups the chosen one makes."""
+        """Offer the table's columns in Compare By and mark the chosen one in the grid."""
         offer_compare_by_columns(compare_by=self.compare_by, columns=self.user_columns)
-        self._show_groups_preview()
+        self._mark_chosen_column()
 
-    def _show_groups_preview(self, event: object = None) -> None:
-        """Describe the groups Group Analysis would make from the selected sessions."""
+    def _on_column_chosen(self, event: object) -> None:
+        self.compare_by.value = self.spreadsheet.chosen_column
+
+    def _mark_chosen_column(self, event: object = None) -> None:
+        """Show the Compare By column in the grid with its number of groups, flagging empty cells.
+
+        The groups and the flagged cells count only the sessions selected on the homepage.
+        """
         compare_by = self.compare_by.value
         if not compare_by:
-            self.groups_preview.object = "Choose a column to see the groups it makes."
+            self.spreadsheet.param.update(chosen_column="", chosen_column_note="", flagged_rows=[])
             return
-        values = session_values(
-            session_folders=self.session_folders,
-            compare_by=compare_by,
-            input_root_folder=self.input_root_folder,
-            output_root_folder=self.output_root_folder,
-        )
-        session_counts: dict[str, int] = {}
-        for value in values.values():
-            if value:
-                session_counts[value] = session_counts.get(value, 0) + 1
-        lines = [f"{len(session_counts)} group(s) from the {len(self.session_folders)} selected session(s):", ""]
-        lines += [
-            f"- {value}: {session_counts[value]} session(s)" for value in sorted(session_counts, key=str.casefold)
-        ]
-        unvalued = [
+        table = self.table
+        selected_sessions = {
             session_key(session_path=session, input_root_folder=self.input_root_folder)
-            for session, value in values.items()
-            if not value
-        ]
-        if unvalued:
-            lines += [
-                "",
-                f"These selected sessions have no {compare_by!r} value, so Group Analysis will stop until they get "
-                f"one or are deselected: {', '.join(unvalued)}",
-            ]
-        self.groups_preview.object = "\n".join(lines)
+            for session in self.session_folders
+        }
+        is_selected = table[SESSION_COLUMN].isin(selected_sessions)
+        is_empty = table[compare_by] == ""
+        group_count = table.loc[is_selected & ~is_empty, compare_by].nunique()
+        self.spreadsheet.param.update(
+            chosen_column=compare_by,
+            chosen_column_note=f"{group_count} group" if group_count == 1 else f"{group_count} groups",
+            flagged_rows=[int(row) for row in table.index[is_selected & is_empty]],
+        )
 
     def build_template(self) -> pn.template.BootstrapTemplate:
         """Return the Panel template hosting this page."""

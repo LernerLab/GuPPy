@@ -116,7 +116,7 @@ class TestGroupLabelingPage:
         pd.testing.assert_frame_equal(reopened.table, expected)
 
 
-class TestGroupsSection:
+class TestChosenColumn:
     @pytest.fixture
     def page_with_treatment(self, page):
         page.spreadsheet.table = grid_table(treatment=["saline", "drug", ""])
@@ -127,36 +127,49 @@ class TestGroupsSection:
 
         assert compare_by.options == {"None": "", "subject": "subject", "treatment": "treatment"}
 
-    def test_prompts_for_a_column_until_one_is_chosen(self, page):
-        assert page.groups_preview.object == "Choose a column to see the groups it makes."
+    def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_treatment):
+        assert page_with_treatment.spreadsheet.chosen_column == ""
+        assert page_with_treatment.spreadsheet.chosen_column_note == ""
+        assert page_with_treatment.spreadsheet.flagged_rows == []
 
-    def test_previews_the_groups_of_the_chosen_column(self, page_with_treatment, compare_by):
+    def test_choosing_a_column_in_the_grid_sets_compare_by(self, page_with_treatment, compare_by):
+        page_with_treatment.spreadsheet.chosen_column = "treatment"
+
+        assert compare_by.value == "treatment"
+
+    def test_marks_the_groups_and_flags_empty_cells_of_the_chosen_column(self, page_with_treatment, compare_by):
         compare_by.value = "treatment"
 
-        assert page_with_treatment.groups_preview.object == (
-            "2 group(s) from the 3 selected session(s):\n"
-            "\n"
-            "- drug: 1 session(s)\n"
-            "- saline: 1 session(s)\n"
-            "\n"
-            "These selected sessions have no 'treatment' value, so Group Analysis will stop until they get one "
-            "or are deselected: mouse2_day1"
-        )
+        assert page_with_treatment.spreadsheet.chosen_column == "treatment"
+        assert page_with_treatment.spreadsheet.chosen_column_note == "2 groups"
+        assert page_with_treatment.spreadsheet.flagged_rows == [2]
 
-    def test_filling_a_cell_updates_the_preview(self, page_with_treatment, compare_by):
+    def test_filling_a_cell_updates_the_marks(self, page_with_treatment, compare_by):
         compare_by.value = "treatment"
 
         page_with_treatment.spreadsheet.table = grid_table(treatment=["saline", "drug", "saline"])
 
-        assert page_with_treatment.groups_preview.object == (
-            "2 group(s) from the 3 selected session(s):\n\n- drug: 1 session(s)\n- saline: 2 session(s)"
+        assert page_with_treatment.spreadsheet.chosen_column_note == "2 groups"
+        assert page_with_treatment.spreadsheet.flagged_rows == []
+
+    def test_unselected_sessions_are_neither_counted_nor_flagged(self, page, input_root, output_root, compare_by):
+        page.spreadsheet.table = grid_table(treatment=["saline", "", "drug"])
+        compare_by.value = "treatment"
+
+        one_session = GroupLabelingPage(
+            input_root_folder=str(input_root),
+            output_root_folder=str(output_root),
+            session_folders=[str(input_root / "mouse1" / "day1")],
+            compare_by=compare_by,
         )
+
+        assert one_session.spreadsheet.chosen_column_note == "1 group"
+        assert one_session.spreadsheet.flagged_rows == []
 
     def test_deleting_the_chosen_column_clears_the_choice(self, page_with_treatment, compare_by):
         compare_by.value = "treatment"
 
         page_with_treatment.spreadsheet.table = grid_table()
 
-        assert compare_by.options == {"None": ""}
         assert compare_by.value == ""
-        assert page_with_treatment.groups_preview.object == "Choose a column to see the groups it makes."
+        assert page_with_treatment.spreadsheet.chosen_column == ""

@@ -11,6 +11,11 @@ const MENU_ITEMS = new Set([
   "Rename this column",
 ])
 const COLUMN_WIDTH = 160
+// Tabler's "stack-2" icon: the toggle that chooses the column a table is grouped by.
+const GROUP_ICON =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-8 4l8 4l8 -4l-8 -4"/>' +
+  '<path d="M4 12l8 4l8 -4"/><path d="M4 16l8 4l8 -4"/></svg>'
 
 export function render({ model, el }) {
   const container = document.createElement("div")
@@ -35,6 +40,44 @@ export function render({ model, el }) {
     }
     sent = JSON.stringify(table)
     model.table = table
+  }
+
+  // Marks the chosen column: its heading's toggle and note, and the flagged rows' cells in it.
+  // Everything added to a heading carries no text, since the grid reads a column's name from its heading's text.
+  function decorate() {
+    if (!worksheet || naming) {
+      return
+    }
+    const headers = worksheet.getHeaders(true)
+    const chosen = headers.indexOf(model.chosen_column)
+    worksheet.headers.forEach((heading, index) => {
+      if (isFixed(index)) {
+        return
+      }
+      let toggle = heading.querySelector(".guppy-group-toggle")
+      if (!toggle) {
+        toggle = document.createElement("span")
+        toggle.className = "guppy-group-toggle"
+        toggle.innerHTML = GROUP_ICON
+        toggle.addEventListener("mousedown", (event) => event.stopPropagation())
+        toggle.addEventListener("click", (event) => {
+          event.stopPropagation()
+          const name = worksheet.getHeader(heading.dataset.x)
+          model.chosen_column = model.chosen_column === name ? "" : name
+        })
+        heading.appendChild(toggle)
+      }
+      const isChosen = index === chosen
+      heading.classList.toggle("guppy-chosen", isChosen)
+      heading.dataset.note = isChosen ? model.chosen_column_note : ""
+      toggle.title = isChosen ? "Grouped by this column; click to stop" : "Group by this column"
+    })
+    const flagged = new Set(model.flagged_rows)
+    container.querySelectorAll("tbody td[data-x]").forEach((cell) => {
+      const isFlagged = Number(cell.dataset.x) === chosen && flagged.has(Number(cell.dataset.y))
+      cell.classList.toggle("guppy-flagged", isFlagged)
+      cell.title = isFlagged ? "Group Analysis needs a value here" : ""
+    })
   }
 
   function isFixed(column) {
@@ -80,6 +123,7 @@ export function render({ model, el }) {
       } else if (!commit && isNew) {
         worksheet.deleteColumn(column)
       }
+      decorate()
     }
 
     input.addEventListener("keydown", (event) => {
@@ -167,13 +211,20 @@ export function render({ model, el }) {
       },
       oninsertcolumn: (instance, inserted) => nameColumn(inserted[0].column, true),
       onbeforedeletecolumn: (instance, removed) => !removed.some(isFixed),
-      onafterchanges: sendTable,
+      onafterchanges: () => {
+        sendTable()
+        decorate()
+      },
       ondeleterow: sendTable,
       ondeletecolumn: sendTable,
-      onchangeheader: sendTable,
+      onchangeheader: () => {
+        sendTable()
+        decorate()
+      },
     })[0]
     // The session names identify the rows, so the row numbers are hidden.
     worksheet.hideIndex()
+    decorate()
   }
 
   container.addEventListener("dblclick", (event) => {
@@ -200,4 +251,5 @@ export function render({ model, el }) {
       build()
     }
   })
+  model.on(["chosen_column", "chosen_column_note", "flagged_rows"], decorate)
 }
