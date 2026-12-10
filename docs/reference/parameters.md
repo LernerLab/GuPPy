@@ -285,7 +285,7 @@ The last card on the homepage, collapsed by default. Picks which defined groups 
 |-----------|-------------|------|---------|-----------------|
 | Group Output Directories | Group output directories to work with. | list of paths | empty | absolute paths to `<name>_group` directories |
 
-**Group Output Directories** is the group counterpart of [Output Folder Selection](#output-folder-selection), rooted at your home directory. The same selection serves both averaging and visualization, so you choose it once: the Group Analysis step averages into the selected groups, and Step 5 opens them alongside any selected session runs. Groups are created on the Label Groups page, whose controls are covered in [Average results across sessions](../how-to/group-analysis.md). This is a UI selector, not a saved analysis parameter, so it has no internal name in the index below.
+**Group Output Directories** is the group counterpart of [Output Folder Selection](#output-folder-selection), rooted at your home directory. The same selection serves both averaging and visualization, so you choose it once: the Group Analysis step averages into the selected groups, and Step 5 opens them alongside any selected session runs. Groups are created on the Label Groups page, whose controls are covered in [Label Groups](pages/label-groups.md). This is a UI selector, not a saved analysis parameter, so it has no internal name in the index below.
 
 Groups are visualized by selecting them here; there is no separate mode to switch on.
 
