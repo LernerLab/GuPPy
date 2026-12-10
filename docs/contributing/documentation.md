@@ -1,6 +1,6 @@
 # Writing documentation
 
-The docs follow [Diátaxis](https://diataxis.fr/), which splits them into tutorials, how-to guides, explanation and reference. Use the notes below to decide where new material goes.
+The docs follow [Diátaxis](https://diataxis.fr/), which splits them into tutorials, how-to guides, explanation and reference.
 
 **Tutorials** (`docs/tutorials/`) walk a new user through a complete workflow on sample data. They follow the workflow in order and skip the options it doesn't use.
 
@@ -8,7 +8,7 @@ The docs follow [Diátaxis](https://diataxis.fr/), which splits them into tutori
 
 **Explanation** (`docs/explanation/`) covers the science and the reasoning behind the analysis, such as why a method works and when to use it.
 
-**Reference** (`docs/reference/`) is for looking things up:
+**Reference** (`docs/reference/`) has four parts:
 
 - [`parameters.md`](../reference/parameters.md): the parameters on the homepage.
 - [`outputs.md`](../reference/outputs.md): the files GuPPy writes.
