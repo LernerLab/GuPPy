@@ -33,6 +33,10 @@ whole project.
 **Remove Column** deletes a column you added, along with its values. The `session` column cannot be
 edited or removed.
 
+To drop sessions from the table, check their rows and click **Delete Checked Rows**, then **Save**.
+A deleted session gets an empty row again if it is selected on the homepage the next time you open
+the table.
+
 ## Editing the table elsewhere
 
 `guppy_session_table.csv` is an ordinary CSV, and the file is what GuPPy reads. You can fill it in
@@ -40,5 +44,5 @@ a spreadsheet program, or write it from a script, as long as it keeps a `session
 each session once. Every value is read back as the text you wrote. Reopen the Session Table page
 after editing the file elsewhere, since saving from a page opened earlier writes over those edits.
 
-GuPPy never removes a row. A session whose folder has been moved or deleted keeps its row and its
-values; delete the row in the CSV yourself if you no longer want it.
+GuPPy never removes a row on its own. A session whose folder has been moved or deleted keeps its row
+and its values until you delete the row.

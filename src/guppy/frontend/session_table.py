@@ -23,8 +23,8 @@ _INSTRUCTIONS = f"""
 ### Session Table
 
 One row for each session folder selected on the homepage when this table was opened, now or
-before, named by its path below the input root folder. Rows are never removed. Add a column for each fact you want to compare or average by, such as `subject`, `sex`, or
-`condition`, and fill it in. Check several rows to fill a column for all of them at once.
+before, named by its path below the input root folder. Add a column for each fact you want to compare or average by, such as `subject`, `sex`, or
+`condition`, and fill it in. Check rows to fill a column for all of them at once, or to delete them.
 
 The table is saved as `{SESSION_TABLE_FILENAME}` in the output root folder and can also be edited in
 a spreadsheet program. Reopen this page after editing it elsewhere.
@@ -93,13 +93,14 @@ class SessionTablePage:
         self.fill_column_select = pn.widgets.Select(name="Column", options=self.user_columns, width=200)
         self.fill_value = pn.widgets.TextInput(name="Value", width=200)
         self.fill_button = pn.widgets.Button(name="Fill Checked Rows", width=160, align="end")
+        self.delete_rows_button = pn.widgets.Button(name="Delete Checked Rows", width=160, align="end")
 
         self.save_button = pn.widgets.Button(name="Save", button_type="primary", width=160, align="end")
 
         self.widget = pn.Column(
             self.instructions,
             pn.Row(self.new_column_name, self.add_column_button, self.remove_column_select, self.remove_column_button),
-            pn.Row(self.fill_column_select, self.fill_value, self.fill_button),
+            pn.Row(self.fill_column_select, self.fill_value, self.fill_button, self.delete_rows_button),
             self.table_widget,
             self.save_button,
             sizing_mode="stretch_width",
@@ -110,6 +111,7 @@ class SessionTablePage:
         self.add_column_button.on_click(self._notify_errors(self.add_column_from_widgets))
         self.remove_column_button.on_click(self._notify_errors(self.remove_column_from_widgets))
         self.fill_button.on_click(self._notify_errors(self.fill_checked_rows))
+        self.delete_rows_button.on_click(self._notify_errors(self.delete_checked_rows))
         self.save_button.on_click(self._notify_errors(self.save))
 
     @property
@@ -190,6 +192,20 @@ class SessionTablePage:
         table.loc[rows, column] = self.fill_value.value
         self._show_table(table)
         self.table_widget.selection = rows
+
+    def delete_checked_rows(self) -> None:
+        """Remove every checked row, and everything entered in it, from the shown table.
+
+        Raises
+        ------
+        ValueError
+            If no row is checked.
+        """
+        rows = list(self.table_widget.selection)
+        if not rows:
+            raise ValueError("Check the rows to delete first, using the boxes at the left of the table.")
+        self.table_widget.selection = []
+        self._show_table(self.table.drop(index=rows))
 
     def save(self) -> None:
         """Write the shown table to the project's session table file."""

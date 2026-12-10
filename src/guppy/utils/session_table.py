@@ -7,8 +7,8 @@ path below the input root; every other column is the user's, holding facts such 
 its sex, or the condition a session was recorded under.
 
 The CSV is the source of truth. GuPPy adds a row for each session folder selected for the project
-and never removes one, so the file can be edited in a spreadsheet program, in the app, or through this module, and
-the edits are kept.
+and removes a row only when the user deletes it, so the file can be edited in a spreadsheet
+program, in the app, or through this module, and the edits are kept.
 """
 
 from collections.abc import Sequence

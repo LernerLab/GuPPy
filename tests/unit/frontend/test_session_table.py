@@ -67,6 +67,33 @@ class TestSessionTablePage:
         with pytest.raises(ValueError, match="Check the rows to fill first"):
             page.fill_checked_rows()
 
+    def test_delete_checked_rows_removes_them_and_their_values(self, page):
+        page.add_column(name="subject")
+        page.table_widget.selection = [0, 2]
+        page.fill_column_select.value = "subject"
+        page.fill_value.value = "mouse1"
+        page.fill_checked_rows()
+        page.table_widget.selection = [1, 2]
+
+        page.delete_checked_rows()
+
+        expected = pd.DataFrame({"session": ["mouse1/day1"], "subject": ["mouse1"]})
+        pd.testing.assert_frame_equal(page.table, expected)
+        assert page.table_widget.selection == []
+
+    def test_deleted_rows_leave_the_file_only_on_save(self, page, output_root):
+        page.table_widget.selection = [0]
+        page.delete_checked_rows()
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
+
+        page.save()
+
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day2\nmouse2_day1\n"
+
+    def test_delete_with_no_checked_rows_is_refused(self, page):
+        with pytest.raises(ValueError, match="Check the rows to delete first"):
+            page.delete_checked_rows()
+
     def test_remove_column(self, page):
         page.add_column(name="subject")
         page.add_column(name="sex")
