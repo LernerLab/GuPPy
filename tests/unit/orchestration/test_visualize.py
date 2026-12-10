@@ -37,13 +37,13 @@ def make_session():
 def make_parameters():
     """Return a factory for the minimal inputParameters the validator reads."""
 
-    def _make(session_dir, *, selected_runs=("1",), compare_by=None):
+    def _make(session_dir, *, selected_runs=("1",), compare_by=()):
         parent = str(Path(session_dir).parent)
         return {
             "session_folders": [str(session_dir)],
             "combine_data": False,
             "selected_runs": {str(session_dir): list(selected_runs)},
-            "compare_by": compare_by,
+            "compare_by": list(compare_by),
             "input_root_folder": parent,
             "output_root_folder": parent,
         }
@@ -130,7 +130,7 @@ class TestValidateResultsExist:
                 "selected_runs": {str(session1_dir): ["1"], str(session2_dir): ["1"]},
                 "input_root_folder": str(tmp_path),
                 "output_root_folder": str(tmp_path),
-                "compare_by": None,
+                "compare_by": [],
             }
         )
 
@@ -152,7 +152,7 @@ class TestValidateResultsExist:
         group_folder.mkdir(parents=True)
         (group_folder / "ttl_region_z_score_region.h5").write_bytes(b"")
 
-        _validate_results_exist(make_parameters(session_dir, compare_by="drug"))
+        _validate_results_exist(make_parameters(session_dir, compare_by=["drug"]))
 
     def test_group_folder_without_results_is_named(self, tmp_path, make_session, make_parameters):
         session_dir, _ = make_session(tmp_path)
@@ -160,7 +160,7 @@ class TestValidateResultsExist:
         group_folder.mkdir(parents=True)
 
         with pytest.raises(ValueError, match=re.escape(str(group_folder))):
-            _validate_results_exist(make_parameters(session_dir, compare_by="drug"))
+            _validate_results_exist(make_parameters(session_dir, compare_by=["drug"]))
 
 
 class TestVisualizeResultsSelectionSources:
@@ -178,7 +178,7 @@ class TestVisualizeResultsSelectionSources:
             "session_folders": [],
             "combine_data": False,
             "selected_runs": {},
-            "compare_by": None,
+            "compare_by": [],
             "input_root_folder": str(tmp_path),
             "output_root_folder": str(tmp_path),
             "useTransientsAsEvents": False,
@@ -193,7 +193,7 @@ class TestVisualizeResultsSelectionSources:
         """Sessions with no selected run are skipped, not fatal."""
         session_dir, _ = make_session(tmp_path)
         parameters["session_folders"] = [str(session_dir)]
-        parameters["compare_by"] = "drug"
+        parameters["compare_by"] = ["drug"]
 
         page = visualizeResults(parameters)
 
@@ -205,7 +205,7 @@ class TestVisualizeResultsSelectionSources:
         """A group-only run has no individual output dir to snapshot into."""
         session_dir, run_folder = make_session(tmp_path)
         parameters["session_folders"] = [str(session_dir)]
-        parameters["compare_by"] = "drug"
+        parameters["compare_by"] = ["drug"]
 
         visualizeResults(parameters)
 
@@ -229,7 +229,7 @@ class TestVisualizeResultsSelectionSources:
             sessions.append(str(run_folder.parent))
         parameters["session_folders"] = sessions
         parameters["selected_runs"] = {session: ["1"] for session in sessions}
-        parameters["compare_by"] = "drug"
+        parameters["compare_by"] = ["drug"]
         parameters["input_root_folder"] = str(group_with_results.parents[2])
         parameters["output_root_folder"] = str(group_with_results.parents[2])
 

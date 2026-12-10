@@ -125,7 +125,7 @@ def saline_group(processed_sessions):
         base_dir=base_dir,
         selected_folders=selected_folders,
         selected_runs={folder: ["1"] for folder in selected_folders},
-        compare_by="treatment",
+        compare_by=["treatment"],
     )
     return member_run_folders
 
@@ -200,7 +200,7 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
     set_session_table_column(
         base_dir=base_dir, column="condition", values={folder: "cross_condition" for folder in selected_folders}
     )
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by="condition")
+    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["condition"])
 
     # Both events must be averaged even though no session has both -- cross-condition
     # averaging that the pre-#368 validation rejected outright.
@@ -227,7 +227,7 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
         base_dir=base_dir,
         selected_folders=selected_folders,
         selected_runs=selected_runs,
-        compare_by="condition",
+        compare_by=["condition"],
     )
 
     # The page offers each selected session run and the group; choosing the group builds its dashboard.
@@ -289,7 +289,7 @@ def test_group_analysis_step_rebuilds_the_group_when_a_member_is_dropped(process
         base_dir=base_dir, column="batch", values={folder: "dropped" for folder in selected_folders}
     )
     group_analysis(
-        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="batch"
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by=["batch"]
     )
     group_folder = _group_folder(base_dir=base_dir, column="batch", group_name="dropped")
     psth_path = group_folder / f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
@@ -300,7 +300,7 @@ def test_group_analysis_step_rebuilds_the_group_when_a_member_is_dropped(process
         base_dir=base_dir,
         selected_folders=selected_folders[:1],
         selected_runs={selected_folders[0]: ["1"]},
-        compare_by="batch",
+        compare_by=["batch"],
     )
 
     with (group_folder / "group_members.json").open() as manifest_file:
@@ -324,7 +324,7 @@ def test_group_analysis_makes_one_group_per_value(processed_sessions):
         base_dir=base_dir,
         selected_folders=selected_folders,
         selected_runs={folder: ["1"] for folder in selected_folders},
-        compare_by="sex",
+        compare_by=["sex"],
     )
 
     for group_name, member_run_folder in zip(["F", "M"], member_run_folders, strict=True):
@@ -352,7 +352,7 @@ def test_group_analysis_by_run_name_makes_one_group_per_run(copied_sessions):
     step3(**common_kwargs, selected_runs=selected_runs)
     step4(**common_kwargs, selected_runs=selected_runs)
 
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by="run name")
+    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["run name"])
 
     for run_name in ["1", "2"]:
         group_folder = _group_folder(base_dir=base_dir, column="run name", group_name=run_name)
@@ -412,7 +412,7 @@ def tonic_and_covariate_group(tmp_path_factory):
     set_session_table_column(
         base_dir=base_dir, column="condition", values={session: "injected" for session in sessions}
     )
-    group_analysis(base_dir=base_dir, selected_folders=sessions, selected_runs=selected_runs, compare_by="condition")
+    group_analysis(base_dir=base_dir, selected_folders=sessions, selected_runs=selected_runs, compare_by=["condition"])
     group_folder = _group_folder(base_dir=base_dir, column="condition", group_name="injected")
     return group_folder, member_run_folders, base_dir
 

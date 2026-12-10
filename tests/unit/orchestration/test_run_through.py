@@ -32,7 +32,7 @@ def input_parameters(base_input_parameters, tmp_path):
         **base_input_parameters,
         "session_folders": [session_a, session_b],
         "selected_runs": {session_a: ["default"], session_b: ["default", "long_drop"]},
-        "compare_by": None,
+        "compare_by": [],
         # The form's PSTH window starts before the event; the shared fixture's does not.
         "nSecPrev": -5.0,
     }
@@ -109,7 +109,7 @@ class TestRunSteps2To4AfterFailures:
         return {
             **input_parameters,
             "selected_runs": {session_a: ["default"], session_b: ["default"]},
-            "compare_by": "treatment",
+            "compare_by": ["treatment"],
         }
 
     def test_failed_sessions_are_left_out_of_later_steps(self, two_sessions, calls, tmp_path):

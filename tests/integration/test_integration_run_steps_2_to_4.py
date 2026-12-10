@@ -91,7 +91,7 @@ class TestRunSteps2To4:
             base_dir=experiment["base_dir"],
             selected_folders=list(experiment["selected_runs"]),
             selected_runs=experiment["selected_runs"],
-            compare_by="cohort",
+            compare_by=["cohort"],
             parameter_mode="assigned",
         )
 
@@ -130,7 +130,7 @@ class TestRunSteps2To4AfterASessionFails:
                 base_dir=labelled_sessions["base_dir"],
                 selected_folders=labelled_sessions["sessions"],
                 selected_runs={session_a: ["default"], session_b: ["default"]},
-                compare_by="cohort",
+                compare_by=["cohort"],
             )
 
         assert str(exception_info.value).startswith(

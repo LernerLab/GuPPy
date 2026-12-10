@@ -35,13 +35,14 @@ The table is saved as `guppy_session_table.csv` in the output root folder, and i
 and columns between visits. You can also edit it in a spreadsheet program while the Label Groups
 page is closed.
 
-## Make groups from a column
+## Make groups from columns
 
-5. Click **Group by** in the heading of the column to compare by. It changes to show how many
+5. Click **Group by** in the heading of each column to compare by. It changes to show how many
    groups the selected sessions make, and any selected session with no value in that column is
-   highlighted.
+   highlighted. Click it again to stop grouping by that column.
 
-Every selected session needs a value. A value names its group's folder, so it may not contain path
+Each chosen column makes its own groups: choosing `subject` and `sex` makes one group per subject
+and one per sex. Every selected session needs a value in each chosen column. A value names its group's folder, so it may not contain path
 separators, `..`, `_output_` or `_group`.
 
 ## Make groups from run names
@@ -56,7 +57,7 @@ run of that name, and writes it to `groups/run name/<run name>_group/`.
 6. In the Output Folder Selection card, select one run for each session. A group made from a column
    takes one run from each session, so a session with two runs selected stops the step with a
    message naming it.
-7. Click **Group Analysis** in the sidebar.
+7. Click **Group Analysis** in the sidebar. It makes the groups of every chosen column.
 
 Each group is written to `groups/<column>/<value>_group/` under the output root folder, so groups
 made from different columns never overwrite each other.
@@ -64,7 +65,7 @@ made from different columns never overwrite each other.
 ## View the groups
 
 Click **Open Visualization** in the sidebar. The groups Group Analysis wrote for the chosen
-**Compare By** column are listed in the **Output Folder** dropdown at the start of each dashboard
+**Compare By** columns are listed in the **Output Folder** dropdown at the start of each dashboard
 tab's toolbar, after any selected session runs. A group's dashboard has one line per member session
 where a session's dashboard has one line per trial. The **Across Runs** tab draws the mean PSTH of
 one event from each group and run, overlaid or side by side, so groups can be compared on one plot.

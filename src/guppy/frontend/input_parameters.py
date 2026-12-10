@@ -66,23 +66,20 @@ SAME_ROOT_LABEL = "Output root folder is the same as the input root folder"
 # Every card's body is WhiteSmoke.
 CARD_STYLES = {"background": "WhiteSmoke"}
 
-# The Compare By option that makes no groups.
-NO_COMPARISON_LABEL = "None"
 
-
-def offer_compare_by_columns(*, compare_by: pn.widgets.Select, columns: list[str]) -> None:
-    """Offer session-table columns as Compare By choices, keeping the chosen one while it is still offered.
+def offer_compare_by_columns(*, compare_by: pn.widgets.MultiChoice, columns: list[str]) -> None:
+    """Offer columns as Compare By choices, keeping the chosen ones that are still offered.
 
     Parameters
     ----------
-    compare_by : panel.widgets.Select
+    compare_by : panel.widgets.MultiChoice
         The Compare By choice.
     columns : list of str
-        The session table's user columns, in order.
+        What groups can be made by, in order.
     """
-    chosen = compare_by.value
-    compare_by.options = {NO_COMPARISON_LABEL: "", **{column: column for column in columns}}
-    compare_by.value = chosen if chosen in columns else ""
+    chosen = [column for column in compare_by.value if column in columns]
+    compare_by.options = list(columns)
+    compare_by.value = chosen
 
 
 # White against the card's WhiteSmoke, with a border, so the sections read as
@@ -1585,14 +1582,8 @@ class ParameterForm:
         self.comparison_df_widget.value = remaining if len(remaining) else _blank_comparison_rows(1)
 
     def setup_group_parameters(self) -> None:
-        """Build the Compare By choice, shown on the Label Groups page and read by Group Analysis and Step 5."""
-        self.compare_by = pn.widgets.Select(
-            name="Compare By",
-            options={NO_COMPARISON_LABEL: ""},
-            value="",
-            width=300,
-            description="The session-table column whose values name the groups.",
-        )
+        """Build the Compare By choice, made on the Label Groups page and read by Group Analysis and Step 5."""
+        self.compare_by = pn.widgets.MultiChoice(name="Compare By", options=[], value=[])
 
     def refresh_groups(self, event: object = None) -> None:
         """Offer the current project's session-table columns as Compare By choices."""
@@ -1757,7 +1748,7 @@ class ParameterForm:
             "transient_minimum_rise": self.transient_minimum_rise.value,
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
-            "compare_by": self.compare_by.value or None,
+            "compare_by": list(self.compare_by.value),
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,
         }

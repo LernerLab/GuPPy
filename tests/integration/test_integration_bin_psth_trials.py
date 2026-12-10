@@ -111,7 +111,7 @@ def test_bin_psth_trials_by_number_of_trials(tmp_path):
         base_dir=base_dir, column="binning", values={folder: "binned" for folder in selected_folders}
     )
     group_analysis(
-        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="binning"
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by=["binning"]
     )
 
     average_directory = Path(default_output_root_folder(base_dir=base_dir)) / "groups" / "binning" / "binned_group"

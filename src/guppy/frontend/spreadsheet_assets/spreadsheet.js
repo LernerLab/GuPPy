@@ -40,14 +40,13 @@ export function render({ model, el }) {
     model.table = table
   }
 
-  // Marks the chosen column: its heading's pill, which shows the note, and the flagged rows' cells in it.
+  // Marks the chosen columns: each heading's pill, which shows its note, and the flagged cells in each.
   // Everything added to a heading carries no text, since the grid reads a column's name from its heading's text.
   function decorate() {
     if (!worksheet || naming) {
       return
     }
     const headers = worksheet.getHeaders(true)
-    const chosen = headers.indexOf(model.chosen_column)
     // The first column names the rows, so it is the one column the table cannot be grouped by.
     worksheet.headers.forEach((heading, index) => {
       if (index === 0) {
@@ -63,29 +62,26 @@ export function render({ model, el }) {
         toggle.addEventListener("click", (event) => {
           event.stopPropagation()
           const name = worksheet.getHeader(heading.dataset.x)
-          model.chosen_column = model.chosen_column === name ? "" : name
+          model.chosen_columns = model.chosen_columns.includes(name)
+            ? model.chosen_columns.filter((column) => column !== name)
+            : [...model.chosen_columns, name]
           tooltip.remove()
         })
         heading.appendChild(toggle)
       }
-      const isChosen = index === chosen
+      const isChosen = model.chosen_columns.includes(headers[index])
       heading.classList.toggle("guppy-chosen", isChosen)
-      toggle.dataset.label = isChosen ? model.chosen_column_note : "Group by"
+      toggle.dataset.label = isChosen ? model.column_notes[headers[index]] || "" : "Group by"
       toggle.dataset.tooltip = isChosen
-        ? "Grouped by this column. Click to stop grouping."
+        ? "Grouped by this column. Click to stop grouping by it."
         : "Group by this column: Group Analysis makes one group for each value in it."
     })
-    const flagged = new Set(model.flagged_rows)
     container.querySelectorAll("tbody td[data-x]").forEach((cell) => {
-      const isFlagged = Number(cell.dataset.x) === chosen && flagged.has(Number(cell.dataset.y))
+      const flagged = model.flagged_cells[headers[Number(cell.dataset.x)]] || []
+      const isFlagged = flagged.includes(Number(cell.dataset.y))
       cell.classList.toggle("guppy-flagged", isFlagged)
       cell.title = isFlagged ? "Group Analysis needs a value here" : ""
     })
-  }
-
-  // New columns go after the read-only ones, so only the last of those offers inserting one.
-  function isLastFixedInsertAfter(column, item) {
-    return item.title === "Insert a new column after" && Number(column) === model.read_only_columns - 1
   }
 
   const tooltip = document.createElement("div")
@@ -352,5 +348,5 @@ export function render({ model, el }) {
   build()
     }
   })
-  model.on(["chosen_column", "chosen_column_note", "flagged_rows"], decorate)
+  model.on(["chosen_columns", "column_notes", "flagged_cells"], decorate)
 }

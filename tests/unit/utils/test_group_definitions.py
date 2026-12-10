@@ -44,7 +44,7 @@ def input_parameters(project):
     input_root_folder, output_root_folder = project
     session_folders = [str(input_root_folder / session) for session in SESSIONS]
     return {
-        "compare_by": "drug",
+        "compare_by": ["drug"],
         "session_folders": session_folders,
         "selected_runs": {session_folder: ["1"] for session_folder in session_folders},
         "input_root_folder": str(input_root_folder),
@@ -97,7 +97,7 @@ class TestDefineGroups:
         }
 
     def test_groups_only_selected_sessions(self, input_parameters, tmp_path):
-        input_parameters["compare_by"] = "sex"
+        input_parameters["compare_by"] = ["sex"]
         input_parameters["session_folders"] = input_parameters["session_folders"][1:]
         groups = define_groups(inputParameters=input_parameters)
         output = tmp_path / "output"
@@ -141,6 +141,23 @@ class TestDefineGroups:
         ):
             define_groups(inputParameters=input_parameters)
 
+    def test_each_column_makes_its_own_groups(self, input_parameters, tmp_path):
+        input_parameters["compare_by"] = ["sex", "drug"]
+        groups = define_groups(inputParameters=input_parameters)
+        output = tmp_path / "output"
+        assert groups == {
+            str(output / "groups/sex/F_group"): [
+                str(output / "mouse1/day1/output_1"),
+                str(output / "mouse1/day2/output_1"),
+            ],
+            str(output / "groups/sex/M_group"): [str(output / "mouse2/day1/output_1")],
+            str(output / "groups/drug/cocaine_group"): [str(output / "mouse1/day2/output_1")],
+            str(output / "groups/drug/saline_group"): [
+                str(output / "mouse1/day1/output_1"),
+                str(output / "mouse2/day1/output_1"),
+            ],
+        }
+
 
 class TestDefineGroupsByRunName:
     @pytest.fixture
@@ -151,7 +168,7 @@ class TestDefineGroupsByRunName:
             run_folder.mkdir()
             (run_folder / "storesList.csv").touch()
         session_folders = input_parameters["session_folders"]
-        input_parameters["compare_by"] = "run name"
+        input_parameters["compare_by"] = ["run name"]
         input_parameters["selected_runs"] = {
             session_folders[0]: ["1"],
             session_folders[1]: ["1", "2"],
@@ -185,16 +202,28 @@ class TestDefineGroupsByRunName:
 
 class TestComparedGroupFolders:
     def test_no_column(self, tmp_path):
-        assert compared_group_folders(compare_by=None, output_root_folder=str(tmp_path)) == []
+        assert compared_group_folders(compare_by=[], output_root_folder=str(tmp_path)) == []
 
     def test_not_analyzed_yet(self, tmp_path):
-        assert compared_group_folders(compare_by="sex", output_root_folder=str(tmp_path)) == []
+        assert compared_group_folders(compare_by=["sex"], output_root_folder=str(tmp_path)) == []
 
     def test_lists_written_groups(self, tmp_path):
         destination = Path(compare_by_folder(output_root_folder=str(tmp_path), compare_by="sex"))
         (destination / "M_group").mkdir(parents=True)
         (destination / "F_group").mkdir()
-        assert compared_group_folders(compare_by="sex", output_root_folder=str(tmp_path)) == [
+        assert compared_group_folders(compare_by=["sex"], output_root_folder=str(tmp_path)) == [
             str(destination / "F_group"),
             str(destination / "M_group"),
+        ]
+
+    def test_lists_each_columns_groups_in_order(self, tmp_path):
+        sex = Path(compare_by_folder(output_root_folder=str(tmp_path), compare_by="sex"))
+        drug = Path(compare_by_folder(output_root_folder=str(tmp_path), compare_by="drug"))
+        (sex / "M_group").mkdir(parents=True)
+        (drug / "saline_group").mkdir(parents=True)
+        (drug / "cocaine_group").mkdir()
+        assert compared_group_folders(compare_by=["sex", "drug", "subject"], output_root_folder=str(tmp_path)) == [
+            str(sex / "M_group"),
+            str(drug / "cocaine_group"),
+            str(drug / "saline_group"),
         ]

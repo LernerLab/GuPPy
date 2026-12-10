@@ -877,7 +877,7 @@ class TestLabelGroupsHandler:
 
         homepage._hooks["onclickLabelGroups"]()
 
-        assert homepage._widgets["compare_by"].options == {"None": "", "run name": "run name", "sex": "sex"}
+        assert homepage._widgets["compare_by"].options == ["run name", "sex"]
 
     def test_compare_by_chosen_on_the_page_reaches_the_input_parameters(self, homepage, tmp_path):
         session = tmp_path / "mouse1" / "day1"
@@ -887,9 +887,9 @@ class TestLabelGroupsHandler:
         (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
         homepage._hooks["onclickLabelGroups"]()
 
-        homepage._widgets["compare_by"].value = "sex"
+        homepage._widgets["compare_by"].value = ["sex"]
 
-        assert homepage._hooks["getInputParameters"]()["compare_by"] == "sex"
+        assert homepage._hooks["getInputParameters"]()["compare_by"] == ["sex"]
 
     def test_without_a_selected_session_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
         notifications = []

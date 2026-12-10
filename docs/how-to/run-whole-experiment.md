@@ -3,7 +3,7 @@
 Once you have tried your parameters on a few sessions, **Run Steps 2–4** in the sidebar
 finishes the rest of the experiment in one click. It runs **Read Raw Data**,
 **Preprocess**, and **PSTH Computation** on every selected run, and then **Group Analysis**
-when a **Compare By** column is chosen on the Label Groups page.
+when **Compare By** columns are chosen on the Label Groups page.
 
 ## Before you start
 

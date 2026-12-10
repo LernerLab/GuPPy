@@ -1,6 +1,6 @@
 """Groups defined by a column of the project's session table, or by run name.
 
-Choosing a "compare by" column splits the selected sessions by their value in that column: the
+Each chosen "compare by" column splits the selected sessions by their value in that column: the
 sessions sharing a value form one group, named after the value. Each group's members are the
 selected runs of its sessions. Comparing by run name instead makes one group per selected run name,
 holding each selected session's run of that name. The groups of one column are written side by side under
@@ -111,33 +111,43 @@ def session_values(
 
 
 def define_groups(*, inputParameters: dict[str, object]) -> dict[str, list[str]]:
-    """Split the selected runs into groups by their sessions' value in the compare-by column, or by run name.
+    """Split the selected runs into groups by each compare-by column, or by run name.
+
+    Each column makes its own groups, written side by side under that column's groups directory.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``compare_by``, ``session_folders``,
+        Full pipeline input parameters; uses ``compare_by`` (the list of columns), ``session_folders``,
         ``selected_runs``, ``input_root_folder`` and ``output_root_folder``.
 
     Returns
     -------
     dict of str to list of str
-        Member run folders for each group folder, ordered by group name (ignoring case). Members
-        keep the order of ``session_folders``.
+        Member run folders for each group folder, column by column in the order of ``compare_by`` and
+        by group name (ignoring case) within a column. Members keep the order of ``session_folders``.
 
     Raises
     ------
     ValueError
-        If ``compare_by`` is not a column of the session table, if a selected session is missing
-        from the table or has no value in the column, if a value is not a usable group name, or,
-        when comparing by a column, if a session does not have exactly one selected run.
+        If a column is not a column of the session table, if a selected session is missing from the
+        table or has no value in a column, if a value is not a usable group name, or, when comparing
+        by a column, if a session does not have exactly one selected run.
     """
-    compare_by = inputParameters["compare_by"]
+    groups: dict[str, list[str]] = {}
+    for compare_by in inputParameters["compare_by"]:
+        groups.update(_groups_for_column(compare_by=compare_by, inputParameters=inputParameters))
+    return groups
+
+
+def _groups_for_column(*, compare_by: str, inputParameters: dict[str, object]) -> dict[str, list[str]]:
     session_folders = list(inputParameters["session_folders"])
     if compare_by == RUN_NAME_COLUMN:
         members_by_value = _members_by_run_name(session_folders=session_folders, inputParameters=inputParameters)
     else:
-        members_by_value = _members_by_column_value(session_folders=session_folders, inputParameters=inputParameters)
+        members_by_value = _members_by_column_value(
+            compare_by=compare_by, session_folders=session_folders, inputParameters=inputParameters
+        )
 
     for value in sorted(members_by_value):
         # The value names the group's folder, so it must be a usable group name.
@@ -166,8 +176,9 @@ def _members_by_run_name(*, session_folders: list[str], inputParameters: dict[st
     return members_by_value
 
 
-def _members_by_column_value(*, session_folders: list[str], inputParameters: dict[str, object]) -> dict[str, list[str]]:
-    compare_by = inputParameters["compare_by"]
+def _members_by_column_value(
+    *, compare_by: str, session_folders: list[str], inputParameters: dict[str, object]
+) -> dict[str, list[str]]:
     values = session_values(
         session_folders=session_folders,
         compare_by=compare_by,
@@ -199,25 +210,25 @@ def _members_by_column_value(*, session_folders: list[str], inputParameters: dic
     return members_by_value
 
 
-def compared_group_folders(*, compare_by: str | None, output_root_folder: str) -> list[str]:
-    """Return the group folders already written for a compare-by column.
+def compared_group_folders(*, compare_by: list[str], output_root_folder: str) -> list[str]:
+    """Return the group folders already written for the compare-by columns.
 
     Parameters
     ----------
-    compare_by : str or None
-        Session-table column the groups were made by, or None when no column is chosen.
+    compare_by : list of str
+        Session-table columns the groups were made by; empty when none is chosen.
     output_root_folder : str
         The project's output root folder.
 
     Returns
     -------
     list of str
-        The ``<value>_group`` folders under the column's groups directory, sorted by group name;
-        empty when no column is chosen or Group Analysis has not run for it.
+        The ``<value>_group`` folders under each column's groups directory, column by column and
+        sorted by group name within a column; a column Group Analysis has not run for adds none.
     """
-    if not compare_by:
-        return []
-    destination_directory = compare_by_folder(output_root_folder=output_root_folder, compare_by=compare_by)
-    if not Path(destination_directory).is_dir():
-        return []
-    return discover_group_folders(destination_directory)
+    group_folders = []
+    for column in compare_by:
+        destination_directory = compare_by_folder(output_root_folder=output_root_folder, compare_by=column)
+        if Path(destination_directory).is_dir():
+            group_folders += discover_group_folders(destination_directory)
+    return group_folders

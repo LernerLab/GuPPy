@@ -282,12 +282,12 @@ class TestValidateGroupDefinitions:
 
 
 class TestValidateCompareBySelected:
-    def test_passes_for_a_chosen_column(self):
-        validate_compare_by_selected(compare_by="sex")
+    def test_passes_for_chosen_columns(self):
+        validate_compare_by_selected(compare_by=["sex", "drug"])
 
     def test_raises_when_no_column_chosen(self):
         with pytest.raises(ValueError, match="No compare-by column chosen"):
-            validate_compare_by_selected(compare_by=None)
+            validate_compare_by_selected(compare_by=[])
 
 
 class TestValidateOutputRootFolder:

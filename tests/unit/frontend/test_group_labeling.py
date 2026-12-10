@@ -3,7 +3,6 @@ import panel as pn
 import pytest
 
 from guppy.frontend.group_labeling import GroupLabelingPage
-from guppy.frontend.input_parameters import NO_COMPARISON_LABEL
 from guppy.utils.session_table import SESSION_TABLE_FILENAME, read_session_table
 
 
@@ -24,7 +23,7 @@ def output_root(tmp_path):
 
 @pytest.fixture
 def compare_by(panel_extension):
-    return pn.widgets.Select(name="Compare By", options={NO_COMPARISON_LABEL: ""}, value="")
+    return pn.widgets.MultiChoice(name="Compare By", options=[], value=[])
 
 
 @pytest.fixture
@@ -125,50 +124,45 @@ class TestGroupLabelingPage:
         pd.testing.assert_frame_equal(reopened.table, expected)
 
 
-class TestChosenColumn:
+class TestChosenColumns:
     @pytest.fixture
-    def page_with_treatment(self, page):
-        page.spreadsheet.table = grid_table(treatment=["saline", "drug", ""])
+    def page_with_facts(self, page):
+        page.spreadsheet.table = grid_table(treatment=["saline", "drug", ""], sex=["F", "", "M"])
         return page
 
-    def test_offers_each_added_column_to_compare_by(self, page, compare_by):
+    def test_offers_run_name_and_each_added_column_to_compare_by(self, page, compare_by):
         page.spreadsheet.table = grid_table(subject=["", "", ""], treatment=["", "", ""])
 
-        assert compare_by.options == {
-            "None": "",
-            "run name": "run name",
-            "subject": "subject",
-            "treatment": "treatment",
-        }
+        assert compare_by.options == ["run name", "subject", "treatment"]
 
-    def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_treatment):
-        assert page_with_treatment.spreadsheet.chosen_column == ""
-        assert page_with_treatment.spreadsheet.chosen_column_note == ""
-        assert page_with_treatment.spreadsheet.flagged_rows == []
+    def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_facts):
+        assert page_with_facts.spreadsheet.chosen_columns == []
+        assert page_with_facts.spreadsheet.column_notes == {}
+        assert page_with_facts.spreadsheet.flagged_cells == {}
 
-    def test_choosing_a_column_in_the_grid_sets_compare_by(self, page_with_treatment, compare_by):
-        page_with_treatment.spreadsheet.chosen_column = "treatment"
+    def test_choosing_columns_in_the_grid_sets_compare_by(self, page_with_facts, compare_by):
+        page_with_facts.spreadsheet.chosen_columns = ["sex", "treatment"]
 
-        assert compare_by.value == "treatment"
+        assert compare_by.value == ["sex", "treatment"]
 
-    def test_marks_the_groups_and_flags_empty_cells_of_the_chosen_column(self, page_with_treatment, compare_by):
-        compare_by.value = "treatment"
+    def test_marks_the_groups_and_flags_empty_cells_of_each_chosen_column(self, page_with_facts, compare_by):
+        compare_by.value = ["treatment", "sex"]
 
-        assert page_with_treatment.spreadsheet.chosen_column == "treatment"
-        assert page_with_treatment.spreadsheet.chosen_column_note == "2 groups"
-        assert page_with_treatment.spreadsheet.flagged_rows == [2]
+        assert page_with_facts.spreadsheet.chosen_columns == ["treatment", "sex"]
+        assert page_with_facts.spreadsheet.column_notes == {"treatment": "2 groups", "sex": "2 groups"}
+        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [2], "sex": [1]}
 
-    def test_filling_a_cell_updates_the_marks(self, page_with_treatment, compare_by):
-        compare_by.value = "treatment"
+    def test_filling_a_cell_updates_the_marks(self, page_with_facts, compare_by):
+        compare_by.value = ["treatment"]
 
-        page_with_treatment.spreadsheet.table = grid_table(treatment=["saline", "drug", "saline"])
+        page_with_facts.spreadsheet.table = grid_table(treatment=["saline", "drug", "vehicle"], sex=["F", "", "M"])
 
-        assert page_with_treatment.spreadsheet.chosen_column_note == "2 groups"
-        assert page_with_treatment.spreadsheet.flagged_rows == []
+        assert page_with_facts.spreadsheet.column_notes == {"treatment": "3 groups"}
+        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": []}
 
     def test_unselected_sessions_are_neither_counted_nor_flagged(self, page, input_root, output_root, compare_by):
         page.spreadsheet.table = grid_table(treatment=["saline", "", "drug"])
-        compare_by.value = "treatment"
+        compare_by.value = ["treatment"]
 
         one_session = GroupLabelingPage(
             input_root_folder=str(input_root),
@@ -178,23 +172,23 @@ class TestChosenColumn:
             compare_by=compare_by,
         )
 
-        assert one_session.spreadsheet.chosen_column_note == "1 group"
-        assert one_session.spreadsheet.flagged_rows == []
+        assert one_session.spreadsheet.column_notes == {"treatment": "1 group"}
+        assert one_session.spreadsheet.flagged_cells == {"treatment": []}
 
-    def test_deleting_the_chosen_column_clears_the_choice(self, page_with_treatment, compare_by):
-        compare_by.value = "treatment"
+    def test_deleting_a_chosen_column_drops_only_it_from_the_choice(self, page_with_facts, compare_by):
+        compare_by.value = ["treatment", "sex"]
 
-        page_with_treatment.spreadsheet.table = grid_table()
+        page_with_facts.spreadsheet.table = grid_table(sex=["F", "", "M"])
 
-        assert compare_by.value == ""
-        assert page_with_treatment.spreadsheet.chosen_column == ""
+        assert compare_by.value == ["sex"]
+        assert page_with_facts.spreadsheet.chosen_columns == ["sex"]
 
     def test_grouping_by_run_name_counts_selected_run_names_and_flags_sessions_without_one(self, page, compare_by):
-        page.spreadsheet.chosen_column = "run name"
+        page.spreadsheet.chosen_columns = ["run name"]
 
-        assert compare_by.value == "run name"
-        assert page.spreadsheet.chosen_column_note == "2 groups"
-        assert page.spreadsheet.flagged_rows == [2]
+        assert compare_by.value == ["run name"]
+        assert page.spreadsheet.column_notes == {"run name": "2 groups"}
+        assert page.spreadsheet.flagged_cells == {"run name": [2]}
 
     def test_run_names_are_not_saved_in_the_table(self, page, output_root):
         page.spreadsheet.table = grid_table(subject=["mouse1", "mouse1", "mouse2"])

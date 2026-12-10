@@ -132,7 +132,7 @@ def base_input_parameters(tmp_path):
         "group_member_run_folders": [],
         "group_destination_directories": [],
         "group_name": "",
-        "compare_by": None,
+        "compare_by": [],
     }
 
 

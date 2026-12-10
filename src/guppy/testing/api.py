@@ -1402,7 +1402,7 @@ def group_analysis(
     base_dir: str,
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
-    compare_by: str,
+    compare_by: list[str],
     select_for_compute_psth: str = "z_score",
     select_for_transients: str = "z_score",
     use_transients_as_events: bool = False,
@@ -1411,11 +1411,11 @@ def group_analysis(
     psth_significance_alpha: float = 0.05,
     psth_bootstrap_resamples: int = 1000,
 ) -> None:
-    """Run the Group Analysis step headlessly, grouping the selected sessions by a session-table column.
+    """Run the Group Analysis step headlessly, grouping the selected sessions by session-table columns.
 
     The project's session table must already exist in the output root folder and list every
-    selected session. Each value of ``compare_by`` among the selected sessions becomes a group at
-    ``<output root>/groups/<compare_by>/<value>_group``.
+    selected session. Each value of each ``compare_by`` column among the selected sessions becomes a
+    group at ``<output root>/groups/<column>/<value>_group``.
 
     Parameters
     ----------
@@ -1425,8 +1425,8 @@ def group_analysis(
         Session directories to group.
     selected_runs : dict of str to list of str
         Run names per session; each grouped session needs exactly one.
-    compare_by : str
-        Session-table column the sessions are grouped by. Chosen on the Label Groups page.
+    compare_by : list of str
+        Session-table columns the sessions are grouped by, or ``"run name"``. Chosen on the Label Groups page.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1441,7 +1441,7 @@ def group_analysis(
     template = build_homepage()
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
-    template._widgets["compare_by"].value = compare_by
+    template._widgets["compare_by"].value = list(compare_by)
     input_params = template._hooks["getInputParameters"]()
 
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
@@ -1462,7 +1462,7 @@ def run_steps_2_to_4(
     base_dir: str,
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
-    compare_by: str | None = None,
+    compare_by: Iterable[str] = (),
     number_of_cores: int = 1,
     parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
@@ -1480,9 +1480,9 @@ def run_steps_2_to_4(
         Absolute paths to the session directories to process.
     selected_runs : dict of str to list of str
         The run names selected for each session.
-    compare_by : str or None
-        Session-table column Group Analysis groups the sessions by once Step 4 finishes. None (the
-        default) skips Group Analysis.
+    compare_by : iterable of str
+        Session-table columns Group Analysis groups the sessions by once Step 4 finishes. None chosen
+        (the default) skips Group Analysis.
     number_of_cores : int
         Number of worker processes. Defaults to ``1`` (single-process) to avoid multiprocessing
         conflicts in test environments.
@@ -1497,8 +1497,7 @@ def run_steps_2_to_4(
     template = build_homepage()
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
-    if compare_by is not None:
-        template._widgets["compare_by"].value = compare_by
+    template._widgets["compare_by"].value = list(compare_by)
     input_params = template._hooks["getInputParameters"]()
 
     input_params["numberOfCores"] = number_of_cores
@@ -1518,7 +1517,7 @@ def step5(
     npm_split_events: list[bool] | None = None,
     use_transients_as_events: bool = False,
     select_for_transients: str = "z_score",
-    compare_by: str | None = None,
+    compare_by: Iterable[str] = (),
     selected_runs: dict[str, list[str]],
 ) -> VisualizationPage:
     """
@@ -1549,9 +1548,9 @@ def step5(
     select_for_transients : str
         Metric the transient detector ran on in step 4; must match the value step 4 ran
         with. One of ``'z_score'``, ``'dff'`` or ``'Both'``. Defaults to ``'z_score'``.
-    compare_by : str | None
-        Session-table column whose groups to visualize alongside the selected session runs,
-        chosen on the Label Groups page. Defaults to ``None`` (no groups).
+    compare_by : iterable of str
+        Session-table columns whose groups to visualize alongside the selected session runs,
+        chosen on the Label Groups page. Defaults to none (no groups).
 
     Returns
     -------
@@ -1591,7 +1590,7 @@ def step5(
     # Select folders and fetch input parameters
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
-    template._widgets["compare_by"].value = compare_by or ""
+    template._widgets["compare_by"].value = list(compare_by)
     input_params = template._hooks["getInputParameters"]()
 
     # Inject explicit NPM parameters
