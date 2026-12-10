@@ -40,6 +40,7 @@ from ..analysis.z_score import compute_z_score
 from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.progress import step_error_handler
+from ..utils.session_failures import run_for_each_session
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     get_all_stores_for_combining_data,
@@ -482,23 +483,41 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
 
 @step_error_handler
 def run_preprocess_step(input_parameters: dict[str, object]) -> None:
-    """Run the step-3 preprocessing step with failure reporting attached.
+    """Run the step-3 preprocessing step session by session, with failure reporting attached.
 
     Parameters
     ----------
     input_parameters : dict
         Full pipeline input parameters.
     """
-    extractTsAndSignal(input_parameters)
+    run_for_each_session(
+        step_name="Preprocess",
+        function=extractTsAndSignal,
+        input_parameters=input_parameters,
+        combine_data=_combines_data(input_parameters=input_parameters),
+    )
 
 
 @step_error_handler
 def run_remove_artifacts_step(input_parameters: dict[str, object]) -> None:
-    """Run the optional Remove Artifacts step with failure reporting attached.
+    """Run the optional Remove Artifacts step session by session, with failure reporting attached.
 
     Parameters
     ----------
     input_parameters : dict
         Full pipeline input parameters.
     """
-    removeArtifactsFromSignal(input_parameters)
+    run_for_each_session(
+        step_name="Remove Artifacts",
+        function=removeArtifactsFromSignal,
+        input_parameters=input_parameters,
+        combine_data=_combines_data(input_parameters=input_parameters),
+    )
+
+
+def _combines_data(*, input_parameters: dict[str, object]) -> bool:
+    """Report whether any selected run is combined across sessions, with the card's or its assigned parameters."""
+    return any(
+        parameter_set_inputs["combine_data"]
+        for parameter_set_inputs in split_by_assigned_parameters(inputParameters=input_parameters)
+    )

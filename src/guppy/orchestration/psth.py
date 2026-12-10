@@ -35,6 +35,7 @@ from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.process_pool import run_starmap
 from ..utils.progress import step_error_handler
+from ..utils.session_failures import run_for_each_session
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
@@ -551,7 +552,30 @@ def _start_step4_progress(input_parameters: dict[str, object]) -> None:
 
 @step_error_handler
 def run_psth_step(input_parameters: dict[str, object]) -> None:
-    """Run step-4 transient analysis, then PSTH computation, with failure reporting attached.
+    """Run step-4 session by session, with failure reporting attached.
+
+    The parameter checks run once up front; each session then runs transient analysis and
+    PSTH computation on its own.
+
+    Parameters
+    ----------
+    input_parameters : dict
+        Full pipeline input parameters.
+    """
+    parameter_sets = split_by_assigned_parameters(inputParameters=input_parameters)
+    for parameter_set_inputs in parameter_sets:
+        _validate_psth_window_parameters(parameter_set_inputs)
+        _validate_psth_significance_parameters(parameter_set_inputs)
+    run_for_each_session(
+        step_name="PSTH Computation",
+        function=_compute_transients_and_psth,
+        input_parameters=input_parameters,
+        combine_data=any(parameter_set_inputs["combine_data"] for parameter_set_inputs in parameter_sets),
+    )
+
+
+def _compute_transients_and_psth(input_parameters: dict[str, object]) -> None:
+    """Run step-4 transient analysis, then PSTH computation, over the given sessions.
 
     Transients run first because ``useTransientsAsEvents`` turns their timestamps into the
     event train the PSTH is computed against.
@@ -562,8 +586,6 @@ def run_psth_step(input_parameters: dict[str, object]) -> None:
         Full pipeline input parameters.
     """
     for parameter_set_inputs in split_by_assigned_parameters(inputParameters=input_parameters):
-        _validate_psth_window_parameters(parameter_set_inputs)
-        _validate_psth_significance_parameters(parameter_set_inputs)
         _validate_events_overlap_signal(parameter_set_inputs)
     # Cleared before the transients run, since they are the first outputs this step replaces.
     clear_step_completion(folders=selected_run_folders(inputParameters=input_parameters), step="psth")
