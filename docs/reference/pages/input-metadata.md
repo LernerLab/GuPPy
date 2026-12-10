@@ -1,8 +1,8 @@
 # Input Metadata
 
-Collects the metadata an NWB file needs that GuPPy cannot read from the data: the session and subject, the optical hardware, the biological reagents, and which of them each channel used. The page saves it as `nwb_metadata.yaml` in the run folder, and the **Export to NWB** button in the sidebar applies it. For the task from start to finish, see [Export a session to NWB](../../how-to/export-to-nwb.md).
+Use this page to enter the metadata an NWB file needs that GuPPy can't read from the data: the session and subject, the optical hardware, the biological reagents, and which of them each channel used. Saving writes `nwb_metadata.yaml` to the run folder, and **Export to NWB** reads it from there.
 
-The page opens as a tab beside the homepage when you click **Input Metadata** in the sidebar, under **Step 6: Input Metadata**. It needs **Step 1: Label Stores** in each selected run, since the channels come from `storesList.csv`. Each session's form is named `<session> (<run>)`. With several sessions selected, the tab holds one inner tab per session; with one, the name goes in the tab's own title.
+To open it, click **Input Metadata** in the sidebar. Each selected run needs Step 1 first, since the channels come from `storesList.csv`. Each session's form is named `<session> (<run>)`. With several sessions selected, the tab holds one inner tab per session; with one, the name goes in the tab's own title.
 
 A session GuPPy read from an NWB file, local or on DANDI, gets no form. When every selected session is of that kind, no tab opens and a notification says the export can run directly. A run with **Combine Data?** set to true opens no tab and shows an error.
 
