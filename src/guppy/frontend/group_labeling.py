@@ -1,268 +1,253 @@
-"""Label Groups page: define a group of output runs to average, without computing anything.
+"""Label Groups page: record facts about each session and choose the columns the groups are made by.
 
-The page writes ``group_members.json`` into ``<destination>/<name>_group/``, mirroring how
-Label Stores writes ``storesList.csv`` into a new run folder. Averaging into the group is
-the separate Group Analysis step, which operates on the group directories selected on the
-homepage.
+The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
+the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
+renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
+made. The Group by pill in a column's heading adds it to the Compare By columns, each of which makes its own
+groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
+value in it. Each session's selected run names and recording sites are shown read-only beside it, and the
+recording sites of a group whose members record from different sites are flagged; a legend under the grid
+counts each kind of flag shown.
 """
 
 import logging
-from collections.abc import Callable
 from pathlib import Path
 
+import pandas as pd
 import panel as pn
 
-from .frontend_utils import browser_root, default_root_path
-from ..utils.completed_steps import record_step_completion
-from ..utils.utils import (
-    GROUP_MEMBERS_FILENAME,
-    group_folder_for_group,
-    is_group_folder,
-    read_group_members,
-    validate_group_name,
-    write_group_members,
+from .input_parameters import offer_compare_by_columns
+from .spreadsheet import Spreadsheet
+from ..analysis.io_utils import read_fiber_stores, recording_site_from_channel_label
+from ..utils.session_table import (
+    RECORDING_SITES_COLUMN,
+    RUN_NAME_COLUMN,
+    SESSION_COLUMN,
+    SESSION_TABLE_FILENAME,
+    session_key,
+    update_session_table,
+    write_session_table,
 )
-from ..utils.validation import (
-    validate_group_definitions,
-    validate_group_member_run_folders,
-)
+from ..utils.stores_list import STORES_LIST_FILENAME
+from ..utils.utils import run_folder_for_run
 
 logger = logging.getLogger(__name__)
 
-CREATE_NEW_GROUP = "create_new_group"
-EDIT_EXISTING_GROUP = "edit_existing_group"
+_INTRODUCTION = (
+    "Record the facts about each session that you will compare by, such as the subject, its sex, or the "
+    "treatment, then click Group by in the heading of each column to make groups by. Group Analysis "
+    "makes one group for each value in each chosen column; grouping by run name makes one group for each run "
+    f"name selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
+    "where a spreadsheet program can also edit it while this page is closed."
+)
+
+# The swatches match the flagged cells' colors in spreadsheet.css.
+_LEGEND_ITEM = (
+    '<span style="display: inline-flex; align-items: center; gap: 6px; margin-right: 20px;">'
+    '<span style="width: 12px; height: 12px; border-radius: 2px; background-color: {background}; '
+    'box-shadow: inset 0 0 0 1px {border};"></span>{text}</span>'
+)
+_MISSING_SWATCH = {"background": "#fdecea", "border": "rgba(180, 35, 24, 0.35)"}
+_MIXED_SITES_SWATCH = {"background": "#faeeda", "border": "rgba(186, 117, 23, 0.5)"}
 
 
 class GroupLabelingPage:
-    """Panel page for defining one group: its name, destination, and member runs.
+    """Panel page for editing a project's session table and choosing the columns groups are made by.
+
+    Opening the page creates the table, or adds a row for each given session folder it does not
+    list yet, and writes that to disk. Every later change is written to disk as it is made.
 
     Parameters
     ----------
-    start_path : str
-        Directory the file browsers open in.
-    selected_group_folders : list of str
-        Group directories selected on the homepage. Used only to open the edit browser
-        near a group already in play; editing never depends on this being non-empty.
-    on_saved : callable, optional
-        Called with no arguments after a group is saved.
+    input_root_folder : str
+        The project's input root folder.
+    output_root_folder : str
+        The project's output root folder, which holds the table.
+    session_folders : list of str
+        The session folders selected on the homepage.
+    selected_runs : dict of str to list of str
+        The run names selected on the homepage for each session folder, shown read-only beside the
+        sessions and offered for grouping by run name. The recording sites of the runs Step 1 has labeled
+        are shown beside them.
+    compare_by : panel.widgets.MultiChoice
+        The Compare By choice the homepage's input parameters read. The page offers the table's
+        columns in it.
     """
 
     def __init__(
-        self, *, start_path: str, selected_group_folders: list[str], on_saved: Callable[[], None] | None = None
+        self,
+        *,
+        input_root_folder: str,
+        output_root_folder: str,
+        session_folders: list[str],
+        selected_runs: dict[str, list[str]],
+        compare_by: pn.widgets.MultiChoice,
     ) -> None:
-        self.on_saved = on_saved
-        self.start_path = start_path if start_path and Path(start_path).is_dir() else default_root_path()
-        self.selected_group_folders = list(selected_group_folders)
-        self.edit_start_path = (
-            str(Path(self.selected_group_folders[0]).parent) if self.selected_group_folders else self.start_path
+        self.input_root_folder = input_root_folder
+        self.output_root_folder = output_root_folder
+        self.session_folders = session_folders
+        self.run_names_by_session = {
+            session_key(session_path=session, input_root_folder=input_root_folder): run_names
+            for session, run_names in selected_runs.items()
+        }
+        # The control and signal store labels of each selected run Step 1 has labeled, by session and run name.
+        self.fiber_stores_by_session = {}
+        for session, run_names in selected_runs.items():
+            fiber_stores_by_run = {}
+            for run_name in run_names:
+                run_folder = run_folder_for_run(
+                    session, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+                )
+                if (Path(run_folder) / STORES_LIST_FILENAME).exists():
+                    fiber_stores_by_run[run_name] = read_fiber_stores(run_folder=run_folder)
+            self.fiber_stores_by_session[session_key(session_path=session, input_root_folder=input_root_folder)] = (
+                fiber_stores_by_run
+            )
+        self.compare_by = compare_by
+        table = update_session_table(
+            input_root_folder=input_root_folder, output_root_folder=output_root_folder, session_folders=session_folders
         )
-        self.setup_widgets()
+        self.setup_widgets(table=table)
         self.attach_callbacks()
+        self._show_groups()
 
-    def setup_widgets(self) -> None:
-        """Build every widget on the page and store it as an instance attribute."""
-        self.mode_markdown = pn.pane.Markdown(
-            """
-### Label Groups
+    def setup_widgets(self, *, table: pd.DataFrame) -> None:
+        """Build every widget on the page and store it as an instance attribute.
 
-A group collects output runs so their PSTH, peak/AUC, transient and cross-correlation
-results can be averaged together. Saving here only records *which* runs belong to the
-group — run **Group Analysis** afterwards to compute the averages.
-
-- **create_new_group** — define a new group. Name it and choose where it goes below.
-- **edit_existing_group** — change the members of a group selected on the homepage.
-            """,
-            width=620,
+        Parameters
+        ----------
+        table : pandas.DataFrame
+            The session table to show.
+        """
+        run_names = [", ".join(self.run_names_by_session.get(session, [])) for session in table[SESSION_COLUMN]]
+        table.insert(1, RUN_NAME_COLUMN, run_names)
+        table.insert(2, RECORDING_SITES_COLUMN, [self._recording_sites(session) for session in table[SESSION_COLUMN]])
+        self.spreadsheet = Spreadsheet(
+            table={"headers": list(table.columns), "rows": table.values.tolist()},
+            chosen_columns=list(self.compare_by.value),
+            plain_columns=[RECORDING_SITES_COLUMN],
+            read_only_columns=3,
+            sizing_mode="stretch_width",
+            margin=(5, 10, 4, 10),
         )
-        self.mode_button = pn.widgets.MenuButton(
-            name="Create a New Group or Edit an Existing One?",
-            items=[CREATE_NEW_GROUP, EDIT_EXISTING_GROUP],
-            button_type="default",
-            split=True,
-            width=620,
-        )
-        self._current_mode = CREATE_NEW_GROUP
-
-        self.edit_markdown = pn.pane.Markdown(
-            "### 2 · Which Group Are You Editing?\n\n"
-            "Browse to the `<name>_group` directory whose members you want to change. Its recorded "
-            "members load into the browser on the left, ready to adjust.",
-            width=620,
-        )
-        self.group_to_edit_selector = pn.widgets.FileSelector(
-            self.edit_start_path,
-            root_directory=browser_root(path=self.edit_start_path),
-            name="Group Directory to Edit",
-            width=620,
-        )
-
-        self.destination_markdown = pn.pane.Markdown(
-            "### 2 · Where Does the Group Go?\n\n"
-            "Name the group and pick **one** directory to write it into. The group is created at "
-            "`<directory below>/<name>_group/`.",
-            width=620,
-        )
-        self.group_name = pn.widgets.TextInput(name="Group Name", value="", placeholder="e.g. saline", width=620)
-        self.destination_selector = pn.widgets.FileSelector(
-            self.start_path,
-            root_directory=browser_root(path=self.start_path),
-            name="Destination Directory for the New Group",
-            width=620,
-        )
-
-        self.members_markdown = pn.pane.Markdown(
-            "### 1 · What Goes into the Group?\n\n"
-            "Pick the **output run directories** to average — the `<session>_output_<run>` folders "
-            "*inside* each session, not the session folders themselves. Each must already have "
-            "Step-4 results.",
-            width=620,
-        )
-        self.members_selector = pn.widgets.FileSelector(
-            self.start_path, root_directory=browser_root(path=self.start_path), name="Member Runs to Average", width=620
-        )
-
-        self.save = pn.widgets.Button(name="Save Group Definition", button_type="primary", width=1300)
-        self.alert = pn.pane.Alert("", alert_type="danger", visible=False, width=1300)
-        self.path = pn.widgets.TextInput(name="Group Directory", width=1300, disabled=True)
-
-        self.destination_column = pn.Column(
-            self.destination_markdown,
-            self.group_name,
-            self.destination_selector,
-            width=640,
-        )
-        self.edit_column = pn.Column(
-            self.edit_markdown,
-            self.group_to_edit_selector,
-            width=640,
-            visible=False,
-        )
-        self.members_column = pn.Column(
-            self.members_markdown,
-            self.members_selector,
-            width=640,
+        self.legend = pn.pane.HTML(
+            "", visible=False, sizing_mode="stretch_width", margin=(0, 10, 12, 10), css_classes=["small"]
         )
         self.widget = pn.Column(
-            self.mode_markdown,
-            self.mode_button,
-            pn.layout.Divider(),
-            pn.Row(self.members_column, pn.Spacer(width=20), self.destination_column, self.edit_column),
-            pn.layout.Divider(),
-            self.save,
-            self.alert,
-            self.path,
+            pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
+            self.spreadsheet,
+            self.legend,
+            sizing_mode="stretch_width",
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the page's widget callbacks."""
-        self.mode_button.on_click(self._on_mode_change)
-        self.group_to_edit_selector.param.watch(self._on_group_to_edit_change, "value")
-        self.save.on_click(self._on_save)
+        """Wire the grid's edits and its chosen columns to the table file and the Compare By choice."""
+        self.spreadsheet.param.watch(self.save, "table")
+        self.spreadsheet.param.watch(self._on_columns_chosen, "chosen_columns")
+        self.compare_by.param.watch(self._mark_chosen_columns, "value")
 
-    def _on_mode_change(self, event: object) -> None:
-        """Show the fields that belong to the chosen mode."""
-        self._current_mode = event.new
-        creating = self._current_mode == CREATE_NEW_GROUP
-        self.destination_column.visible = creating
-        self.edit_column.visible = not creating
+    @property
+    def table(self) -> pd.DataFrame:
+        """The session table as currently shown, without the run names and recording sites shown beside it."""
+        shown = pd.DataFrame(self.spreadsheet.table["rows"], columns=self.spreadsheet.table["headers"], dtype=str)
+        return shown.drop(columns=[RUN_NAME_COLUMN, RECORDING_SITES_COLUMN])
 
-    def _on_group_to_edit_change(self, event: object) -> None:
-        """Load the chosen group's recorded members into the member selector."""
-        selected = list(event.new or [])
-        if len(selected) != 1 or not is_group_folder(selected[0]):
-            return
-        if not (Path(selected[0]) / GROUP_MEMBERS_FILENAME).exists():
-            return
-        self._show_members(read_group_members(group_folder=selected[0]))
+    @property
+    def user_columns(self) -> list[str]:
+        """The columns the user has defined, in order."""
+        return [column for column in self.table.columns if column != SESSION_COLUMN]
 
-    def _show_members(self, member_run_folders: list[str]) -> None:
-        """Load members into the browser so they appear in its selected pane.
+    def save(self, *events: object) -> None:
+        """Write the table to the project's session table file and show the groups it now makes."""
+        write_session_table(output_root_folder=self.output_root_folder, table=self.table)
+        logger.info("Saved the session table with %s rows.", len(self.table))
+        self._show_groups()
 
-        Setting ``value`` alone leaves the pane empty, because the browser's selected list
-        is driven by its own cross-selector rather than the other way round. Navigating to
-        the members' directory first puts them among the browser's options, so driving the
-        cross-selector both selects them and shows them.
+    def _show_groups(self) -> None:
+        """Offer the table's columns in Compare By and mark the chosen ones in the grid."""
+        offer_compare_by_columns(compare_by=self.compare_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
+        self._mark_chosen_columns()
+
+    def _recording_sites(self, session: str) -> str:
+        """Return the recording sites of a session's labeled runs, as the grid shows them."""
+        fiber_stores = {label for stores in self.fiber_stores_by_session.get(session, {}).values() for label in stores}
+        return ", ".join(sorted({recording_site_from_channel_label(label) for label in fiber_stores}))
+
+    def _on_columns_chosen(self, event: object) -> None:
+        self.compare_by.value = list(self.spreadsheet.chosen_columns)
+
+    def _mark_chosen_columns(self, event: object = None) -> None:
+        """Show each Compare By column in the grid with its number of groups, flagging its empty cells.
+
+        The recording sites of the members of any group whose members disagree on their control and signal
+        stores are flagged too. The groups and the flagged cells count only the sessions selected on the homepage.
         """
-        if not member_run_folders:
-            self.members_selector.value = []
-            return
-        self.members_selector.directory = str(Path(member_run_folders[0]).parent)
-        self.members_selector._update_files()
-        self.members_selector._selector.value = list(member_run_folders)
+        table = self.table
+        selected_sessions = {
+            session_key(session_path=session, input_root_folder=self.input_root_folder)
+            for session in self.session_folders
+        }
+        is_selected = table[SESSION_COLUMN].isin(selected_sessions)
+        notes = {}
+        flagged_cells = {}
+        flag_kinds = {}
+        missing_rows = set()
+        mixed_site_rows = set()
+        for compare_by in self.compare_by.value:
+            # Each group's members, as (row, control and signal stores) for each labeled run.
+            members_by_group: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
+            for row, session in table.loc[is_selected, SESSION_COLUMN].items():
+                fiber_stores_by_run = self.fiber_stores_by_session.get(session, {})
+                if compare_by == RUN_NAME_COLUMN:
+                    for run_name in self.run_names_by_session.get(session, []):
+                        members = members_by_group.setdefault(run_name, [])
+                        if run_name in fiber_stores_by_run:
+                            members.append((int(row), fiber_stores_by_run[run_name]))
+                elif table.at[row, compare_by] != "":
+                    members = members_by_group.setdefault(table.at[row, compare_by], [])
+                    members.extend((int(row), stores) for stores in fiber_stores_by_run.values())
+            if compare_by == RUN_NAME_COLUMN:
+                is_empty = table[SESSION_COLUMN].map(lambda session: not self.run_names_by_session.get(session))
+            else:
+                is_empty = table[compare_by] == ""
+            group_count = len(members_by_group)
+            notes[compare_by] = f"{group_count} group" if group_count == 1 else f"{group_count} groups"
+            flagged_cells[compare_by] = [int(row) for row in table.index[is_selected & is_empty]]
+            flag_kinds[compare_by] = "missing"
+            missing_rows.update(flagged_cells[compare_by])
+            for members in members_by_group.values():
+                if len({stores for _, stores in members}) > 1:
+                    mixed_site_rows.update(row for row, _ in members)
+        flagged_cells[RECORDING_SITES_COLUMN] = sorted(mixed_site_rows)
+        flag_kinds[RECORDING_SITES_COLUMN] = "mixed sites"
+        self.spreadsheet.param.update(
+            chosen_columns=list(self.compare_by.value),
+            column_notes=notes,
+            flagged_cells=flagged_cells,
+            flag_kinds=flag_kinds,
+        )
+        self._show_legend(missing_count=len(missing_rows), mixed_sites_count=len(mixed_site_rows))
 
-    def _resolve_group_folder(self) -> str:
-        """Return the group directory the save targets, validating the mode's inputs.
-
-        Raises
-        ------
-        ValueError
-            When the group name, destination or edit selection is unusable.
-        """
-        if self._current_mode == EDIT_EXISTING_GROUP:
-            selected = list(self.group_to_edit_selector.value or [])
-            if len(selected) != 1:
-                raise ValueError(
-                    f"Select exactly one group directory to edit; got {len(selected)}. Browse to a "
-                    f"'<name>_group' directory, or switch to '{CREATE_NEW_GROUP}' to define a new group."
+    def _show_legend(self, *, missing_count: int, mixed_sites_count: int) -> None:
+        """Explain the flagged cells under the grid, naming only the kinds of flag it shows."""
+        items = []
+        if missing_count:
+            sessions = "1 session needs" if missing_count == 1 else f"{missing_count} sessions need"
+            items.append(_LEGEND_ITEM.format(text=f"{sessions} a value for Group Analysis", **_MISSING_SWATCH))
+        if mixed_sites_count:
+            sessions = "1 session is" if mixed_sites_count == 1 else f"{mixed_sites_count} sessions are"
+            items.append(
+                _LEGEND_ITEM.format(
+                    text=f"{sessions} in groups that mix recording sites, which cannot be averaged",
+                    **_MIXED_SITES_SWATCH,
                 )
-            validate_group_definitions(group_folders=selected)
-            return selected[0]
-
-        validate_group_name(self.group_name.value)
-        destinations = self.destination_selector.value or []
-        if len(destinations) != 1:
-            raise ValueError(
-                f"Select exactly one destination directory for the group; got {len(destinations)}. "
-                "The group is written to '<destination>/<group_name>_group'."
             )
-        return group_folder_for_group(destination_directory=destinations[0], group_name=self.group_name.value)
-
-    def _on_save(self, event: object = None) -> None:
-        """Write the group's manifest, surfacing input problems on the page's alert."""
-        try:
-            group_folder = self._resolve_group_folder()
-            member_run_folders = list(self.members_selector.value or [])
-            validate_group_member_run_folders(member_run_folders=member_run_folders)
-            save_group_definition(group_folder=group_folder, member_run_folders=member_run_folders)
-        except ValueError as error:
-            self.alert.object = str(error)
-            self.alert.visible = True
-            return
-
-        self.alert.visible = False
-        self.path.value = group_folder
-        # Point the edit browser at the group just written, so switching to edit mode lands
-        # on it rather than back at the starting directory.
-        self.group_to_edit_selector.directory = str(Path(group_folder).parent)
-        self.group_to_edit_selector._update_files()
-        if self.on_saved is not None:
-            self.on_saved()
+        self.legend.object = "".join(items)
+        self.legend.visible = bool(items)
 
     def build_template(self) -> pn.template.BootstrapTemplate:
-        """Return the Panel template hosting this page.
-
-        The page is a fixed width, so it is flanked by stretching spacers to keep it
-        centred rather than pinned to the left on a wide monitor.
-        """
+        """Return the Panel template hosting this page."""
         template = pn.template.BootstrapTemplate(title="GuPPy — Label Groups")
-        template.main.append(pn.Row(pn.HSpacer(), self.widget, pn.HSpacer(), sizing_mode="stretch_width"))
+        template.main.append(self.widget)
         return template
-
-
-def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -> None:
-    """Create a group directory holding its membership manifest and the Label Groups completion record.
-
-    The directory carries no averaged results until the Group Analysis step runs against
-    it, mirroring a run folder that holds ``storesList.csv`` before Step 2.
-
-    Parameters
-    ----------
-    group_folder : str
-        Path of the group output directory.
-    member_run_folders : list of str
-        Output (run) directories to record as the group's members.
-    """
-    Path(group_folder).mkdir(parents=True, exist_ok=True)
-    write_group_members(group_folder=group_folder, member_run_folders=member_run_folders)
-    record_step_completion(folders=[group_folder], step="label_groups")
-    logger.info("Group definition saved at %s with %s member run(s).", group_folder, len(member_run_folders))

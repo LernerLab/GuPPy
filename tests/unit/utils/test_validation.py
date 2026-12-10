@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 
 from guppy.utils.validation import (
+    validate_compare_by_selected,
     validate_data_not_combined,
     validate_group_definitions,
-    validate_group_folders_selected,
     validate_group_member_run_folders,
     validate_non_negative,
     validate_output_root_folder,
@@ -281,19 +281,13 @@ class TestValidateGroupDefinitions:
             validate_group_definitions(group_folders=[str(folder)])
 
 
-class TestValidateGroupFoldersSelected:
-    def test_passes_for_a_selected_group(self, group_folder):
-        validate_group_folders_selected(group_folders=[str(group_folder)])
+class TestValidateCompareBySelected:
+    def test_passes_for_chosen_columns(self):
+        validate_compare_by_selected(compare_by=["sex", "drug"])
 
-    def test_raises_when_nothing_selected(self):
-        with pytest.raises(ValueError, match="No groups selected"):
-            validate_group_folders_selected(group_folders=[])
-
-    def test_raises_for_an_undefined_group(self, tmp_path):
-        folder = tmp_path / "saline_group"
-        folder.mkdir()
-        with pytest.raises(ValueError, match="hold no group_members.json"):
-            validate_group_folders_selected(group_folders=[str(folder)])
+    def test_raises_when_no_column_chosen(self):
+        with pytest.raises(ValueError, match="No compare-by column chosen"):
+            validate_compare_by_selected(compare_by=[])
 
 
 class TestValidateOutputRootFolder:

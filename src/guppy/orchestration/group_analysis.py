@@ -1,8 +1,9 @@
-"""Group Analysis step: average an event's results across a named set of output runs.
+"""Group Analysis step: average an event's results across the runs of each group.
 
-A group is a named output directory, ``<destination>/<group_name>_group``, holding the
-same filename patterns as a run folder with one column per member run in place of one
-column per trial. It is produced from run folders that already carry Step-4 results — the
+The groups come from the session table: the selected sessions are split by their value in the
+chosen compare-by column, and each value becomes a group directory,
+``<output root>/groups/<column>/<value>_group``. A group directory holds the same filename
+patterns as a run folder with one column per member run in place of one column per trial. It is produced from run folders that already carry Step-4 results — the
 step averages what its members have and computes nothing from raw traces.
 
 The group directory is run-folder-shaped for the consumers that read PSTH outputs
@@ -12,6 +13,7 @@ The group directory is run-folder-shaped for the consumers that read PSTH output
 
 import json
 import logging
+import os
 import shutil
 from pathlib import Path
 
@@ -20,7 +22,7 @@ import numpy as np
 from .psth_significance import execute_compute_psth_significance
 from .save_parameters import build_analysis_parameters, write_analysis_parameters
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
-from ..analysis.io_utils import is_channel_label, is_continuous_label
+from ..analysis.io_utils import is_continuous_label, read_fiber_stores
 from ..analysis.psth_average import average_psth_for_group
 from ..analysis.standard_io import (
     read_covariate_correlations_from_hdf5,
@@ -30,6 +32,7 @@ from ..analysis.standard_io import (
 from ..analysis.transients_average import average_transients_for_group
 from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
+from ..utils.group_definitions import define_groups
 from ..utils.progress import step_error_handler
 from ..utils.stores_list import read_stores_list, write_stores_list
 from ..utils.utils import (
@@ -39,9 +42,10 @@ from ..utils.utils import (
     parse_group_name,
     parse_session_basename,
     read_group_members,
+    write_group_members,
 )
 from ..utils.validation import (
-    validate_group_folders_selected,
+    validate_compare_by_selected,
     validate_group_member_run_folders,
 )
 
@@ -89,7 +93,7 @@ def _validate_member_parameters_agree_for_group(*, member_run_folders: list[str]
             )
 
 
-def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: list[str]) -> None:
+def _validate_fiber_recording_sites_consistent_for_group(*, group_name: str, member_run_folders: list[str]) -> None:
     """Check that every member run shares the same fiber (control/signal) store_ids.
 
     Group averaging buckets each member's data by its fiber recording-site basename
@@ -107,6 +111,8 @@ def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: 
 
     Parameters
     ----------
+    group_name : str
+        Name of the group, for the error message.
     member_run_folders : list of str
         Output (run) directories selected as the group's members.
 
@@ -115,29 +121,28 @@ def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: 
     ValueError
         When the members disagree on the set of fiber (control/signal) store_ids.
     """
-    per_member_fibers = {}
+    members_by_fibers: dict[tuple[str, ...], list[str]] = {}
     for run_folder in member_run_folders:
-        member_stores_list = read_stores_list(run_folder=run_folder)
-        fiber_stores = tuple(sorted(name for name in set(member_stores_list[1, :]) if is_channel_label(name)))
-        per_member_fibers[run_folder] = fiber_stores
-
-    unique_fiber_sets = set(per_member_fibers.values())
-    if len(unique_fiber_sets) <= 1:
+        members_by_fibers.setdefault(read_fiber_stores(run_folder=run_folder), []).append(run_folder)
+    if len(members_by_fibers) <= 1:
         return
 
-    member_lines = "\n".join(
-        f"  - {parse_session_basename(run_folder)}: "
-        f"{', '.join(stores) if stores else '(no control/signal store_ids)'}"
-        for run_folder, stores in per_member_fibers.items()
-    )
+    # One clause per distinct set of stores keeps the message short however many members the group has.
+    common_folder = os.path.commonpath(member_run_folders)
+    clauses = []
+    for fiber_stores, run_folders in members_by_fibers.items():
+        example_session = Path(run_folders[0]).parent.relative_to(common_folder).as_posix()
+        if len(run_folders) == 1:
+            members = f"1 member, such as {example_session}, has"
+        else:
+            members = f"{len(run_folders)} members, such as {example_session}, have"
+        stores = ", ".join(fiber_stores) if fiber_stores else "no control or signal stores"
+        clauses.append(f"{members} {stores}")
     raise ValueError(
-        "Group averaging requires every member run to share the same fiber "
-        "recording sites, but the selected members have mismatched control/signal "
-        "store_ids:\n"
-        f"{member_lines}\n"
-        "Event store_ids may differ across members, but the control/signal "
-        "store_ids must match. Fix the store_id labels in step 1, or remove the "
-        "mismatched run from the group's member selection."
+        f"Group {group_name!r} cannot be averaged because its members record from different sites: "
+        + "; ".join(clauses)
+        + ". Every member needs the same control and signal stores. Relabel the stores on the Label Stores page "
+        "(Step 1), or leave the mismatched sessions out of this group."
     )
 
 
@@ -174,7 +179,7 @@ def _recording_sites_with_results(*, member_run_folders: list[str], prefix: str)
                 f"Group analysis found {prefix}{site}.h5 in some member runs but not in:\n"
                 f"{missing_lines}\n"
                 "A group summarizes a result only when every member holds it. Produce the result "
-                "for these runs, or remove them from the group's member selection."
+                "for these runs, or deselect these sessions."
             )
     return all_sites
 
@@ -208,8 +213,8 @@ def _validate_tonic_epochs_consistent_for_group(*, member_run_folders: list[str]
             f"Group analysis requires every member run to share the same tonic epoch labels, but "
             f"the members disagree for recording site '{site}':\n"
             f"{member_lines}\n"
-            "Rename the epochs in Tonic Analysis so they match, or remove the mismatched run from the "
-            "group's member selection."
+            "Rename the epochs in Tonic Analysis so they match, or deselect the "
+            "mismatched session."
         )
 
 
@@ -242,8 +247,8 @@ def _validate_covariate_correlations_consistent_for_group(*, member_run_folders:
         raise ValueError(
             "Group analysis requires every member run's covariate correlations to use the same "
             f"binnedMetricsWidth, but the members differ:\n{member_lines}\n"
-            "Re-run Step 4 with one bin width for every member, or remove the mismatched run from the "
-            "group's member selection."
+            "Re-run Step 4 with one bin width for every member, or deselect the "
+            "mismatched session."
         )
 
     for site in sites:
@@ -266,7 +271,7 @@ def _validate_covariate_correlations_consistent_for_group(*, member_run_folders:
             f"against the same metrics, but the members disagree for recording site '{site}':\n"
             f"{member_lines}\n"
             "Label the same covariate stores in Label Stores and select the same transient trace for every "
-            "member, or remove the mismatched run from the group's member selection."
+            "member, or deselect the mismatched session."
         )
 
 
@@ -443,7 +448,8 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     member_run_folders = read_group_members(group_folder=group_folder)
     validate_group_member_run_folders(member_run_folders=member_run_folders)
     _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
-    _validate_fiber_recording_sites_consistent_for_group(member_run_folders=member_run_folders)
+    group_name = parse_group_name(group_folder)
+    _validate_fiber_recording_sites_consistent_for_group(group_name=group_name, member_run_folders=member_run_folders)
     tonic_sites = _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
     _validate_tonic_epochs_consistent_for_group(member_run_folders=member_run_folders, sites=tonic_sites)
     covariate_sites = _recording_sites_with_results(
@@ -451,7 +457,6 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     )
     _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=covariate_sites)
 
-    group_name = parse_group_name(group_folder)
     logger.info("Averaging %s member run(s) into '%s'...", len(member_run_folders), group_folder)
 
     _clear_group_results(group_folder=group_folder)
@@ -501,23 +506,39 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
         progress.advance()
 
 
+def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -> None:
+    """Create a group directory holding its membership manifest.
+
+    Parameters
+    ----------
+    group_folder : str
+        Path of the group output directory.
+    member_run_folders : list of str
+        Output (run) directories to record as the group's members.
+    """
+    Path(group_folder).mkdir(parents=True, exist_ok=True)
+    write_group_members(group_folder=group_folder, member_run_folders=member_run_folders)
+
+
 def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
-    """Average every selected group's member runs into its own directory.
+    """Average the selected sessions' runs into one group per value of the compare-by column.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``selected_group_folders``.
+        Full pipeline input parameters; uses ``compare_by`` and the session and run selection.
 
     Raises
     ------
     ValueError
-        When no groups are selected, or when a group's manifest or members are unusable.
+        When no compare-by column is chosen, when the session table cannot place every selected
+        session in a group, or when a group's members are unusable.
     """
-    group_folders = list(inputParameters["selected_group_folders"])
-    validate_group_folders_selected(group_folders=group_folders)
-    clear_step_completion(folders=group_folders, step="group_analysis")
-    for group_folder in group_folders:
+    validate_compare_by_selected(compare_by=inputParameters["compare_by"])
+    groups = define_groups(inputParameters=inputParameters)
+    clear_step_completion(folders=list(groups), step="group_analysis")
+    for group_folder, member_run_folders in groups.items():
+        save_group_definition(group_folder=group_folder, member_run_folders=member_run_folders)
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
         record_step_completion(folders=[group_folder], step="group_analysis")
 
@@ -531,13 +552,12 @@ def run_group_analysis_step(input_parameters: dict[str, object]) -> None:
     input_parameters : dict
         Full pipeline input parameters.
     """
-    group_folders = list(input_parameters["selected_group_folders"])
-    validate_group_folders_selected(group_folders=group_folders)
+    validate_compare_by_selected(compare_by=input_parameters["compare_by"])
+    groups = define_groups(inputParameters=input_parameters)
 
     # One unit per event store per group, plus one per group for its transient average.
     total = 0
-    for group_folder in group_folders:
-        member_run_folders = read_group_members(group_folder=group_folder)
+    for member_run_folders in groups.values():
         validate_group_member_run_folders(member_run_folders=member_run_folders)
         store_array = _merge_group_stores_list(member_run_folders=member_run_folders)
         total += len(_group_event_labels(store_array=store_array, inputParameters=input_parameters)) + 1

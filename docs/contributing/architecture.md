@@ -114,6 +114,12 @@ A few modules hold the pieces the pages share, so every page is laid out and set
   resize the panel and hides it with its button.
 - `row_controls.py` holds the column headings and delete button of the editable tables, such as
   the artifact windows, the tonic epochs and the custom events.
+- `spreadsheet.py` is the spreadsheet grid of the Label Groups page, a Panel `JSComponent` over
+  the jspreadsheet CE library, restyled to match the app in `spreadsheet_assets/spreadsheet.css`.
+  Its source is `spreadsheet_assets/spreadsheet.js`, and the app loads
+  the compiled `spreadsheet_assets/spreadsheet.bundle.js`, which carries the library so the grid
+  works offline. After changing the source, rebuild the bundle with
+  `panel compile src/guppy/frontend/spreadsheet.py`, which needs Node.js and `esbuild`.
 - `tile_toggle.py` draws a choice between a few options as tiles, each with an icon and the color
   it takes when selected: full tiles with a one-line description for the homepage's Data Source,
   and compact one-line tiles at dropdown height for a toolbar, such as the Drag Gesture toggle.
@@ -170,9 +176,9 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 | *optional* — Select Artifact Windows | `orchestration/select_artifact_windows.py` | `orchestrate_select_artifact_windows` |
 | *optional* — Remove Artifacts | `orchestration/preprocess.py` | `removeArtifactsFromSignal` |
 | *optional* — Tonic Analysis | `orchestration/tonic_analysis.py` | `orchestrate_tonic_analysis` |
+| *optional* — Run Steps 2–4 | `orchestration/run_through.py` | `run_steps_2_to_4` (steps 2–4 over every selected run) |
 | *optional* — Label Groups | `orchestration/group_labeling.py` | `orchestrate_group_labeling_page` |
 | *optional* — Group Analysis | `orchestration/group_analysis.py` | `orchestrate_group_analysis` |
-| *optional* — Run Steps 2–4 | `orchestration/run_through.py` | `run_steps_2_to_4` (steps 2–4 over every selected run, then Group Analysis) |
 
 Saving the parameters is not a step of its own. `orchestration/save_parameters.py` is called by each
 worker, so `GuPPyParamtersUsed.json` in an output folder always reflects the configuration that

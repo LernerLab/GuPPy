@@ -3,3 +3,4 @@ recursive-include src *.ipynb
 include src/guppy/utils/bundled_dandi_photometry_verdicts.json
 recursive-include src/guppy/assets *.png
 recursive-include src/guppy/assets/fonts *.woff2 *.txt
+recursive-include src/guppy/frontend/spreadsheet_assets *.js *.css *.txt

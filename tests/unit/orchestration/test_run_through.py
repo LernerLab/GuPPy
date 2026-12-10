@@ -32,7 +32,7 @@ def input_parameters(base_input_parameters, tmp_path):
         **base_input_parameters,
         "session_folders": [session_a, session_b],
         "selected_runs": {session_a: ["default"], session_b: ["default", "long_drop"]},
-        "selected_group_folders": [],
+        "compare_by": [],
         # The form's PSTH window starts before the event; the shared fixture's does not.
         "nSecPrev": -5.0,
     }
@@ -69,6 +69,26 @@ class TestRunSteps2To4:
         assert read_completed_steps(folder=str(tmp_path / "session_a" / "output_default")) == {}
 
 
+class TestRunSteps2To4WithAColumnChosen:
+    """The steps themselves are replaced, since what is under test is which steps the button runs."""
+
+    def test_runs_only_steps_2_to_4(self, input_parameters, monkeypatch, tmp_path):
+        calls = []
+        for step_title, function_name in (
+            ("Read Raw Data", "run_read_raw_data_step"),
+            ("Preprocess", "run_preprocess_step"),
+            ("PSTH Computation", "run_psth_step"),
+        ):
+            monkeypatch.setattr(
+                f"guppy.orchestration.run_through.{function_name}",
+                lambda params, step_title=step_title: calls.append(step_title),
+            )
+
+        run_steps_2_to_4({**input_parameters, "compare_by": ["treatment"]})
+
+        assert calls == ["Read Raw Data", "Preprocess", "PSTH Computation"]
+
+
 class TestRunSteps2To4AfterFailures:
     """The steps themselves are replaced, since what is under test is how the run reacts to their failures."""
 
@@ -93,13 +113,9 @@ class TestRunSteps2To4AfterFailures:
         def psth(params):
             calls.append(("PSTH Computation", params["session_folders"]))
 
-        def group_analysis(params):
-            calls.append(("Group Analysis", params["session_folders"]))
-
         monkeypatch.setattr("guppy.orchestration.run_through.run_read_raw_data_step", read_raw_data)
         monkeypatch.setattr("guppy.orchestration.run_through.run_preprocess_step", preprocess)
         monkeypatch.setattr("guppy.orchestration.run_through.run_psth_step", psth)
-        monkeypatch.setattr("guppy.orchestration.run_through.run_group_analysis_step", group_analysis)
         return calls
 
     @pytest.fixture
@@ -109,7 +125,6 @@ class TestRunSteps2To4AfterFailures:
         return {
             **input_parameters,
             "selected_runs": {session_a: ["default"], session_b: ["default"]},
-            "selected_group_folders": [str(tmp_path / "all_group")],
         }
 
     def test_failed_sessions_are_left_out_of_later_steps(self, two_sessions, calls, tmp_path):
@@ -118,7 +133,7 @@ class TestRunSteps2To4AfterFailures:
 
         session_a = str(tmp_path / "session_a")
         session_b = str(tmp_path / "session_b")
-        # session_b alone reaches Preprocess, fails there, and leaves nothing for PSTH or Group Analysis.
+        # session_b alone reaches Preprocess, fails there, and leaves nothing for PSTH.
         assert calls == [("Read Raw Data", [session_a, session_b]), ("Preprocess", [session_b])]
 
     def test_error_names_every_step_that_failed(self, two_sessions, calls):
@@ -126,7 +141,7 @@ class TestRunSteps2To4AfterFailures:
             run_steps_2_to_4(two_sessions)
 
         assert str(exception_info.value) == (
-            "Run Steps 2–4: 2 of 2 session(s) failed a step. Group Analysis was skipped.\n"
+            "Run Steps 2–4: 2 of 2 session(s) failed a step.\n"
             "Read Raw Data failed for 1 of 2 session(s). The other 1 finished.\n"
             "[session_a] FileNotFoundError: Sample_Control_Channel.csv\n"
             "Preprocess failed for [session_b]: ValueError: timeForLightsTurnOn=500 is past the end of the signal"

@@ -28,9 +28,17 @@ Three further directories can appear:
 |-----------|----------|------------|
 | `cross_correlation_output/` | inside a run folder | Step 4, when **Compute Cross-Correlation?** is enabled |
 | `psth_significance_output/` | inside a run or group folder | Step 4 and Group Analysis, when **Compute PSTH Significance?** is enabled |
-| `<name>_group/` | in the destination directory you pick | the Label Groups step (definition) and the Group Analysis step (results) |
+| `<value>_group/` | in `groups/<column>/` under the output root folder | the Group Analysis step |
 
-A group directory is not inside any session folder. It is created in the destination directory chosen on the Label Groups page.
+A group directory is not inside any session folder. Group Analysis creates one for each value of each session-table column chosen in **Compare By**, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
+
+One file sits directly in the `output_root_folder`:
+
+| File | Written by |
+|------|------------|
+| `guppy_session_table.csv` | the Label Groups page |
+
+The session table has one row per session folder selected for the project, now or on an earlier visit to the Label Groups page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and removes a row only when you delete it.
 
 ---
 
@@ -292,15 +300,15 @@ See [Fiber photometry data in NWB](../explanation/nwb.md) for what each object h
 
 ## Group analysis: group directories
 
-*Written by: the Label Groups step (`group_members.json`) and the Group Analysis step (everything else). Both record their completion in `completed_steps.json`.*
+*Written by: the Group Analysis step, which records its completion in `completed_steps.json`.*
 
-A group directory is named `<group_name>_group` and sits in the destination directory chosen on the Label Groups page. It holds the same filename patterns as a run folder, with the per-member values combined:
+A group directory is named `<value>_group` after a value of the session-table column the groups were made by, and sits in `groups/<column>/` under the output root folder. It holds the same filename patterns as a run folder, with the per-member values combined:
 
 | File | Contents |
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
-| `completed_steps.json` | When Label Groups and Group Analysis last finished for this group |
+| `completed_steps.json` | When Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
 | `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
@@ -314,7 +322,7 @@ A group directory is named `<group_name>_group` and sits in the destination dire
 
 The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member run, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
 
-`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. It is the group's definition: the Label Groups step writes it, and the Group Analysis step reads it to know what to average. A group directory holding only this file and `completed_steps.json` is a defined group with no results yet, in the same way a run folder holds `storesList.csv` before Step 2 fills it.
+`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs.
 
 Because the step averages what its members already hold, `storesList.csv` lists only the events a PSTH was actually written for. An event that no member recorded is dropped rather than listed.
 
@@ -350,7 +358,7 @@ The parameters assigned to one run folder, with the same keys as `GuPPyParamters
 
 *Written by: every step except Import Custom Events and Visualization.*
 
-A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `label_groups` and `group_analysis` in a group directory.
+A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `group_analysis` in a group directory.
 
 The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
 
@@ -424,8 +432,8 @@ The sidebar reads this file from the selected run and group folders to show whic
     nwb_metadata.yaml                              step 6, optional
     <session_name>_output_<run_name>.nwb           step 7, optional
 
-<group destination directory>/
-  <group_name>_group/                              Group Analysis step
+<output_root_folder>/groups/<column>/
+  <value>_group/                                   Group Analysis step
     group_members.json
     GuPPyParamtersUsed.json
     completed_steps.json
