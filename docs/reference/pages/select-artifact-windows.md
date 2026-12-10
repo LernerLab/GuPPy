@@ -59,11 +59,3 @@ The trace starts where **Eliminate First Few Seconds (s)** left off, so the star
 Before writing anything, **Save** checks every site. A period whose start is not before its end, or that lies entirely outside the recording, stops the save with an error and nothing is written. A bound past either end of the recording is moved to that end; the row is rewritten to the saved value and a warning names each bound that moved.
 
 Reopening the page shows the periods saved for each run.
-
-## After Remove Artifacts
-
-**Remove Artifacts** recomputes the control fit, z-score and dF/F of each selected run with the saved periods excluded, so it takes about as long as Step 3. Each run recomputes from the raw data, so running it again after changing the periods does not compound. If a selected run has no periods saved, it stops and names that run.
-
-When it finishes, an **Artifact Removal** tab opens with the cleaned traces for each run, with **Run Folder** and **Recording Site** selectors. **View Results** under the sidebar button reopens it.
-
-See [Output data model](../outputs.md#artifact-windows-and-removal) for the files these steps write and overwrite.
