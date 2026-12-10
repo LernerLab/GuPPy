@@ -6,14 +6,15 @@ where those emissions go. Emitting when nothing is bound is a no-op, so the work
 driven headlessly (``guppy.testing.api``) without side effects.
 
 The sink is a :class:`StepProgress` bound to a :class:`~contextvars.ContextVar` by
-``guppy.orchestration.home`` for the duration of one step run. Only that module binds; only
-the pipeline steps emit.
+``guppy.orchestration.home`` for the duration of one step run. Only that module binds, apart
+from :func:`share` narrowing the binding to part of a step; only the pipeline steps emit.
 """
 
 import functools
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
@@ -29,11 +30,15 @@ class StepProgress:
 
     ``warnings`` collects messages about work the step declined to do but that did not stop
     it, so the poller can surface them once the step finishes.
+
+    ``stage`` names the part of a multi-step run currently in progress, or is None for a step
+    that runs as one piece.
     """
 
     def __init__(self) -> None:
         self.total = 0
         self.error_message = None
+        self.stage = None
         self.warnings = []
         self._completed = 0
         self._source = None
@@ -51,8 +56,9 @@ class StepProgress:
         return self._completed
 
     def start(self, total: int) -> None:
-        """Set the denominator and reset progress to zero."""
+        """Set the denominator and reset progress to zero, detaching any tracked source."""
         self.total = total
+        self._source = None
         with self._lock:
             self._completed = 0
 
@@ -85,6 +91,13 @@ def start(total: int) -> None:
         step.start(total)
 
 
+def set_stage(name: str | None) -> None:
+    """Name the part of a multi-step run that is starting, or None once no single part is running."""
+    step = _current_step.get()
+    if step is not None:
+        step.stage = name
+
+
 def advance(count: int = 1) -> None:
     """Report ``count`` further units of work completed."""
     step = _current_step.get()
@@ -111,6 +124,36 @@ def warn(message: str) -> None:
     step = _current_step.get()
     if step is not None:
         step.warn(message)
+
+
+# Units each share of a step's bar is drawn in, so a share's own fraction survives integer rounding.
+_SHARE_RESOLUTION = 1000
+
+
+@contextmanager
+def share(*, index: int, count: int) -> Iterator[None]:
+    """Give the enclosed work its own progress, drawn as share ``index`` of ``count`` equal shares.
+
+    The enclosed work declares and advances progress as if it were the whole step; the step's
+    bar shows the shares before ``index`` as complete plus the enclosed work's fraction of its
+    own share. Warnings the enclosed work records reach the step.
+    """
+    step = _current_step.get()
+    if step is None:
+        yield
+        return
+
+    part = StepProgress()
+    part.warnings = step.warnings
+    step.total = count * _SHARE_RESOLUTION
+    step.track(
+        lambda: index * _SHARE_RESOLUTION + _SHARE_RESOLUTION * min(part.value, part.total) // max(part.total, 1)
+    )
+    token = _current_step.set(part)
+    try:
+        yield
+    finally:
+        _current_step.reset(token)
 
 
 def step_error_handler(func: object) -> object:

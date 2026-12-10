@@ -16,6 +16,7 @@ from guppy.frontend.covariate_correlation_view import (
     build_covariate_correlation_view,
     covariate_correlation_sites,
 )
+from guppy.frontend.plot_card import toolbar_field
 
 
 def write_covariate_stores(filepath, covariates=("akinesia", "tremor")):
@@ -198,3 +199,18 @@ class TestBuildCovariateCorrelationView:
         result = build_covariate_correlation_view(session)
 
         assert len(result.select(pn.pane.HoloViews)) == 2
+
+    def test_a_leading_field_opens_the_toolbar(self, session):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_covariate_correlation_view(session, run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+
+    def test_a_leading_field_sits_above_the_empty_state_note(self, tmp_path, panel_extension):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_covariate_correlation_view(str(tmp_path), run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+        assert len(result.select(pn.pane.Markdown)) == 1

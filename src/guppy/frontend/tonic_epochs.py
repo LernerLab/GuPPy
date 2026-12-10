@@ -395,7 +395,7 @@ class TonicResultsView:
     the selector re-bases the bars and the ``diff_zscore`` / ``diff_dff`` columns.
     """
 
-    def __init__(self, filepath: str) -> None:
+    def __init__(self, filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> None:
         self.filepath = filepath
         self.sites = _tonic_result_sites(filepath)
 
@@ -414,6 +414,7 @@ class TonicResultsView:
         self.widget = plot_page(
             note="Each epoch's mean signal, measured against the baseline epoch.",
             fields=[
+                *run_fields,
                 toolbar_field("Recording Site", self.site_select),
                 toolbar_field("Baseline Epoch", self.baseline_select),
             ],
@@ -502,12 +503,20 @@ class TonicResultsView:
         self.table_pane.object = self._means_with_diff()
 
 
-def build_tonic_results_view(filepath: str) -> pn.Column:
+def build_tonic_results_view(filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> pn.Column:
     """Build the Step-5 tonic results panel for a run folder.
 
     Returns a short note when the folder holds no ``tonic_<site>.h5`` results so
     the tab can be shown unconditionally.
+
+    Parameters
+    ----------
+    filepath : str
+        Output directory: a session run folder or a group folder.
+    run_fields : list of pn.viewable.Viewable, optional
+        Toolbar fields placed first, such as the page's Output Folder dropdown.
     """
     if not _tonic_result_sites(filepath):
-        return pn.Column(pn.pane.Markdown("_No tonic/basal analysis results in this session._"))
-    return TonicResultsView(filepath).widget
+        message = pn.pane.Markdown("_No tonic/basal analysis results in this session._")
+        return plot_page(fields=list(run_fields), body=[message]) if run_fields else pn.Column(message)
+    return TonicResultsView(filepath, run_fields=run_fields).widget

@@ -346,13 +346,21 @@ The first key is `guppy_version`, the installed version of the `guppy-neuro` pac
 
 ---
 
+## Assigned parameters: `GuPPyAssignedParameters.json`
+
+*Written by: Assign to Selected Runs, in the Parameter Selection card's Assign to Runs mode.*
+
+The parameters assigned to one run folder, with the same keys as `GuPPyParamtersUsed.json` except `guppy_version`, `removeArtifacts` and `artifactsRemovalMethod`. Steps read it only while the card is set to Run From Assignments, and no step rewrites it; Unassign Selected Runs deletes it. See [Run sessions that need different parameters](../how-to/different-parameter-sets.md).
+
+---
+
 ## Step record: `completed_steps.json`
 
 *Written by: every step except Import Custom Events and Visualization.*
 
 A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `label_groups` and `group_analysis` in a group directory.
 
-The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs.
+The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
 
 ---
 
@@ -383,6 +391,7 @@ The sidebar reads this file from the selected run and group folders to show whic
     storesList.csv                                 step 1
     .npm_params.json                               step 1, NPM only
     GuPPyParamtersUsed.json                        steps 2, 3, 4
+    GuPPyAssignedParameters.json                   Assign to Selected Runs
     completed_steps.json                           every step that records its completion
     <store_id>.hdf5                                step 2   store_id, timestamps, data,
                                                             sampling_rate, npoints, channels

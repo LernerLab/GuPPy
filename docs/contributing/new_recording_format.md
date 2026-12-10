@@ -79,8 +79,11 @@ copy from.
    necessary when the format requires user input *before* its events can even be enumerated. NPM is
    the precedent: `StoreLabelingInstructionsNPM` in `src/guppy/frontend/store_labeling_instructions.py`
    asks for the timestamp column and unit and whether to split multi-value TTLs, because
-   `discover_events_and_flags` cannot name NPM's derived streams without those answers. Most new
-   formats can enumerate their events from the files alone and need no such component.
+   `discover_events_and_flags` cannot name NPM's derived streams without those answers. Such a format
+   also needs a way to tell, before the answers, which sessions will derive the same store ids:
+   `group_sessions_by_store_signature` in `src/guppy/orchestration/store_labeling.py` puts sessions
+   on one Label Stores page by their store ids, and for NPM by `NpmRecordingExtractor.store_signature`.
+   Most new formats can enumerate their events from the files alone and need no such component.
 8. **Stubbed sample session.** Add a truncated sample session under `stubbed_testing_data/<format>/`,
    and a README section for it in `stubbed_testing_data/README.md` matching the shape of the existing
    per-session entries there (a heading naming the session path, a short description of what it is

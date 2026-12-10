@@ -59,7 +59,7 @@ Before running the pipeline you pick the session folder you want to analyze, the
 
 Open the **Root Folder Selection** card at the top of the page. It holds the two folders a project keeps for the life of its analyses, and it opens itself while either is unset. Set the **Input Root Folder** — the folder your session folders live under — to `stubbed_testing_data/csv/`, and the **Output Root Folder** to wherever you want results written; anywhere outside your data is fine. GuPPy mirrors each session's path below the input root into the output root, so these two decide the shape of your results tree. It remembers them, so the card folds away next time.
 
-In the **Input Folder Selection** card's **Session folders** browser, navigate to `stubbed_testing_data/csv/sample_data_csv_1/` and click **`>>`** to move that folder into the **Selected files** pane on the right. The browser supports selecting multiple session folders at once for batch analysis; for this tutorial we are running a single session. Every session you select has to sit under the input root folder.
+In the **Input Folder Selection** card's **Session folders** browser, navigate to `stubbed_testing_data/csv/sample_data_csv_1/` and click **`>>`** to move that folder into the **Selected files** pane on the right. The browser supports selecting multiple session folders at once for batch analysis, **Smart Select** (`❯❯+`) beside the arrows adds every session inside the highlighted folders in one click, and **Save Selection** keeps that selection for next time (see [Select many sessions at once](../how-to/select-many-sessions.md)); for this tutorial we are running a single session. Every session you select has to sit under the input root folder.
 
 ```{image} ../_static/images/02_data_selection.png
 :alt: The GuPPy homepage with Root Folder Selection folded away and the Input Folder Selection card open below it, with the Local Folder tile selected and its Session folders browser listing sample_data_csv_1 among the sample sessions
@@ -82,7 +82,7 @@ Each parameter is documented in the parameter reference.
 <!-- TODO: link to docs/reference/parameters.md (per-parameter reference: type, default, valid range, effect) once that page exists. -->
 
 :::{note}
-There is no separate "save parameters" action. Each pipeline step records the parameters it ran with into its output folder as `GuPPyParamtersUsed.json`, so that file always reflects the configuration that was actually applied. If you come back later, reselect an existing output folder under **Output Folder Selection**, and GuPPy reloads that run's saved parameters into the form so you can continue (for example, run Preprocess and PSTH) without accidentally overwriting them. The sidebar also shows which steps the selected runs have finished, and marks a step out of date when a step before it has run since, so you can see which steps to run again.
+There is no separate "save parameters" action. Each pipeline step records the parameters it ran with into its output folder as `GuPPyParamtersUsed.json`, so that file always reflects the configuration that was actually applied. If you come back later, reselect an existing output folder under **Output Folder Selection**, and GuPPy reloads that run's saved parameters into the form so you can continue (for example, run Preprocess and PSTH) without accidentally overwriting them. The sidebar also shows which steps the selected runs have finished, and marks a step out of date when a step before it has run since, so you can see which steps to run again. The **Session Status** card, at the bottom of the homepage, breaks this down per run: one row for each run of every selected session, with a column per step showing a dash until the step has run, then a *✓* and the time it finished, or *⚠ Out of date* once a step it builds on has run again. Clicking a column heading sorts the rows by it, so with many sessions selected, sorting by PSTH Computation brings together the runs that still need it.
 :::
 
 
@@ -90,7 +90,7 @@ There is no separate "save parameters" action. Each pipeline step records the pa
 
 A **store** is the human-readable label GuPPy uses for one of your data channels. Raw acquisition files come with cryptic, format-specific names (here, the CSV filenames `Sample_Control_Channel`, `Sample_Signal_Channel`, `Sample_TTL`); GuPPy needs you to map each one to a meaningful name like `control_A`, `signal_A`, or `RewardPort`. Those mapped names are what every downstream step (preprocessing, PSTH, plots, group analysis) refers to. The mapping is saved as `storesList.csv` inside a run folder created in the output root folder.
 
-Click **Label Stores** in the sidebar. A Label Stores tab opens beside the form, with the Label Stores panel for the selected folder. With several folders selected, the panel has a tab for each.
+Click **Label Stores** in the sidebar. A Label Stores tab opens beside the form, with the Label Stores panel for the selected folder. With several folders selected, the panel has one tab for each set of sessions that share the same stores, as described at the end of this step.
 
 ```{image} ../_static/images/02_label_stores.png
 :alt: The Label Stores page with the three sample CSV channels listed as available options
@@ -141,6 +141,10 @@ The three CSV filenames appear in the left list (**Filter available options**) o
 
 6. **Click Save.** GuPPy creates the run folder (`<output root folder>/sample_data_csv_1/output_1/`) and writes `storesList.csv` into it. The downstream steps will read and write inside this folder.
 
+   :::{note}
+   With several sessions selected, GuPPy groups the sessions whose recordings have the same stores and gives each group one tab, so a lab that records every session on the same rig labels its stores once. Saving a tab writes the same `storesList.csv`, under the same run name, into every session in it. **Create New Run** starts from the lowest run name that no session in the tab uses yet, adds the run to each session without one by that name, and leaves alone any session that already has it, listing those in the alert. **Overwrite Existing Run** offers every run found in the tab's sessions with a count of how many have it, replaces that run where it exists, and creates it where it does not. For Neurophotometrics sessions, sessions share a tab when their files have the same layout and their TTL files hold the same codes, and the NPM configuration is confirmed once for the whole tab. Sessions recorded from different sites under the same stores still share a tab, so select those separately on the homepage and label them in separate passes.
+   :::
+
 You can close this Label Stores tab and return to the original homepage tab. Open **Output Folder Selection** and, under **Existing Runs (Steps 2–5)**, select `output_1` under `sample_data_csv_1`. Every step from here on acts on the runs selected there.
 
 ## Step 2: Load the raw data
@@ -153,6 +157,8 @@ Click **Read Raw Data**. A progress bar appears in the sidebar directly below th
 ```
 
 Every step has a status line under its button. It reads *Not run yet* until you run the step, shows the progress bar and *Running…* while it runs, and then reads *✓ Done at* the time it finished, or *✗ Failed at* if it stopped with an error.
+
+When you select several sessions, one session failing does not stop the others. Read Raw Data, Preprocess, Remove Artifacts and PSTH Computation carry on through the remaining sessions, then read *✗ Failed at* and show one message naming each session that failed and its error. The sessions that finished keep their results and are marked done, so after fixing the failed sessions you can rerun the step on those alone.
 
 GuPPy loads each CSV file and writes the data into the output folder you created in Step 1, one HDF5 file per store, named after its store id (so for this tutorial: `sample_data_csv_1/output_1/Sample_Control_Channel.hdf5`, `.../Sample_Signal_Channel.hdf5`, `.../Sample_TTL.hdf5`). Each file holds the channel's `data`, `timestamps`, and `sampling_rate` datasets plus a few metadata fields. HDF5 is a binary format that stores large numerical arrays efficiently and supports partial reads, which speeds up the later pipeline steps.
 
@@ -225,7 +231,7 @@ The visualization step in Step 5 reads these files; you do not need to inspect t
 
 ## Step 5: Visualize the results
 
-Click **Open Visualization** in the sidebar. A Visualization tab opens with the dashboard for this session, organized into tabs. This tutorial uses the first two, **PSTH** and **Heat Map**.
+Click **Open Visualization** in the sidebar. A Visualization tab opens with the dashboard for this session, organized into tabs. This tutorial uses the first two, **PSTH** and **Heat Map**. With several runs selected, an **Output Folder** dropdown at the start of each tab's toolbar picks which run's dashboard is shown, and an **Across Runs** tab draws one event's mean PSTH from every run on one plot.
 
 A **Metric** selector sits in the *Display Settings* card at the top of both tabs. It lists the metrics Step 4 actually computed for this run, so here it offers only `Z-Score`; had you run Step 4 with `Both`, you could switch both tabs between the two without re-running the step. Whichever metric is selected also labels the y axis of every PSTH plot.
 

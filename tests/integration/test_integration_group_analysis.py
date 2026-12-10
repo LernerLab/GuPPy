@@ -216,27 +216,17 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
     # through the datashaded path rather than the old bare single-row QuadMesh that
     # overflowed Bokeh's client-side renderer and blanked the dashboard.
     hv.extension("bokeh")
-    captured_dashboards: list[VisualizationDashboard] = []
-    original_init = VisualizationDashboard.__init__
+    page = step5(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs=selected_runs,
+        selected_group_folders=[str(average_directory)],
+    )
 
-    def capturing_init(self, **kwargs):
-        original_init(self, **kwargs)
-        captured_dashboards.append(self)
-
-    with patch.object(VisualizationDashboard, "__init__", capturing_init):
-        step5(
-            base_dir=base_dir,
-            selected_folders=selected_folders,
-            selected_runs=selected_runs,
-            selected_group_folders=[str(average_directory)],
-        )
-
-    assert len(captured_dashboards) >= 1, "step5 created no VisualizationDashboard instances"
-    # Step 5 opens a dashboard per selected session run *and* per selected group, so pick
-    # out the group's own dashboard by the directory it was built from.
-    group_dashboards = [dashboard for dashboard in captured_dashboards if dashboard.basename == average_directory.name]
-    assert len(group_dashboards) == 1, f"Expected exactly one group dashboard, got {len(group_dashboards)}"
-    plotter = group_dashboards[0].plotter
+    # The page offers each selected session run and the group; choosing the group builds its dashboard.
+    page.choose_folder(path=str(average_directory))
+    assert page.dashboard.basename == average_directory.name
+    plotter = page.dashboard.plotter
     heatmap_events = list(plotter.param.event_selector_heatmap.objects)
     assert len(heatmap_events) == 2, f"Expected both events in the average dashboard, got {heatmap_events}"
     for event in heatmap_events:

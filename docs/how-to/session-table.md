@@ -11,7 +11,8 @@ as a whole.
 ## Opening the table
 
 1. Choose the input root folder and the output root folder in the **Root Folder Selection** card.
-2. Select the session folders on the homepage as you would for any other step.
+2. Select the session folders on the homepage as you would for any other step. To select many at
+   once, see [Select many sessions at once](select-many-sessions.md).
 3. Click **Session Table** in the sidebar. A Session Table tab opens beside the form.
 
 Opening the table creates `guppy_session_table.csv` in the output root folder, or adds a row for

@@ -9,6 +9,7 @@ import pandas as pd
 import panel as pn
 import pytest
 
+from guppy.frontend.header import LOGO_VIOLET
 from guppy.frontend.input_parameters import (
     ParameterForm,
     _table_heading,
@@ -18,6 +19,10 @@ from guppy.frontend.tile_toggle import (
     DANDI_ARCHIVE_TILE,
     LOCAL_FOLDER_TILE,
     tile_toggle_stylesheet,
+)
+from guppy.orchestration.assigned_parameters import (
+    ASSIGNED_PARAMETERS_FILENAME,
+    read_assigned_parameters,
 )
 from guppy.settings import remember_root_folders, remembered_root_folders
 from guppy.utils.utils import (
@@ -1686,3 +1691,369 @@ class TestParameterAutoPopulate:
         bare_parameter_form.run_names_for_all_sessions.value = ["shared"]
 
         assert bare_parameter_form.timeForLightsTurnOn.value == 7
+
+
+@pytest.fixture
+def lab_tree(tmp_path):
+    """Sessions under ``tmp_path`` in nested, flat, and shared-folder layouts."""
+    for relative_path in [
+        "subject1/day1/recording.tsq",
+        "subject1/day2/recording.tsq",
+        "subject2_day1/recording.doric",
+        "shared/mouse3_day1/signal.csv",
+        "shared/mouse4_day1/signal.csv",
+    ]:
+        file_path = tmp_path / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    return tmp_path
+
+
+@pytest.fixture
+def lab_form(bare_parameter_form, lab_tree):
+    """A form whose File Browser lists ``lab_tree``, which was filled after the form was built."""
+    bare_parameter_form.files_1._update_files()
+    return bare_parameter_form
+
+
+class TestSmartSelect:
+    def test_adds_the_sessions_inside_a_highlighted_folder(self, lab_form, lab_tree, notifications):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form.smart_select_button.clicks += 1
+        assert lab_form.files_1.value == [str(lab_tree / "subject1" / "day1"), str(lab_tree / "subject1" / "day2")]
+        assert lab_form.files_1._selector.value == lab_form.files_1.value
+        assert notifications == [("info", "Added 2 session folders; 2 selected.", {})]
+
+    def test_stays_in_the_folder_being_browsed(self, lab_form, lab_tree):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.directory == str(lab_tree)
+
+    def test_adds_a_highlighted_session_as_it_is(self, lab_form, lab_tree):
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject2_day1", "\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [
+            str(lab_tree / "shared" / "mouse3_day1"),
+            str(lab_tree / "shared" / "mouse4_day1"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_keeps_what_is_already_selected(self, lab_form, lab_tree):
+        lab_form.files_1.value = [str(lab_tree / "subject2_day1")]
+        lab_form.files_1._update_files()
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [
+            str(lab_tree / "subject1" / "day1"),
+            str(lab_tree / "subject1" / "day2"),
+            str(lab_tree / "subject2_day1"),
+        ]
+
+    def test_with_nothing_highlighted_reports_an_error(self, lab_form, notifications):
+        lab_form._smart_select()
+        assert lab_form.files_1.value == []
+        assert notifications == [("error", "Highlight the folders to search in File Browser first.", {"duration": 0})]
+
+    def test_plain_filter_matches_anywhere_in_the_path(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "MOUSE3"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+
+    def test_wildcard_filter_matches_the_whole_path_across_layouts(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "*/day1"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject1", "\U0001f4c1shared"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "subject1" / "day1")]
+
+    def test_filter_leaves_a_highlighted_session_alone(self, lab_form, lab_tree):
+        lab_form.smart_select_filter.value = "mouse3"
+        lab_form.files_1._selector._lists[False].value = ["\U0001f4c1subject2_day1"]
+        lab_form._smart_select()
+        assert lab_form.files_1.value == [str(lab_tree / "subject2_day1")]
+
+    def test_buttons_sit_in_the_arrow_column(self, lab_form):
+        arrow_column = lab_form.files_1._selector._composite[1]
+        assert [button.name for button in arrow_column] == [
+            "\u276f\u276f",
+            "\u276f\u276f+",
+            "\u276e\u276e",
+            "\u276e\u276e\u276e",
+        ]
+
+    def test_filter_sits_above_the_panes_in_place_of_panels_filters(self, lab_form):
+        browser = lab_form.files_1._selector
+        assert lab_form.files_1._composite[2] is lab_form.smart_select_filter_row
+        assert browser._search[False].visible is False
+        assert browser._search[True].visible is False
+
+
+class TestClearSelection:
+    def test_empties_selected_files(self, lab_form, lab_tree):
+        lab_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "shared")]
+        lab_form.files_1._update_files()
+        lab_form.clear_selection_button.clicks += 1
+        assert lab_form.files_1.value == []
+        assert lab_form.files_1._selector.value == []
+        assert lab_form.files_1.directory == str(lab_tree)
+
+
+class TestSavedSelections:
+    def test_save_writes_relative_paths_and_lists_the_selection(
+        self, bare_parameter_form, lab_tree, output_root_folder, notifications
+    ):
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject2_day1"), str(lab_tree / "subject1" / "day1")]
+        bare_parameter_form.selection_name.value = "prototype"
+        bare_parameter_form.save_selection_button.clicks += 1
+        selection_file = output_root_folder / "guppy_input_folder_selections" / "prototype.txt"
+        assert selection_file.read_text() == "subject1/day1\nsubject2_day1\n"
+        assert bare_parameter_form.saved_selection.options == ["prototype"]
+        assert bare_parameter_form.saved_selection.value == "prototype"
+        assert notifications == [("info", f"Saved 2 session folders to {selection_file}.", {})]
+
+    def test_load_replaces_the_current_selection(self, bare_parameter_form, lab_tree):
+        bare_parameter_form.files_1.value = [str(lab_tree / "shared" / "mouse3_day1")]
+        bare_parameter_form.selection_name.value = "mouse3"
+        bare_parameter_form._save_selection()
+        bare_parameter_form.files_1.value = [str(lab_tree / "subject1" / "day1"), str(lab_tree / "subject1" / "day2")]
+        bare_parameter_form.selection_name.value = ""
+        bare_parameter_form.saved_selection.value = "mouse3"
+        bare_parameter_form.load_selection_button.clicks += 1
+        assert bare_parameter_form.files_1.value == [str(lab_tree / "shared" / "mouse3_day1")]
+        assert bare_parameter_form.files_1._selector.value == [str(lab_tree / "shared" / "mouse3_day1")]
+        assert bare_parameter_form.selection_name.value == "mouse3"
+
+    def test_saved_selections_are_listed_for_a_new_form(self, panel_extension, tmp_path, output_root_folder, lab_tree):
+        selections_folder = output_root_folder / "guppy_input_folder_selections"
+        selections_folder.mkdir()
+        (selections_folder / "prototype.txt").write_text("subject1/day1\n")
+        (selections_folder / "All sessions.txt").write_text("subject1/day1\nsubject1/day2\n")
+        form = ParameterForm(
+            template=pn.template.BootstrapTemplate(title="Test"),
+            input_root_folder=str(tmp_path),
+            output_root_folder=str(output_root_folder),
+        )
+        assert form.saved_selection.options == ["All sessions", "prototype"]
+        assert form.saved_selection.value == "All sessions"
+
+    def test_saving_an_empty_selection_reports_an_error(self, bare_parameter_form, output_root_folder, notifications):
+        bare_parameter_form.selection_name.value = "prototype"
+        bare_parameter_form._save_selection()
+        assert not (output_root_folder / "guppy_input_folder_selections").exists()
+        assert notifications == [
+            (
+                "error",
+                "Selected files is empty, so there is no selection to save. Select session folders first.",
+                {"duration": 0},
+            )
+        ]
+
+    def test_loading_with_nothing_saved_reports_an_error(self, bare_parameter_form, notifications):
+        bare_parameter_form._load_selection()
+        assert bare_parameter_form.files_1.value == []
+        assert notifications == [
+            (
+                "error",
+                "No saved selection is chosen. Save one first with Save Selection, or pick one from Saved Selection.",
+                {"duration": 0},
+            )
+        ]
+
+    def test_hidden_in_dandi_mode(self, bare_parameter_form):
+        bare_parameter_form.source_mode.value = "dandi"
+        assert bare_parameter_form.load_selection_row.visible is False
+        assert bare_parameter_form.save_selection_row.visible is False
+        bare_parameter_form.source_mode.value = "local"
+        assert bare_parameter_form.load_selection_row.visible is True
+        assert bare_parameter_form.save_selection_row.visible is True
+
+
+# What Assign to Selected Runs writes: the saved keys without the ones each step records itself.
+ASSIGNED_PARAMETERS = {
+    key: value
+    for key, value in SAVED_PARAMETERS.items()
+    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod"}
+}
+
+
+@pytest.fixture
+def assigned_runs(bare_parameter_form, tmp_path, output_root_folder):
+    """Two sessions whose ``default`` runs ran with timeForLightsTurnOn 2 and 3, each ready to be selected."""
+    sessions = []
+    run_folders = []
+    for name, time_for_lights_turn_on in (("sessionA", 2), ("sessionB", 3)):
+        session = tmp_path / name
+        session.mkdir()
+        run_folder = _write_run_with_parameters(
+            session,
+            "default",
+            {**SAVED_PARAMETERS, "timeForLightsTurnOn": time_for_lights_turn_on},
+            output_root_folder=output_root_folder,
+            input_root_folder=tmp_path,
+        )
+        # storesList.csv must exist so select_run_folders accepts the run name.
+        (Path(run_folder) / "storesList.csv").touch()
+        sessions.append(str(session))
+        run_folders.append(run_folder)
+    return {"sessions": sessions, "run_folders": run_folders}
+
+
+class TestAssignedParameterMode:
+    def test_starts_in_live_mode_with_mode_controls_hidden(self, parameter_form):
+        assert parameter_form.parameter_mode.value == "live"
+        assert parameter_form.assign_controls.visible is False
+        assert parameter_form.assignments_view.visible is False
+        assert parameter_form.getInputParameters()["parameter_mode"] == "live"
+
+    def test_assign_mode_shows_assign_controls_and_leaves_card_editable(self, parameter_form):
+        parameter_form.parameter_mode.value = "assign"
+
+        assert parameter_form.assign_controls.visible is True
+        assert parameter_form.assignments_view.visible is False
+        assert parameter_form.timeForLightsTurnOn.disabled is False
+
+    def test_assigned_mode_hides_the_card_widgets(self, parameter_form):
+        parameter_form.parameter_mode.value = "assigned"
+
+        assert parameter_form.assignments_view.visible is True
+        assert parameter_form.individual_parameters.visible is False
+
+    def test_returning_to_live_mode_shows_the_card_widgets(self, parameter_form):
+        parameter_form.parameter_mode.value = "assigned"
+
+        parameter_form.parameter_mode.value = "live"
+
+        assert parameter_form.individual_parameters.visible is True
+
+    def test_assign_button_writes_the_card_to_every_selected_run(self, bare_parameter_form, assigned_runs):
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+        bare_parameter_form.parameter_mode.value = "assign"
+        bare_parameter_form.timeForLightsTurnOn.value = 9
+
+        bare_parameter_form.assign_button.clicks += 1
+
+        for run_folder in assigned_runs["run_folders"]:
+            assert read_assigned_parameters(run_folder=run_folder)["timeForLightsTurnOn"] == 9
+
+    def test_unassign_button_removes_the_assigned_parameters(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+        bare_parameter_form.parameter_mode.value = "assign"
+
+        bare_parameter_form.unassign_button.clicks += 1
+
+        for run_folder in assigned_runs["run_folders"]:
+            assert read_assigned_parameters(run_folder=run_folder) is None
+
+    def test_assign_mode_does_not_load_selected_runs(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+                json.dumps({**ASSIGNED_PARAMETERS, "timeForLightsTurnOn": 11})
+            )
+        bare_parameter_form.parameter_mode.value = "assign"
+        default_time = bare_parameter_form.timeForLightsTurnOn.value
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        assert bare_parameter_form.timeForLightsTurnOn.value == default_time
+
+    def test_loading_a_parameters_file_fills_the_card(self, parameter_form):
+        parameter_form.parameter_mode.value = "assign"
+        parameter_form.load_assignment_file.filename = "GuPPyAssignedParameters.json"
+
+        parameter_form.load_assignment_file.value = json.dumps(
+            {**ASSIGNED_PARAMETERS, "timeForLightsTurnOn": 13}
+        ).encode()
+
+        assert parameter_form.timeForLightsTurnOn.value == 13
+
+    def test_assigned_mode_flags_unassigned_runs(self, bare_parameter_form, assigned_runs):
+        first_run, _ = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        runs = bare_parameter_form.runs_table.object
+        assert "Not assigned, so steps will refuse to start: sessionB/output_default</p>" in runs
+        assert "Set 1 " in runs
+        assert "Set 2 " not in runs
+        assert bare_parameter_form.assignments_summary.object == "2 selected runs, 1 set"
+
+    def test_assigned_mode_lists_each_sets_runs(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "IRWLS"})
+        )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        runs = bare_parameter_form.runs_table.object
+        assert "(1 run)</span>" in runs
+        assert runs.index("sessionA/output_default") < runs.index("Set 2 ") < runs.index("sessionB/output_default")
+        assert bare_parameter_form.assignments_summary.object == "2 selected runs, 2 sets"
+
+    def test_assigned_mode_highlights_values_that_differ(self, bare_parameter_form, assigned_runs):
+        first_run, second_run = assigned_runs["run_folders"]
+        (Path(first_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "OLS"})
+        )
+        (Path(second_run) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+            json.dumps({**ASSIGNED_PARAMETERS, "control_fit_method": "IRWLS"})
+        )
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        parameters = bare_parameter_form.all_parameters_table.object
+        highlighted = f"color: {LOGO_VIOLET}; font-weight: 600;"
+        assert f'{highlighted}">OLS</td>' in parameters
+        assert f'{highlighted}">IRWLS</td>' in parameters
+        assert ">Control Channel Fitting</td>" in parameters
+        assert f'{highlighted}">True</td>' not in parameters
+
+    def test_long_run_lists_collapse_behind_show_all(self, bare_parameter_form, tmp_path, output_root_folder):
+        sessions = []
+        run_folders = []
+        for index in range(6):
+            session = tmp_path / f"session{index}"
+            session.mkdir()
+            run_folder = _write_run_with_parameters(
+                session, "default", SAVED_PARAMETERS, output_root_folder=output_root_folder, input_root_folder=tmp_path
+            )
+            (Path(run_folder) / "storesList.csv").touch()
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+            sessions.append(str(session))
+            run_folders.append(run_folder)
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = sessions
+
+        bare_parameter_form.outputs_selector.value = run_folders
+
+        runs = bare_parameter_form.runs_table.object
+        assert "session3/output_default, and 2 more</span>" in runs
+        assert '<span class="closed">Show all</span>' in runs
+
+    def test_identical_assignments_form_one_set(self, bare_parameter_form, assigned_runs):
+        for run_folder in assigned_runs["run_folders"]:
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(json.dumps(ASSIGNED_PARAMETERS))
+        bare_parameter_form.parameter_mode.value = "assigned"
+        bare_parameter_form.files_1.value = assigned_runs["sessions"]
+
+        bare_parameter_form.outputs_selector.value = assigned_runs["run_folders"]
+
+        parameters = bare_parameter_form.all_parameters_table.object
+        assert "Set 2 " not in parameters
+        assert "(2 runs)</span>" in parameters
+        assert LOGO_VIOLET not in parameters

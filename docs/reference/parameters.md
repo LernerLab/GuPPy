@@ -1,6 +1,6 @@
 # Input parameter reference
 
-Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the five cards (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**, **Group Output Folder Selection**) and the titled sections inside each card. The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
+Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the five cards that hold parameters (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**, **Group Output Folder Selection**) and the titled sections inside each card. The **Session Status** card after them holds no parameters; it shows which steps each run has finished, read from [`completed_steps.json`](outputs.md#step-record-completed_stepsjson). The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
 
 The pipeline-step numbering used in this page matches the steps in [Your First Analysis](../tutorials/first_analysis.md): Step 2 (Load the raw data), Step 3 (Preprocess the signal), Step 4 (Compute the PSTH), Step 5 (Visualize the results).
 
@@ -39,13 +39,22 @@ The second card on the homepage, open by default. Selects the session data the p
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
 | Data Source | Local-folder mode vs DANDI streaming. | radio | `Local Folder` | `Local Folder`, `DANDI Archive` |
+| Saved Selection / Load Selection | Replaces Selected files with a saved selection. | dropdown | first saved selection | selections saved in the output root folder |
 | (session folders browser) | Session folders to analyze. | list of paths | empty | absolute paths to session directories under the input root folder |
+| Smart Select Filter (❯❯+) | Limits Smart Select to sessions whose path contains this text. | text | empty | plain text, or a pattern with `*` |
+| Smart Select (❯❯+) | Adds the session folders inside the highlighted folders to Selected files. | button | | |
+| ❮❮❮ | Empties Selected files. | button | | |
+| Save Selection As / Save Selection | Saves Selected files under a name. | text | empty | a plain file name |
 | (DANDI selector) | DANDI assets to materialize as sessions. | dict | `None` (local mode) | per-session mapping of `dandi://` URIs |
 | Combine Data? | Concatenate two split files into one trace. | bool | `False` | `True`, `False` |
 
 **Data Source** is the pair of tiles at the top of the card. It picks between selecting local session folders from the file browser (the common case) and streaming NWB sessions directly from DANDI, and swaps the card's browser to match. See [Analyze data streamed from the DANDI Archive](../how-to/analyze-dandi-data.md) for the DANDI workflow.
 
 **Session folders** holds the list of session folder paths the pipeline will analyze. Multiple folders are allowed for batch runs, and they do not have to sit side by side: sessions kept in different sub-directories of the input root folder can be analyzed together in a single run, and their differing depths carry straight through into the output tree.
+
+**Smart Select** (`❯❯+`) adds every session folder inside the folders highlighted in File Browser, at any depth, to Selected files; a highlighted folder with no session folder inside it is added as it is. A session folder holds a `.tsq`, `.doric`, `.ppd`, `.nwb`, or `.csv` file and has no session folder inside it; run, group, and hidden folders are not searched. **Smart Select Filter** limits what it adds to sessions whose path below the input root folder contains the text, or matches it when the text has a `*`. `❮❮❮` empties Selected files.
+
+**Save Selection** and **Load Selection** keep named lists of session folders as text files in `guppy_input_folder_selections/` in the output root folder, one session path per line. Loading one replaces Selected files. See [Select many sessions at once](../how-to/select-many-sessions.md).
 
 **DANDI selector** replaces the session-folder browser in DANDI mode. Each selected DANDI asset URI is materialized into a session directory inside the output root folder, and the pipeline records the URI that backed each session.
 

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .assigned_parameters import split_by_assigned_parameters
 from .save_parameters import read_artifact_provenance, save_parameters
 from ..analysis.artifact_removal import remove_artifacts
 from ..analysis.combine_data import combine_data
@@ -39,6 +40,7 @@ from ..analysis.z_score import compute_z_score
 from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.progress import step_error_handler
+from ..utils.session_failures import run_for_each_session
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     get_all_stores_for_combining_data,
@@ -418,6 +420,8 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     """
     Orchestrate step-3 preprocessing (timestamp correction and z-score over the full recording).
 
+    When the card is set to Run From Assignments, each run is preprocessed with the parameters assigned to it.
+
     Parameters
     ----------
     inputParameters : dict
@@ -433,13 +437,12 @@ def extractTsAndSignal(inputParameters: dict[str, object]) -> None:
     run_folders = selected_run_folders(inputParameters=inputParameters)
     clear_step_completion(folders=run_folders, step="preprocess")
 
-    session_folders = inputParameters["session_folders"]
-    logger.info("Combine Data : %s", inputParameters["combine_data"])
-    logger.info("Isosbestic Control Channel : %s", inputParameters["isosbestic_control"])
-
     _start_progress(inputParameters, passes_per_folder=2)
-    folders = _correct_and_maybe_combine(session_folders, inputParameters)
-    execute_zscore(folders, inputParameters, remove_artifacts=False)
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
+        logger.info("Combine Data : %s", parameter_set_inputs["combine_data"])
+        logger.info("Isosbestic Control Channel : %s", parameter_set_inputs["isosbestic_control"])
+        folders = _correct_and_maybe_combine(parameter_set_inputs["session_folders"], parameter_set_inputs)
+        execute_zscore(folders, parameter_set_inputs, remove_artifacts=False)
     record_step_completion(folders=run_folders, step="preprocess")
 
 
@@ -449,7 +452,8 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
 
     Re-runs timestamp correction and z-score against the artifact windows saved by the
     Select Artifact Windows step, then excises the artifacts from the corrected data,
-    timestamps, and TTLs.
+    timestamps, and TTLs. When the card is set to Run From Assignments, each run is
+    processed with the parameters assigned to it.
 
     Parameters
     ----------
@@ -467,35 +471,53 @@ def removeArtifactsFromSignal(inputParameters: dict[str, object]) -> None:
     run_folders = selected_run_folders(inputParameters=inputParameters)
     clear_step_completion(folders=run_folders, step="remove_artifacts")
 
-    logger.info("Combine Data : %s", inputParameters["combine_data"])
-    logger.info("Isosbestic Control Channel : %s", inputParameters["isosbestic_control"])
-
     _start_progress(inputParameters, passes_per_folder=3)
-    folders = _correct_and_maybe_combine(session_folders, inputParameters)
-    execute_zscore(folders, inputParameters, remove_artifacts=True)
-    execute_artifact_removal(folders, inputParameters)
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=inputParameters):
+        logger.info("Combine Data : %s", parameter_set_inputs["combine_data"])
+        logger.info("Isosbestic Control Channel : %s", parameter_set_inputs["isosbestic_control"])
+        folders = _correct_and_maybe_combine(parameter_set_inputs["session_folders"], parameter_set_inputs)
+        execute_zscore(folders, parameter_set_inputs, remove_artifacts=True)
+        execute_artifact_removal(folders, parameter_set_inputs)
     record_step_completion(folders=run_folders, step="remove_artifacts")
 
 
 @step_error_handler
 def run_preprocess_step(input_parameters: dict[str, object]) -> None:
-    """Run the step-3 preprocessing step with failure reporting attached.
+    """Run the step-3 preprocessing step session by session, with failure reporting attached.
 
     Parameters
     ----------
     input_parameters : dict
         Full pipeline input parameters.
     """
-    extractTsAndSignal(input_parameters)
+    run_for_each_session(
+        step_name="Preprocess",
+        function=extractTsAndSignal,
+        input_parameters=input_parameters,
+        combine_data=_combines_data(input_parameters=input_parameters),
+    )
 
 
 @step_error_handler
 def run_remove_artifacts_step(input_parameters: dict[str, object]) -> None:
-    """Run the optional Remove Artifacts step with failure reporting attached.
+    """Run the optional Remove Artifacts step session by session, with failure reporting attached.
 
     Parameters
     ----------
     input_parameters : dict
         Full pipeline input parameters.
     """
-    removeArtifactsFromSignal(input_parameters)
+    run_for_each_session(
+        step_name="Remove Artifacts",
+        function=removeArtifactsFromSignal,
+        input_parameters=input_parameters,
+        combine_data=_combines_data(input_parameters=input_parameters),
+    )
+
+
+def _combines_data(*, input_parameters: dict[str, object]) -> bool:
+    """Report whether any selected run is combined across sessions, with the card's or its assigned parameters."""
+    return any(
+        parameter_set_inputs["combine_data"]
+        for parameter_set_inputs in split_by_assigned_parameters(inputParameters=input_parameters)
+    )
