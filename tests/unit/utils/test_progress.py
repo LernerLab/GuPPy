@@ -45,6 +45,15 @@ class TestStepProgress:
         step.advance(5)
         assert step.value == 64
 
+    def test_start_detaches_a_tracked_source(self):
+        # A run that chains steps starts the next step after the previous one tracked a source.
+        step = StepProgress()
+        step.start(100)
+        step.track(lambda: 64)
+        step.start(10)
+        step.advance(3)
+        assert (step.total, step.value) == (10, 3)
+
     def test_fail_records_message(self):
         step = StepProgress()
         step.fail("baselineWindowStart=-1 is before the signal start 0s")
@@ -69,6 +78,10 @@ class TestModuleFunctions:
         assert (bound_step.total, bound_step.value, bound_step.error_message) == (6, 3, "boom")
         assert bound_step.warnings == ["two sessions is too few"]
 
+    def test_set_stage_reaches_the_bound_step(self, bound_step):
+        progress.set_stage("Preprocess · default (3 of 7)")
+        assert bound_step.stage == "Preprocess · default (3 of 7)"
+
     def test_track_reaches_the_bound_step(self, bound_step):
         progress.start(50)
         counter = {"value": 12}
@@ -85,6 +98,7 @@ class TestModuleFunctions:
         progress.track(lambda: 3)
         progress.fail("ignored")
         progress.warn("ignored")
+        progress.set_stage("ignored")
 
         assert _current_step.get() is None
 

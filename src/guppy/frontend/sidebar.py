@@ -25,13 +25,22 @@ STEP_NAMES = (
     "psth_computation",
     "label_groups",
     "group_analysis",
+    "run_steps_2_to_4",
     "open_visualization",
     "open_metadata",
     "export_nwb",
 )
 
 # Steps that run in the background behind a progress bar.
-PROGRESS_STEPS = ("read_rawData", "preprocess", "remove_artifacts", "psth_computation", "group_analysis", "export_nwb")
+PROGRESS_STEPS = (
+    "read_rawData",
+    "preprocess",
+    "remove_artifacts",
+    "psth_computation",
+    "group_analysis",
+    "run_steps_2_to_4",
+    "export_nwb",
+)
 
 # Long-running steps with a results page, opened from a View results button once they are done.
 RESULTS_STEPS = ("read_rawData", "preprocess", "remove_artifacts", "psth_computation")
@@ -84,6 +93,7 @@ class Sidebar:
         self.mark_down_psth = pn.pane.Markdown("""**Step 4: PSTH Computation**""", width=300)
         self.mark_down_label_groups = pn.pane.Markdown("""**Label Groups** (optional)""", width=300)
         self.mark_down_group_analysis = pn.pane.Markdown("""**Group Analysis** (optional)""", width=300)
+        self.mark_down_run_steps_2_to_4 = pn.pane.Markdown("""**Run Steps 2–4** (optional)""", width=300)
         self.mark_down_visualization = pn.pane.Markdown("""**Step 5: Visualization**""", width=300)
         self.mark_down_metadata = pn.pane.Markdown("""**Step 6: Input Metadata**""", width=300)
         self.mark_down_export_nwb = pn.pane.Markdown("""**Step 7: Export to NWB**""", width=300)
@@ -108,6 +118,7 @@ class Sidebar:
         )
         self.label_groups = pn.widgets.Button(name="Label Groups", button_type="default", width=300, align="end")
         self.group_analysis = pn.widgets.Button(name="Group Analysis", button_type="default", width=300, align="end")
+        self.run_steps_2_to_4 = pn.widgets.Button(name="Run Steps 2–4", button_type="default", width=300, align="end")
         self.open_visualization = pn.widgets.Button(
             name="Open Visualization", button_type="primary", width=300, align="end"
         )
@@ -206,6 +217,7 @@ class Sidebar:
             self.mark_down_psth,
             self.mark_down_label_groups,
             self.mark_down_group_analysis,
+            self.mark_down_run_steps_2_to_4,
             self.mark_down_visualization,
             self.mark_down_metadata,
             self.mark_down_export_nwb,

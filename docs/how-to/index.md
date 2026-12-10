@@ -11,6 +11,7 @@ artifact-removal
 analyze-dandi-data
 combine-data
 different-parameter-sets
+run-whole-experiment
 tonic-analysis
 group-analysis
 export-to-nwb

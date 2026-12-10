@@ -214,6 +214,7 @@ STEP_HANDLERS = [
     ("onclickRemoveArtifacts", "run_remove_artifacts_step", False),
     ("onclickpsth", "run_psth_step", True),
     ("onclickExportNwb", "run_export_nwb_step", False),
+    ("onclickRunSteps2To4", "run_steps_2_to_4", True),
 ]
 
 
@@ -853,6 +854,60 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
 
 
+class TestSessionStatus:
+    """The Session Status card lists every run of the selected sessions and what each has finished."""
+
+    @pytest.fixture
+    def run_folders(self, homepage, tmp_path):
+        run_folders = []
+        for session_name in ("session1", "session2"):
+            (tmp_path / session_name).mkdir()
+            run_folder = run_folder_for_run(
+                str(tmp_path / session_name),
+                "1",
+                output_root_folder=str(tmp_path / "guppy_output"),
+                input_root_folder=str(tmp_path),
+            )
+            Path(run_folder).mkdir(parents=True)
+            run_folders.append(run_folder)
+        return run_folders
+
+    def test_the_card_is_the_last_on_the_homepage(self, homepage, page_area):
+        home_titles = [card.title for card in page_area.home.select(pn.Card)]
+        assert home_titles[-1] == "Session Status"
+
+    def test_selecting_sessions_lists_their_runs(self, homepage, run_folders, tmp_path):
+        record_step_completion(folders=[run_folders[0]], step="read_raw_data")
+
+        homepage._widgets["files_1"].value = [str(tmp_path / "session1"), str(tmp_path / "session2")]
+
+        table = homepage._widgets["session_status"].table.value
+        assert table["Session"].tolist() == ["session1", "session2"]
+        assert table["Run"].tolist() == ["1", "1"]
+        assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", table["Read Raw Data"][0])
+        assert table["Read Raw Data"][1] == "–"
+        assert "Group Analysis" not in table.columns
+
+    def test_finishing_a_step_updates_the_runs_it_worked_on(
+        self, homepage, run_folders, tmp_path, monkeypatch, capture_periodic
+    ):
+        homepage._widgets["files_1"].value = [str(tmp_path / "session1"), str(tmp_path / "session2")]
+        homepage._widgets["outputs_selector"].value = run_folders
+        assert homepage._widgets["session_status"].table.value["Selected"].tolist() == ["✓", "✓"]
+
+        monkeypatch.setattr(
+            "guppy.orchestration.home.run_preprocess_step",
+            lambda params: record_step_completion(folders=[run_folders[1]], step="preprocess"),
+        )
+        monkeypatch.setattr("guppy.orchestration.home.open_preprocess_view", lambda session_folders, params: None)
+        homepage._hooks["onclickpreprocess"]()
+        poll_until_stopped(capture_periodic)
+
+        preprocess = homepage._widgets["session_status"].table.value["Preprocess"].tolist()
+        assert preprocess[0] == "–"
+        assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", preprocess[1])
+
+
 class TestStepsOffWhileAssigning:
     def test_assign_mode_turns_every_step_off(self, homepage):
         sidebar = homepage._widgets["sidebar"]
@@ -871,3 +926,83 @@ class TestStepsOffWhileAssigning:
 
         assert sidebar.preprocess.disabled is False
         assert sidebar.psth_computation.disabled is False
+
+
+class TestRunSteps2To4:
+    def test_assign_mode_turns_the_button_off(self, homepage):
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert homepage._widgets["sidebar"].run_steps_2_to_4.disabled is True
+
+    def test_status_names_the_running_stage(self, homepage, selected_session, monkeypatch, capture_periodic):
+        stage_set = threading.Event()
+        release = threading.Event()
+
+        def worker(params):
+            progress.set_stage("Preprocess (2 of 4)")
+            stage_set.set()
+            release.wait(timeout=3)
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert stage_set.wait(timeout=3), "worker thread did not run"
+        capture_periodic["poll"]()
+        message = homepage._widgets["statuses"]["run_steps_2_to_4"].message.object
+        release.set()
+        poll_until_stopped(capture_periodic)
+
+        assert "Running Preprocess (2 of 4)…" in message
+
+    def test_failure_notification_names_the_failed_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.fail("boom")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["PSTH Computation (4 of 4): boom"]
+
+    def test_summary_of_failures_is_not_named_after_the_last_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.set_stage(None)
+            progress.fail("Run Steps 2–4: 1 of 2 session(s) failed a step.")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Run Steps 2–4: 1 of 2 session(s) failed a step."]
+
+    def test_success_notifies_completion(self, homepage, selected_session, monkeypatch, capture_periodic):
+        finished = threading.Event()
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", lambda params: finished.set())
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "success", lambda message: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Steps 2–4 complete for every selected run."]

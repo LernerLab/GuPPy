@@ -19,6 +19,7 @@ from .preprocess_view import open_preprocess_view
 from .psth import run_psth_step
 from .raw_data_view import open_raw_data_view
 from .read_raw_data import run_read_raw_data_step
+from .run_through import run_steps_2_to_4
 from .select_artifact_windows import orchestrate_select_artifact_windows
 from .store_labeling import orchestrate_store_labeling_page
 from .tonic_analysis import orchestrate_tonic_analysis
@@ -27,7 +28,8 @@ from .visualize import visualizeResults
 from ..frontend.header import guppy_header_template
 from ..frontend.input_parameters import ParameterForm
 from ..frontend.page_area import PageArea
-from ..frontend.sidebar import RECORDED_STEPS, Sidebar
+from ..frontend.session_status import SessionStatusTable
+from ..frontend.sidebar import GROUP_STEPS, RECORDED_STEPS, Sidebar
 from ..utils import page_links
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
@@ -88,7 +90,15 @@ def build_homepage(
         use_bundled_dandi_cache=use_bundled_dandi_cache,
     )
     sidebar = Sidebar(template=template)
-    page_area = PageArea(home=pn.Column(*template.main.objects, sizing_mode="stretch_width"))
+    session_status = SessionStatusTable(
+        step_titles={
+            step: getattr(sidebar, button_name).name
+            for button_name, step in RECORDED_STEPS.items()
+            if step not in GROUP_STEPS
+        },
+        styles=parameter_form.styles,
+    )
+    page_area = PageArea(home=pn.Column(*template.main.objects, session_status.card, sizing_mode="stretch_width"))
     template.main[:] = [page_area.tabs]
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -144,6 +154,13 @@ def build_homepage(
 
         return open_results
 
+    def _show_session_status(event: object = None) -> None:
+        session_status.show(
+            run_folders_by_session=parameter_form.run_folders_by_session(),
+            selected_run_folders=list(parameter_form.outputs_selector.value or []),
+            input_root_folder=parameter_form.input_root_folder,
+        )
+
     def _show_completed_steps(event: object = None) -> None:
         # Read back what the selected folders record, so a reopened homepage shows how far the
         # pipeline got, and offer the results of every step finished in all of them.
@@ -151,6 +168,7 @@ def build_homepage(
             run_folders=list(parameter_form.outputs_selector.value or []),
             group_folders=list(parameter_form.group_folders_selector.value or []),
         )
+        _show_session_status()
         for button_name in sidebar.results_buttons:
             if sidebar.statuses[button_name].running:
                 continue
@@ -223,9 +241,14 @@ def build_homepage(
         # heartbeats and the browser tab would drop its connection and never recover.
         poller: dict[str, object] = {}
 
+        shown_stage = {"stage": None}
+
         def poll() -> None:
             status.progress.max = max(step.total, 1)
             status.progress.value = min(step.value, status.progress.max)
+            if step.stage is not None and step.stage != shown_stage["stage"]:
+                shown_stage["stage"] = step.stage
+                status.show_stage(stage=step.stage)
             # Completion is the worker thread finishing, never the counter reaching its
             # total: a step whose declared total undercounts its real work would otherwise
             # report success partway through and open its result view against half-written
@@ -240,7 +263,9 @@ def build_homepage(
                 _show_completed_steps()
                 if step.error_message:
                     status.set_failed()
-                    pn.state.notifications.error(step.error_message, duration=0)
+                    # A multi-step run names the part that failed.
+                    error_message = step.error_message if step.stage is None else f"{step.stage}: {step.error_message}"
+                    pn.state.notifications.error(error_message, duration=0)
                 else:
                     status.set_done()
                     if on_success is not None:
@@ -417,6 +442,15 @@ def build_homepage(
             on_success=_list_new_group,
         )
 
+    def onclickRunSteps2To4(event: object = None) -> None:
+        def _notify_finished(inputParameters: dict[str, object]) -> None:
+            # Each step's status and View Results button already show the outcome; group folders
+            # the run wrote become selectable for visualization.
+            parameter_form.refresh_group_folders()
+            pn.state.notifications.success("Steps 2–4 complete for every selected run.")
+
+        _run_worker_with_progress(run_steps_2_to_4, "run_steps_2_to_4", add_curr_dir=True, on_success=_notify_finished)
+
     def onclickExportNwb(event: object = None) -> None:
         def _notify_exported(inputParameters: dict[str, object]) -> None:
             # The export writes its .nwb files into the output directories and opens no result
@@ -439,6 +473,7 @@ def build_homepage(
         "psth_computation": onclickpsth,
         "label_groups": onclickLabelGroups,
         "group_analysis": onclickGroupAnalysis,
+        "run_steps_2_to_4": onclickRunSteps2To4,
         "open_visualization": onclickVisualization,
         "open_metadata": onclickMetadata,
         "export_nwb": onclickExportNwb,
@@ -454,6 +489,14 @@ def build_homepage(
 
     parameter_form.parameter_mode.param.watch(_turn_steps_off_while_assigning, "value")
     parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
+    # The status table lists every run of the selected sessions, so a change of sessions or roots
+    # re-reads it even when the run selection itself stays the same.
+    parameter_form.files_1.param.watch(_show_session_status, "value")
+    parameter_form.dandi_file_panel.attach_asset_selection_watcher(callback=_show_session_status)
+    parameter_form.source_mode.param.watch(_show_session_status, "value")
+    parameter_form.input_root_selector.param.watch(_show_session_status, "value")
+    parameter_form.output_root_selector.param.watch(_show_session_status, "value")
+    parameter_form.same_root_checkbox.param.watch(_show_session_status, "value")
     parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
 
@@ -472,6 +515,7 @@ def build_homepage(
         "onclickpsth": onclickpsth,
         "onclickLabelGroups": onclickLabelGroups,
         "onclickGroupAnalysis": onclickGroupAnalysis,
+        "onclickRunSteps2To4": onclickRunSteps2To4,
         "getInputParameters": parameter_form.getInputParameters,
     }
     template._widgets = {
@@ -487,6 +531,7 @@ def build_homepage(
         "statuses": sidebar.statuses,
         "results_buttons": sidebar.results_buttons,
         "page_area": page_area,
+        "session_status": session_status,
         "sidebar": sidebar,
     }
 
