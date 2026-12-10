@@ -13,6 +13,7 @@ The group directory is run-folder-shaped for the consumers that read PSTH output
 
 import json
 import logging
+import os
 import shutil
 from pathlib import Path
 
@@ -92,7 +93,7 @@ def _validate_member_parameters_agree_for_group(*, member_run_folders: list[str]
             )
 
 
-def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: list[str]) -> None:
+def _validate_fiber_recording_sites_consistent_for_group(*, group_name: str, member_run_folders: list[str]) -> None:
     """Check that every member run shares the same fiber (control/signal) store_ids.
 
     Group averaging buckets each member's data by its fiber recording-site basename
@@ -110,6 +111,8 @@ def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: 
 
     Parameters
     ----------
+    group_name : str
+        Name of the group, for the error message.
     member_run_folders : list of str
         Output (run) directories selected as the group's members.
 
@@ -124,23 +127,28 @@ def _validate_fiber_recording_sites_consistent_for_group(*, member_run_folders: 
         fiber_stores = tuple(sorted(name for name in set(member_stores_list[1, :]) if is_channel_label(name)))
         per_member_fibers[run_folder] = fiber_stores
 
-    unique_fiber_sets = set(per_member_fibers.values())
-    if len(unique_fiber_sets) <= 1:
+    members_by_fibers: dict[tuple[str, ...], list[str]] = {}
+    for run_folder, fiber_stores in per_member_fibers.items():
+        members_by_fibers.setdefault(fiber_stores, []).append(run_folder)
+    if len(members_by_fibers) <= 1:
         return
 
-    member_lines = "\n".join(
-        f"  - {parse_session_basename(run_folder)}: "
-        f"{', '.join(stores) if stores else '(no control/signal store_ids)'}"
-        for run_folder, stores in per_member_fibers.items()
-    )
+    # One clause per distinct set of stores keeps the message short however many members the group has.
+    common_folder = os.path.commonpath(member_run_folders)
+    clauses = []
+    for fiber_stores, run_folders in members_by_fibers.items():
+        example_session = Path(run_folders[0]).parent.relative_to(common_folder).as_posix()
+        if len(run_folders) == 1:
+            members = f"1 member, such as {example_session}, has"
+        else:
+            members = f"{len(run_folders)} members, such as {example_session}, have"
+        stores = ", ".join(fiber_stores) if fiber_stores else "no control or signal stores"
+        clauses.append(f"{members} {stores}")
     raise ValueError(
-        "Group averaging requires every member run to share the same fiber "
-        "recording sites, but the selected members have mismatched control/signal "
-        "store_ids:\n"
-        f"{member_lines}\n"
-        "Event store_ids may differ across members, but the control/signal "
-        "store_ids must match. Fix the store_id labels in step 1, or deselect the "
-        "mismatched session."
+        f"Group {group_name!r} cannot be averaged because its members record from different sites: "
+        + "; ".join(clauses)
+        + ". Every member needs the same control and signal stores. Relabel the stores on the Label Stores page "
+        "(Step 1), or leave the mismatched sessions out of this group."
     )
 
 
@@ -446,7 +454,8 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     member_run_folders = read_group_members(group_folder=group_folder)
     validate_group_member_run_folders(member_run_folders=member_run_folders)
     _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
-    _validate_fiber_recording_sites_consistent_for_group(member_run_folders=member_run_folders)
+    group_name = parse_group_name(group_folder)
+    _validate_fiber_recording_sites_consistent_for_group(group_name=group_name, member_run_folders=member_run_folders)
     tonic_sites = _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
     _validate_tonic_epochs_consistent_for_group(member_run_folders=member_run_folders, sites=tonic_sites)
     covariate_sites = _recording_sites_with_results(
@@ -454,7 +463,6 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     )
     _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=covariate_sites)
 
-    group_name = parse_group_name(group_folder)
     logger.info("Averaging %s member run(s) into '%s'...", len(member_run_folders), group_folder)
 
     _clear_group_results(group_folder=group_folder)
