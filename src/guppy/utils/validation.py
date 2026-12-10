@@ -454,8 +454,8 @@ def validate_group_member_run_folders(*, member_run_folders: Sequence[str]) -> N
     """
     if not member_run_folders:
         message = (
-            "No member runs selected for group averaging. Pick at least one run "
-            "directory in the Group Analysis card before running the step."
+            "No member runs selected for group averaging. Select at least one session with a run "
+            "before running the step."
         )
         logger.error(message)
         raise ValueError(message)
@@ -471,7 +471,7 @@ def validate_group_member_run_folders(*, member_run_folders: Sequence[str]) -> N
 
     missing = [path for path in member_run_folders if not Path(path).is_dir()]
     if missing:
-        message = f"Group member run folders do not exist: {missing!r}. Re-select the group's members."
+        message = f"Group member run folders do not exist: {missing!r}. Check the run selection."
         logger.error(message)
         raise ValueError(message)
 
@@ -479,7 +479,7 @@ def validate_group_member_run_folders(*, member_run_folders: Sequence[str]) -> N
     if missing_stores:
         message = (
             f"Group member run folders are missing storesList.csv: {missing_stores!r}. "
-            "Re-run Step 1 (Label Stores) for these runs before adding them to a group."
+            "Re-run Step 1 (Label Stores) for these runs before grouping them."
         )
         logger.error(message)
         raise ValueError(message)
@@ -488,8 +488,7 @@ def validate_group_member_run_folders(*, member_run_folders: Sequence[str]) -> N
 def validate_group_definitions(*, group_folders: Sequence[str]) -> None:
     """Validate a selection of group output directories as group *definitions*.
 
-    Checks only what the Label Groups step writes; a group holds no averaged results
-    until the Group Analysis step runs against it.
+    Checks only the group's membership manifest, not its averaged results.
 
     Parameters
     ----------
@@ -506,14 +505,14 @@ def validate_group_definitions(*, group_folders: Sequence[str]) -> None:
     if not_group_directories:
         message = (
             f"These are not group output directories: {not_group_directories!r}. "
-            "A group directory is named '<group_name>_group' and is created by the Label Groups step."
+            "A group directory is named '<group_name>_group' and is created by the Group Analysis step."
         )
         logger.error(message)
         raise ValueError(message)
 
     missing = [path for path in group_folders if not Path(path).is_dir()]
     if missing:
-        message = f"Group output directories do not exist: {missing!r}. Re-create them with the Label Groups step."
+        message = f"Group output directories do not exist: {missing!r}. Re-create them with the Group Analysis step."
         logger.error(message)
         raise ValueError(message)
 
@@ -521,33 +520,32 @@ def validate_group_definitions(*, group_folders: Sequence[str]) -> None:
     if undefined:
         message = (
             f"Group output directories hold no {GROUP_MEMBERS_FILENAME}: {undefined!r}. "
-            "Define their members with the Label Groups step."
+            "Re-create them with the Group Analysis step."
         )
         logger.error(message)
         raise ValueError(message)
 
 
-def validate_group_folders_selected(*, group_folders: Sequence[str]) -> None:
-    """Validate that at least one usable group directory is selected.
+def validate_compare_by_selected(*, compare_by: str | None) -> None:
+    """Validate that a session-table column is chosen to make the groups by.
 
     Parameters
     ----------
-    group_folders : sequence of str
-        Group output directories selected on the homepage.
+    compare_by : str or None
+        The Compare By column chosen on the Define Groups page.
 
     Raises
     ------
     ValueError
-        If nothing is selected, or if any selection is not a usable group directory.
+        If no column is chosen.
     """
-    if not group_folders:
+    if not compare_by:
         message = (
-            "No groups selected. Pick at least one '<name>_group' directory in the Group Output "
-            "Folder Selection panel, or define a group first with the Label Groups step."
+            "No compare-by column chosen. Pick the session-table column to split the selected sessions "
+            "into groups by on the Define Groups page."
         )
         logger.error(message)
         raise ValueError(message)
-    validate_group_definitions(group_folders=group_folders)
 
 
 def validate_data_not_combined(*, combine_data: bool) -> None:

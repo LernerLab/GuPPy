@@ -71,8 +71,8 @@ def run_steps_2_to_4(input_parameters: dict[str, object]) -> None:
     Each step runs on every selected run before the next step starts, with the parameters the
     Parameter Selection card's mode gives each run. Runs that recorded Remove Artifacts have their
     artifacts removed again after Preprocess. A session that fails a step is left out of the steps
-    after it, and the others carry on. Group Analysis runs last, on the selected groups, when any
-    are selected and no session failed.
+    after it, and the others carry on. Group Analysis runs last, grouping the sessions by the
+    chosen Compare By column, when a column is chosen and no session failed.
 
     Parameters
     ----------
@@ -99,7 +99,7 @@ def run_steps_2_to_4(input_parameters: dict[str, object]) -> None:
     if artifact_parameters is not None:
         stages.append(("Remove Artifacts", run_remove_artifacts_step, artifact_parameters))
     stages.append(("PSTH Computation", run_psth_step, input_parameters))
-    run_group_analysis = bool(input_parameters["selected_group_folders"])
+    run_group_analysis = bool(input_parameters["compare_by"])
     stage_count = len(stages) + int(run_group_analysis)
 
     session_folders = list(input_parameters["session_folders"])

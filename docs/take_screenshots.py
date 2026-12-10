@@ -39,7 +39,6 @@ from guppy.frontend.dandi_file_panel import DandiFilePanel
 from guppy.frontend.dandi_preview_panel import DandiPreviewPanel
 from guppy.frontend.dandi_search_panel import DandiSearchPanel
 from guppy.frontend.frontend_utils import scanPortsAndFind
-from guppy.frontend.group_labeling import GroupLabelingPage
 from guppy.frontend.input_parameters import ParameterForm
 from guppy.frontend.parameterized_plotter import ParameterizedPlotter
 from guppy.frontend.plot_card import CONTROL_MARGIN, run_folder_width, toolbar_field
@@ -565,26 +564,6 @@ def screenshot_parameters(page: Page, tmp_path: Path) -> None:
         clip={"x": left, "y": card_top["y"] + 45, "width": WIDE_VIEWPORT["width"] - left, "height": 900},
     )
     print("Saved 02_parameters.png")
-    page.set_viewport_size(VIEWPORT)
-    pn.state.kill_all_servers()
-
-
-def screenshot_label_groups_page(page: Page) -> None:
-    """How-to: the Label Groups page, showing its member-runs and destination sections."""
-    labeling_page = GroupLabelingPage(
-        start_path=str(SAMPLE_DATA_DIR.parent), selected_group_folders=[]
-    )
-    url = _serve(labeling_page.build_template())
-    # The page lays out two 640px columns side by side, so it needs a wide viewport.
-    page.set_viewport_size({"width": 1600, "height": 1300})
-    page.goto(url)
-    page.get_by_text("Group Name").first.wait_for()
-    page.wait_for_timeout(1500)
-    page.screenshot(
-        path=OUTPUT_DIR / "label_groups_page.png",
-        clip={"x": 0, "y": 0, "width": 1600, "height": 1050},
-    )
-    print("Saved label_groups_page.png")
     page.set_viewport_size(VIEWPORT)
     pn.state.kill_all_servers()
 
@@ -1223,7 +1202,7 @@ def main() -> None:
                 page,
                 "06_psth_progress.png",
                 top_label="Step 4: PSTH Computation",
-                bottom_label="Label Groups (optional)",
+                bottom_label="Group Analysis (optional)",
                 running="psth_computation",
                 viewport_height=1200,
             ),
@@ -1240,7 +1219,7 @@ def main() -> None:
                 page,
                 "tonic_analysis_button.png",
                 top_label="Step 3: Preprocess",
-                bottom_label="Label Groups (optional)",
+                bottom_label="Group Analysis (optional)",
                 viewport_height=1200,
             ),
             lambda page: screenshot_tonic_analysis(page, tmp_path),
@@ -1253,7 +1232,6 @@ def main() -> None:
             ),
             lambda page: screenshot_run_name_section(page, run_name="1", filename="combine_data_run_name.png"),
             lambda page: screenshot_compare_parameters_existing_runs(page),
-            lambda page: screenshot_label_groups_page(page),
             lambda page: screenshot_group_psth_plot(page, tmp_path),
             lambda page: screenshot_sidebar(
                 page,

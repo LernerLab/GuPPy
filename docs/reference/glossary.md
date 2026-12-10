@@ -60,17 +60,19 @@ session_table
   for each fact about the sessions you choose to record.
 
 group
-  A named set of runs whose results are averaged together, giving a cohort- or
-  animal-level view of an event's response. A group is defined in the Label
-  Groups step and averaged by the Group Analysis step.
+  A set of runs whose results are averaged together, giving a cohort- or
+  animal-level view of an event's response. The selected sessions sharing a
+  value in the {term}`session_table` column chosen in Compare By form one group,
+  which the Group Analysis step averages.
 
 group_name
-  The user-supplied label for a group (e.g. `saline`). It names the group's
-  directory, `<group_name>_group`.
+  The value a group's sessions share in the Compare By column (e.g. `saline`).
+  It names the group's directory, `<group_name>_group`.
 
 group_folder
-  The directory on disk holding one group's definition and averaged outputs,
-  named `<group_name>_group`. It behaves like a {term}`run_folder` to the steps
+  The directory on disk holding one group's members and averaged outputs,
+  named `<group_name>_group` in `groups/<column>/` under the
+  {term}`output_root_folder`. It behaves like a {term}`run_folder` to the steps
   that read PSTH results, so the visualizer opens it the same way.
 
 member_run

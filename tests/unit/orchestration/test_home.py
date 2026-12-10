@@ -726,7 +726,6 @@ PAGE_OPENING_HANDLERS = [
         "Not run yet",
     ),
     ("onclickTonicAnalysis", "orchestrate_tonic_analysis", "Page", "tonic_analysis", "Not run yet"),
-    ("onclickLabelGroups", "orchestrate_group_labeling_page", "Page", "label_groups", "Not run yet"),
     ("onclickMetadata", "orchestrate_metadata_page", "Input Metadata — Page", "open_metadata", "Not run yet"),
 ]
 
@@ -854,33 +853,56 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
 
 
-class TestSessionTableHandler:
+class TestDefineGroupsHandler:
     def test_opens_the_table_with_a_row_for_each_selected_session(self, homepage, page_area, tmp_path):
         sessions = [tmp_path / "mouse1" / "day1", tmp_path / "mouse2_day1"]
         for session in sessions:
             session.mkdir(parents=True)
         homepage._widgets["files_1"].value = [str(session) for session in sessions]
 
-        homepage._hooks["onclickSessionTable"]()
+        homepage._hooks["onclickDefineGroups"]()
 
-        assert page_area.tabs._names == ["Home", "Session Table"]
-        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "session_table"))
+        assert page_area.tabs._names == ["Home", "Define Groups"]
+        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "define_groups"))
         assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == (
             "session\nmouse1/day1\nmouse2_day1\n"
         )
+
+    def test_opening_the_page_offers_the_table_columns_to_compare_by(self, homepage, tmp_path):
+        session = tmp_path / "mouse1" / "day1"
+        session.mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session)]
+        (tmp_path / "guppy_output").mkdir(exist_ok=True)
+        (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
+
+        homepage._hooks["onclickDefineGroups"]()
+
+        assert homepage._widgets["compare_by"].options == {"None": "", "sex": "sex"}
+
+    def test_compare_by_chosen_on_the_page_reaches_the_input_parameters(self, homepage, tmp_path):
+        session = tmp_path / "mouse1" / "day1"
+        session.mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session)]
+        (tmp_path / "guppy_output").mkdir(exist_ok=True)
+        (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
+        homepage._hooks["onclickDefineGroups"]()
+
+        homepage._widgets["compare_by"].value = "sex"
+
+        assert homepage._hooks["getInputParameters"]()["compare_by"] == "sex"
 
     def test_without_a_selected_session_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
         notifications = []
         monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: notifications.append(message))
 
-        homepage._hooks["onclickSessionTable"]()
+        homepage._hooks["onclickDefineGroups"]()
 
         assert notifications == [
             "No folder is selected for analysis. Pick at least one session folder in the "
             "file selector(s) before running this step."
         ]
         assert page_area.tabs._names == ["Home"]
-        assert status_text(homepage, "session_table") == "Not run yet"
+        assert status_text(homepage, "define_groups") == "Not run yet"
 
 
 class TestSessionStatus:

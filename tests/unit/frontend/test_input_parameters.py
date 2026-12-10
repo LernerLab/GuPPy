@@ -25,6 +25,7 @@ from guppy.orchestration.assigned_parameters import (
     read_assigned_parameters,
 )
 from guppy.settings import remember_root_folders, remembered_root_folders
+from guppy.utils.session_table import write_session_table
 from guppy.utils.utils import (
     run_directory_root,
     run_folder_for_run,
@@ -86,7 +87,6 @@ _CARD_ATTRIBUTES = (
     "input_folder_selection",
     "output_folder_selection",
     "individual",
-    "group",
 )
 
 # The titled sections stacked inside the Parameter Selection card, in display order.
@@ -1379,11 +1379,68 @@ class TestFolderSelectionCards:
             parameter_form.input_folder_selection,
             parameter_form.output_folder_selection,
             parameter_form.individual,
-            parameter_form.group,
         ]
 
     def test_the_data_source_leads_the_input_folder_card(self, parameter_form):
         assert parameter_form.input_folder_selection_widget[0] is parameter_form.source_mode
+
+
+@pytest.fixture
+def grouped_sessions(tmp_path, output_root_folder):
+    """Three session folders and a session table recording each one's sex and drug."""
+    sessions = []
+    for name in ("session1", "session2", "session3"):
+        (tmp_path / name).mkdir()
+        sessions.append(str(tmp_path / name))
+    write_session_table(
+        output_root_folder=str(output_root_folder),
+        table=pd.DataFrame(
+            {"session": ["session1", "session2", "session3"], "sex": ["F", "F", ""], "drug": ["saline"] * 3}
+        ),
+    )
+    return sessions
+
+
+class TestCompareBy:
+    def test_offers_the_session_table_columns(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+
+        assert bare_parameter_form.compare_by.options == {"None": "", "sex": "sex", "drug": "drug"}
+        assert bare_parameter_form.compare_by.value == ""
+
+    def test_offers_no_column_without_a_session_table(self, parameter_form):
+        assert parameter_form.compare_by.options == {"None": ""}
+
+    def test_changing_the_selected_sessions_rereads_the_session_table(
+        self, bare_parameter_form, grouped_sessions, output_root_folder
+    ):
+        bare_parameter_form.files_1.value = grouped_sessions
+        bare_parameter_form.compare_by.value = "sex"
+        write_session_table(
+            output_root_folder=str(output_root_folder),
+            table=pd.DataFrame({"session": ["session1", "session2", "session3"], "drug": ["saline"] * 3}),
+        )
+
+        bare_parameter_form.files_1.value = grouped_sessions[:2]
+
+        assert bare_parameter_form.compare_by.options == {"None": "", "drug": "drug"}
+        assert bare_parameter_form.compare_by.value == ""
+
+    def test_the_chosen_column_is_an_input_parameter(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+        bare_parameter_form.compare_by.value = "drug"
+
+        assert bare_parameter_form.getInputParameters()["compare_by"] == "drug"
+
+    def test_no_chosen_column_is_none(self, parameter_form):
+        assert parameter_form.getInputParameters()["compare_by"] is None
+
+    def test_a_chosen_column_stands_in_for_selected_sessions(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+        bare_parameter_form.compare_by.value = "drug"
+        bare_parameter_form.files_1.value = []
+
+        assert bare_parameter_form.getInputParameters()["session_folders"] == []
 
 
 class TestTitledBox:

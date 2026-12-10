@@ -25,8 +25,7 @@ UPSTREAM_STEPS = {
     "remove_artifacts": ("preprocess", "select_artifact_windows"),
     "tonic_analysis": ("preprocess", "remove_artifacts"),
     "psth": ("preprocess", "remove_artifacts"),
-    "label_groups": (),
-    "group_analysis": ("psth", "label_groups"),
+    "group_analysis": ("psth",),
     "input_metadata": (),
     "export_nwb": ("psth", "input_metadata"),
 }

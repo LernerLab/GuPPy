@@ -33,6 +33,7 @@ from ..orchestration.assigned_parameters import (
 from ..orchestration.save_parameters import build_analysis_parameters
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
+from ..utils.group_definitions import compare_by_columns
 from ..utils.input_folder_selections import (
     input_folder_selection_names,
     load_input_folder_selection,
@@ -64,6 +65,25 @@ SAME_ROOT_LABEL = "Output root folder is the same as the input root folder"
 
 # Every card's body is WhiteSmoke.
 CARD_STYLES = {"background": "WhiteSmoke"}
+
+# The Compare By option that makes no groups.
+NO_COMPARISON_LABEL = "None"
+
+
+def offer_compare_by_columns(*, compare_by: pn.widgets.Select, columns: list[str]) -> None:
+    """Offer session-table columns as Compare By choices, keeping the chosen one while it is still offered.
+
+    Parameters
+    ----------
+    compare_by : panel.widgets.Select
+        The Compare By choice.
+    columns : list of str
+        The session table's user columns, in order.
+    """
+    chosen = compare_by.value
+    compare_by.options = {NO_COMPARISON_LABEL: "", **{column: column for column in columns}}
+    compare_by.value = chosen if chosen in columns else ""
+
 
 # White against the card's WhiteSmoke, with a border, so the sections read as
 # distinct blocks rather than merging into the card behind them. The bottom padding is the
@@ -1433,6 +1453,7 @@ class ParameterForm:
         selected += self._run_folders_on_disk(sessions=new_sessions, run_names=self.run_names_for_all_sessions.value)
         self._apply_selected_run_folders(selected)
         self._refresh_run_name_options(sessions)
+        self.refresh_groups()
 
     def _restore_run_selection(self, *, run_folders: list[str], run_names: list[str]) -> None:
         """Point the card at the current source mode's sessions and put back its stashed selection."""
@@ -1564,44 +1585,27 @@ class ParameterForm:
         self.comparison_df_widget.value = remaining if len(remaining) else _blank_comparison_rows(1)
 
     def setup_group_parameters(self) -> None:
-        """Build the group output-folder selection card and store its widgets as attributes."""
-        self.mark_down_2 = pn.pane.Markdown(
-            "**Existing groups:** pick the `<name>_group` directories to work with. The Group "
-            "Analysis step averages into them, and Step 5 opens them — the same selection serves "
-            "both, so you choose it once. To define a new group, use the Label Groups step.",
-            sizing_mode="stretch_width",
-        )
-        self.group_folders_selector = pn.widgets.FileSelector(
-            self.folder_path,
-            root_directory=browser_root(path=self.folder_path),
-            name="Group Output Directories",
-            sizing_mode="stretch_width",
+        """Build the Compare By choice, shown on the Define Groups page and read by Group Analysis and Step 5."""
+        self.compare_by = pn.widgets.Select(
+            name="Compare By",
+            options={NO_COMPARISON_LABEL: ""},
+            value="",
+            width=300,
+            description="The session-table column whose values name the groups.",
         )
 
-        self.group_analysis_wd_1 = pn.Column(
-            self.mark_down_2,
-            self.group_folders_selector,
-            sizing_mode="stretch_width",
-        )
-        self.group = pn.Card(
-            self.group_analysis_wd_1,
-            title="Group Output Folder Selection",
-            styles=self.styles,
-            sizing_mode="stretch_width",
-            collapsed=True,
-        )
-
-    def refresh_group_folders(self) -> None:
-        """Re-list the group selector so groups created since the last interaction appear."""
-        self.group_folders_selector._refresh()
+    def refresh_groups(self, event: object = None) -> None:
+        """Offer the current project's session-table columns as Compare By choices."""
+        output_root_folder = self.output_root_folder
+        columns = compare_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
+        offer_compare_by_columns(compare_by=self.compare_by, columns=columns)
 
     def add_to_template(self) -> None:
-        """Append the folder, individual, and group cards to the template's main area."""
+        """Append the folder and parameter cards to the template's main area."""
         self.template.main.append(self.root_folder_selection)
         self.template.main.append(self.input_folder_selection)
         self.template.main.append(self.output_folder_selection)
         self.template.main.append(self.individual)
-        self.template.main.append(self.group)
 
     def _validate_numeric_parameters(self) -> None:
         """Validate the scalar numeric parameters at config time.
@@ -1664,9 +1668,10 @@ class ParameterForm:
             folder_names, abspath_value, dandi_uri_map = self._resolve_dandi_sessions()
             mode = "dandi"
         else:
-            # Local mode requires a selection somewhere: individual sessions, or the group
-            # card's members or existing-group picker for a group-only workflow.
-            validate_required_folder_selection(file_selectors=[self.files_1, self.group_folders_selector])
+            # Local mode requires a selection somewhere: individual sessions, or a compare-by
+            # column whose groups Step 5 can open on their own.
+            if not self.compare_by.value:
+                validate_required_folder_selection(file_selectors=[self.files_1])
             folder_names = self.files_1.value
             abspath_value = common_parent_directory(paths=list(folder_names)) if folder_names else None
             dandi_uri_map = None
@@ -1752,7 +1757,7 @@ class ParameterForm:
             "transient_minimum_rise": self.transient_minimum_rise.value,
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
-            "selected_group_folders": list(self.group_folders_selector.value or []),
+            "compare_by": self.compare_by.value or None,
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,
         }

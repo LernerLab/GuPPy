@@ -1,6 +1,6 @@
 # Input parameter reference
 
-Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the five cards that hold parameters (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**, **Group Output Folder Selection**) and the titled sections inside each card. The **Session Status** card after them holds no parameters; it shows which steps each run has finished, read from [`completed_steps.json`](outputs.md#step-record-completed_stepsjson). The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
+Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the four cards that hold parameters (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**) and the titled sections inside each card, followed by the **Compare By** choice on the Define Groups page. The **Session Status** card after them holds no parameters; it shows which steps each run has finished, read from [`completed_steps.json`](outputs.md#step-record-completed_stepsjson). The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
 
 The pipeline-step numbering used in this page matches the steps in [Your First Analysis](../tutorials/first_analysis.md): Step 2 (Load the raw data), Step 3 (Preprocess the signal), Step 4 (Compute the PSTH), Step 5 (Visualize the results).
 
@@ -275,19 +275,17 @@ Both settings still appear in `GuPPyParamtersUsed.json` as a record of what was 
 
 `replace with NaN` (the default) keeps the trace at its original length and masks the marked samples with NaN, which downstream code treats as missing. `concatenate` drops the marked sections and stitches the surviving ones together, so the resulting trace is shorter than the input; it re-times the kept samples onto a new timeline, is unsupported by NWB export, and cannot be combined with cross-correlation.
 
-## Group Output Folder Selection
+## Groups
 
-The last card on the homepage, collapsed by default. Picks which defined groups the pipeline works with.
+On the Define Groups page, opened from the sidebar. Picks the session-table column the groups are made by.
 
 *Used by: the Group Analysis step, and Step 5 (Visualize the results).*
 
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
-| Group Output Directories | Group output directories to work with. | list of paths | empty | absolute paths to `<name>_group` directories |
+| Compare By | Session-table column whose values split the selected sessions into groups. | string | None | `None`, or any column of `guppy_session_table.csv` other than `session` |
 
-**Group Output Directories** is the group counterpart of [Output Folder Selection](#output-folder-selection), rooted at your home directory. The same selection serves both averaging and visualization, so you choose it once: the Group Analysis step averages into the selected groups, and Step 5 opens them alongside any selected session runs. Groups are created on the Label Groups page, whose controls are covered in [Average results across sessions](../how-to/group-analysis.md). This is a UI selector, not a saved analysis parameter, so it has no internal name in the index below.
-
-Groups are visualized by selecting them here; there is no separate mode to switch on.
+The Group Analysis step averages the selected sessions sharing a value of **Compare By** into `groups/<column>/<value>_group/` under the output root folder, and Step 5 opens the groups written for the chosen column alongside any selected session runs. The page lists the groups the current selection makes. Its use is covered in [Average results across sessions](../how-to/group-analysis.md). This is a UI selection, not a saved analysis parameter, so it has no internal name in the index below.
 
 ---
 

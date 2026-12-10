@@ -7,7 +7,15 @@ import pytest
 
 from guppy.analysis.io_utils import PSTH_SIGNIFICANCE_DIRNAME
 from guppy.analysis.standard_io import read_psth_significance_from_hdf5
-from guppy.testing.api import group_analysis, label_groups, step1, step2, step3, step4
+from guppy.testing.api import (
+    default_output_root_folder,
+    group_analysis,
+    set_session_table_column,
+    step1,
+    step2,
+    step3,
+    step4,
+)
 from guppy.utils.utils import parse_run_name
 from guppy_test_data import STUBBED_TESTING_DATA
 
@@ -228,6 +236,7 @@ class TestGroupScopeSignificance:
         base_directory = tmp_path_factory.mktemp("integration_psth_significance_group")
 
         member_run_folders = []
+        sessions = []
         for member_index in range(3):
             session = base_directory / f"member_{member_index}"
             shutil.copytree(source_session, session, ignore=shutil.ignore_patterns("*_output_*"))
@@ -242,19 +251,25 @@ class TestGroupScopeSignificance:
             step3(base_dir=str(base_directory), selected_folders=[str(session)], selected_runs=selected_runs)
             step4(base_dir=str(base_directory), selected_folders=[str(session)], selected_runs=selected_runs)
             member_run_folders.append(output_directory)
+            sessions.append(str(session))
 
-        label_groups(
-            member_run_folders=member_run_folders,
-            destination_directory=str(base_directory),
-            group_name="saline",
+        set_session_table_column(
+            base_dir=str(base_directory), column="treatment", values={session: "saline" for session in sessions}
         )
-        group_folder = Path(str(base_directory)) / "saline_group"
         group_analysis(
             base_dir=str(base_directory),
-            selected_group_folders=[group_folder],
+            selected_folders=sessions,
+            selected_runs={
+                session: [parse_run_name(run_folder)]
+                for session, run_folder in zip(sessions, member_run_folders, strict=True)
+            },
+            compare_by="treatment",
             compute_psth_significance=True,
             psth_comparisons=[COMPARISON],
             psth_bootstrap_resamples=BOOTSTRAP_RESAMPLES,
+        )
+        group_folder = (
+            Path(default_output_root_folder(base_dir=str(base_directory))) / "groups" / "treatment" / "saline_group"
         )
         return group_folder, len(member_run_folders)
 
