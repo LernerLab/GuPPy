@@ -94,7 +94,6 @@ class GroupLabelingPage:
             table={"headers": list(table.columns), "rows": table.values.tolist()},
             chosen_column=self.compare_by.value,
             read_only_columns=2,
-            table_height=480,
             sizing_mode="stretch_width",
             margin=(5, 10, 12, 10),
         )

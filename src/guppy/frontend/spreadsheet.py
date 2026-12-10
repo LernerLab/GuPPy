@@ -9,11 +9,12 @@ from panel.custom import JSComponent
 class Spreadsheet(JSComponent):
     """Spreadsheet grid over a table of strings, with Sheets-style editing.
 
-    Typing into a selected cell replaces it, Enter commits and moves down, dragging the corner of a
-    selection fills it, and ranges can be copied, pasted and cleared. The right-click menu deletes rows
+    Typing into a selected cell replaces it, Enter or F2 opens it, dragging the corner of a selection
+    fills it, and ranges can be copied, pasted and cleared. The right-click menu deletes rows
     and inserts, renames and deletes columns; a column is named by typing into its heading, which is
     also opened by double-clicking it. Every change in the browser updates ``table``; setting ``table``
-    from Python redraws the grid.
+    from Python redraws the grid. The grid fills its width and the rest of the window's height, scrolling
+    when the table is larger.
 
     Parameters
     ----------
@@ -25,8 +26,6 @@ class Spreadsheet(JSComponent):
         new column. The first column stays in place while the grid scrolls sideways.
     first_column_width : int
         Width of the first column, in pixels.
-    table_height : int
-        Height of the scrolling grid, in pixels.
     chosen_column : str
         The column chosen with the Group by pill in its heading, or ``""`` for none. Every column but
         the first has the pill; clicking it chooses its column, and clicking it again clears the choice.
@@ -39,7 +38,6 @@ class Spreadsheet(JSComponent):
     table = param.Dict(default={"headers": [], "rows": []})
     read_only_columns = param.Integer(default=0, bounds=(0, None))
     first_column_width = param.Integer(default=280, bounds=(1, None))
-    table_height = param.Integer(default=500, bounds=(1, None))
     chosen_column = param.String(default="")
     chosen_column_note = param.String(default="")
     flagged_rows = param.List(default=[], item_type=int)

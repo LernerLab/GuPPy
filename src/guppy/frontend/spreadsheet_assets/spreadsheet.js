@@ -11,6 +11,9 @@ const MENU_ITEMS = new Set([
   "Rename this column",
 ])
 const COLUMN_WIDTH = 160
+const MINIMUM_HEIGHT = 240
+// Room kept below the grid for the page's bottom padding.
+const BOTTOM_MARGIN = 24
 
 export function render({ model, el }) {
   const container = document.createElement("div")
@@ -20,6 +23,8 @@ export function render({ model, el }) {
   let worksheet = null
   let sent = null
   let naming = false
+  // Once a column is resized by hand, the widths are the user's and are no longer fitted to the page.
+  let resized = false
 
   function snapshot() {
     return JSON.stringify(model.table)
@@ -97,6 +102,27 @@ export function render({ model, el }) {
     const left = Math.min(anchor.left - bounds.left - 12, bounds.width - tooltip.offsetWidth - 8)
     tooltip.style.left = `${Math.max(left, 0)}px`
     tooltip.style.top = `${anchor.bottom - bounds.top + 6}px`
+  }
+
+  // Widens the columns after the first to fill the grid's width, and the grid to fill the window's height.
+  // The widths are set on the columns, not stretched by CSS, so resizing one column leaves the others alone.
+  function fit() {
+    if (!worksheet || !container.isConnected) {
+      return
+    }
+    const top = worksheet.content.getBoundingClientRect().top
+    worksheet.content.style.maxHeight = `${Math.max(MINIMUM_HEIGHT, window.innerHeight - top - BOTTOM_MARGIN)}px`
+    const count = worksheet.headers.length
+    if (resized || count < 2) {
+      return
+    }
+    // A few pixels are left over, since the cell borders would otherwise show a sideways scrollbar.
+    const spare = worksheet.content.clientWidth - 4 - model.first_column_width - COLUMN_WIDTH * (count - 1)
+    const width = COLUMN_WIDTH + Math.max(0, Math.floor(spare / (count - 1)))
+    for (let column = 1; column < count; column++) {
+      worksheet.cols[column].colElement.setAttribute("width", width)
+      worksheet.options.columns[column].width = width
+    }
   }
 
   function isFixed(column) {
@@ -203,7 +229,7 @@ export function render({ model, el }) {
             readOnly: index < model.read_only_columns,
           })),
           tableOverflow: true,
-          tableHeight: `${model.table_height}px`,
+          tableHeight: `${MINIMUM_HEIGHT}px`,
           allowInsertRow: false,
           allowManualInsertRow: false,
           allowInsertColumn: true,
@@ -228,14 +254,23 @@ export function render({ model, el }) {
           Object.assign(column.options, { title: "", type: "text", align: "left", width: COLUMN_WIDTH })
         }
       },
-      oninsertcolumn: (instance, inserted) => nameColumn(inserted[0].column, true),
+      oninsertcolumn: (instance, inserted) => {
+        fit()
+        nameColumn(inserted[0].column, true)
+      },
+      onresizecolumn: () => {
+        resized = true
+      },
       onbeforedeletecolumn: (instance, removed) => !removed.some(isFixed),
       onafterchanges: () => {
         sendTable()
         decorate()
       },
       ondeleterow: sendTable,
-      ondeletecolumn: sendTable,
+      ondeletecolumn: () => {
+        fit()
+        sendTable()
+      },
       onchangeheader: () => {
         sendTable()
         decorate()
@@ -243,6 +278,8 @@ export function render({ model, el }) {
     })[0]
     // The session names identify the rows, so the row numbers are hidden.
     worksheet.hideIndex()
+    resized = false
+    fit()
     decorate()
   }
 
@@ -274,10 +311,28 @@ export function render({ model, el }) {
   document.addEventListener("keydown", handleKeys, true)
   model.on("remove", () => document.removeEventListener("keydown", handleKeys, true))
 
+  // Fitted again when the grid is laid out, which happens after it is built when its tab opens, and when the window resizes.
+  const observer = new ResizeObserver(() => fit())
+  observer.observe(container)
+  window.addEventListener("resize", fit)
+  model.on("remove", () => {
+    observer.disconnect()
+    window.removeEventListener("resize", fit)
+  })
+
   build()
   model.on("table", () => {
     if (snapshot() !== sent) {
-      build()
+      // Fitted again when the grid is laid out, which happens after it is built when its tab opens, and when the window resizes.
+  const observer = new ResizeObserver(() => fit())
+  observer.observe(container)
+  window.addEventListener("resize", fit)
+  model.on("remove", () => {
+    observer.disconnect()
+    window.removeEventListener("resize", fit)
+  })
+
+  build()
     }
   })
   model.on(["chosen_column", "chosen_column_note", "flagged_rows"], decorate)
