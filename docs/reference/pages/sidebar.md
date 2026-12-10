@@ -11,7 +11,7 @@ The homepage sidebar lists every step in pipeline order, each with a button and 
 | Step 2: Read Raw Data | Read Raw Data | Runs in the background on the selected runs. |
 | Step 3: Preprocess | Preprocess | Runs in the background on the selected runs. |
 | Select Artifact Windows (optional) | Select Artifact Windows | Opens the [artifact marking page](select-artifact-windows.md). |
-| Remove Artifacts (optional) | Remove Artifacts | Runs in the background on the selected runs. |
+| Remove Artifacts (optional) | Remove Artifacts | Reruns Step 3 on the selected runs with their marked periods removed. Stops if a selected run has no periods saved. |
 | Tonic Analysis (optional) | Tonic Analysis | Opens the tonic epochs page. |
 | Step 4: PSTH Computation | PSTH Computation | Runs in the background on the selected runs. |
 | Label Groups (optional) | Label Groups | Opens the group labeling page. |
