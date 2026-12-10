@@ -158,7 +158,15 @@
   background-color: #ffffff;
 }
 
+/* The editor's input is as wide as its cell, so the cell's padding moves onto the input. Padding left on the
+   cell would push the input past the cell's edge, and in the last column past the grid's, which scrolls the
+   grid sideways and makes it close the editor after one key. */
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td.editor {
+  padding: 0;
+}
+
 .guppy-spreadsheet .jss_worksheet .editor > input {
+  padding: 0 10px;
   font: inherit;
   color: var(--guppy-ink);
 }
