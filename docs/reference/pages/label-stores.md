@@ -1,8 +1,8 @@
 # Label Stores
 
-Gives each store id in a session's acquisition files a store label, and saves the mapping as `storesList.csv` in a run folder that every later step reads. For the task from start to finish, see [Step 1 of the tutorial](../../tutorials/first_analysis.md#step-1-label-your-channels).
+Use this page to give each store id in a session's acquisition files a store label. Saving writes the labels to `storesList.csv` in a run folder, which every later step reads.
 
-The page opens as a tab beside the homepage when you click **Label Stores** in the sidebar, under **Step 1: Label Stores**. It needs at least one session selected under **Input Folder Selection**.
+To open it, click **Label Stores** in the sidebar with at least one session selected under **Input Folder Selection**.
 
 Sessions with the same store ids share one page, and saving it labels all of them at once. For Neurophotometrics sessions, sharing a page also needs the same timestamp columns and the same stores after splitting every event file by TTL value. When the selected sessions form more than one group, the Label Stores tab holds one inner tab per group, named after its first session and how many more it holds. The page heading names the session, or counts the sessions and lists their names below, showing the first four and a **Show all** toggle for the rest.
 
