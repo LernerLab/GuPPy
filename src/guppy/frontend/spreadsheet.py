@@ -47,7 +47,3 @@ class Spreadsheet(JSComponent):
         "spreadsheet_assets/jsuites.css",
         "spreadsheet_assets/spreadsheet.css",
     ]
-
-    def add_column(self) -> None:
-        """Add an empty last column in the browser and open its heading for its name."""
-        self._send_msg({"type": "add_column"})

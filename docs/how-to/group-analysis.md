@@ -27,15 +27,9 @@ sessions that recorded it.
 1. In the Input Folder Selection card, select the sessions you want to group.
 2. Click **Label Groups** in the sidebar. The page shows a table with one row for each selected
    session, named by its path below the input root folder.
-3. Click **Add Column**, type a name such as `treatment` into the new column's heading, and press
-   Enter. Add a column for each fact that separates the sessions you want to compare. You can also
-   right-click a heading to insert a column beside it, rename it, or delete it, and double-click a
-   heading to rename it.
-4. Fill in the column as you would in a spreadsheet. Select a cell and type a value, and press
-   Enter to move to the cell below. To give several sessions the same value, drag the small square
-   at the corner of a filled cell down over them. You can also copy cells from a spreadsheet program
-   and paste them into the table. To delete a row, right-click it and choose **Delete selected
-   rows**. Each change is saved as you make it.
+3. Add a column for each fact that separates the sessions you want to compare, such as `treatment`,
+   by right-clicking a heading.
+4. Fill in each session's value. Each change is saved as you make it.
 
 The table is saved as `guppy_session_table.csv` in the output root folder, and it keeps its rows
 and columns between visits. You can also edit it in a spreadsheet program while the Label Groups

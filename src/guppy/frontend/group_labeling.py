@@ -12,7 +12,7 @@ import logging
 import pandas as pd
 import panel as pn
 
-from .input_parameters import SECTION_STYLES, offer_compare_by_columns
+from .input_parameters import CARD_STYLES, _titled_box, offer_compare_by_columns
 from .spreadsheet import Spreadsheet
 from ..utils.group_definitions import session_values
 from ..utils.session_table import (
@@ -29,31 +29,8 @@ _INTRODUCTION = (
     "Record the facts about each session that you will compare by, such as the subject, its sex, or the "
     "treatment, then choose the column the groups are made by. Group Analysis makes one group for each value "
     f"in that column. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
-    "where a spreadsheet program can also edit it; close this page while editing it there, and reopen it "
-    "afterwards."
+    "where a spreadsheet program can also edit it while this page is closed."
 )
-
-
-def _section(*, title: str, note: str, contents: list) -> pn.WidgetBox:
-    """Build one white section of the page, headed by its title and a one-line note.
-
-    Parameters
-    ----------
-    title : str
-        Heading for the section.
-    note : str
-        What the section is for, set small under the heading.
-    contents : list
-        Panel objects laid out under the note, in order.
-
-    Returns
-    -------
-    panel.WidgetBox
-        The section, stretched to the width of the page.
-    """
-    heading = pn.pane.Markdown(f"### {title}", sizing_mode="stretch_width", styles={"margin-bottom": "0"})
-    note_pane = pn.pane.Markdown(note, sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"])
-    return pn.WidgetBox(heading, note_pane, *contents, sizing_mode="stretch_width", styles=SECTION_STYLES)
 
 
 class GroupLabelingPage:
@@ -108,47 +85,30 @@ class GroupLabelingPage:
             table_height=480,
             sizing_mode="stretch_width",
         )
-        self.add_column_button = pn.widgets.Button(
-            name="Add Column",
-            button_type="primary",
-            button_style="outline",
-            icon="plus",
-            width=160,
-            description="Adds a column at the end of the table; type its name into its heading.",
-        )
-
-        sessions_section = _section(
-            title="Sessions",
-            note=(
-                "One row for each session selected on the homepage, named by its path below the input root folder. "
-                "Add a column for each fact you want to record, then select a cell and type to fill it; Enter moves "
-                "down. Drag the small square at the corner of a selection to copy its value into the cells you drag "
-                "over, or paste from another spreadsheet. Right-click a heading to insert, rename or delete a column, "
-                "or a row to delete it. Every change is saved as you make it."
-            ),
-            contents=[self.add_column_button, self.spreadsheet],
+        sessions_section = _titled_box(
+            title="Sessions", read_by="Group Analysis and Step 5", contents=[self.spreadsheet]
         )
         self.groups_preview = pn.pane.Markdown("", sizing_mode="stretch_width")
-        groups_section = _section(
-            title="Groups",
-            note=(
-                "Read by Group Analysis and Step 5. The selected sessions that share a value in the chosen column "
-                "form one group, named after the value, with each session's selected run as a member."
-            ),
-            contents=[self.compare_by, self.groups_preview],
+        groups_section = _titled_box(
+            title="Groups", read_by="Group Analysis and Step 5", contents=[self.compare_by, self.groups_preview]
+        )
+        session_table_card = pn.Card(
+            sessions_section,
+            groups_section,
+            title="Session Table",
+            styles=CARD_STYLES,
+            sizing_mode="stretch_width",
         )
         self.widget = pn.Column(
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
-            sessions_section,
-            groups_section,
+            session_table_card,
             sizing_mode="stretch_width",
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and the Add Column button to their handlers."""
+        """Wire the grid's edits and the Compare By choice to their handlers."""
         self.spreadsheet.param.watch(self.save, "table")
-        self.add_column_button.on_click(lambda event: self.spreadsheet.add_column())
         self.compare_by.param.watch(self._show_groups_preview, "value")
 
     @property

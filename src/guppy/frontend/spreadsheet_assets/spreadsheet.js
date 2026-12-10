@@ -194,12 +194,6 @@ export function render({ model, el }) {
   document.addEventListener("keydown", clearInsteadOfDeleting, true)
   model.on("remove", () => document.removeEventListener("keydown", clearInsteadOfDeleting, true))
 
-  model.on("msg:custom", (message) => {
-    if (message.type === "add_column") {
-      worksheet.insertColumn(1, worksheet.getHeaders(true).length - 1, false)
-    }
-  })
-
   build()
   model.on("table", () => {
     if (snapshot() !== sent) {
