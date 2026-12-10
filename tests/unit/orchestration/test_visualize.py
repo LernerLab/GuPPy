@@ -236,7 +236,11 @@ class TestVisualizeResultsSelectionSources:
 
         assert [offered.name for offered in pages] == ["3 Output Folders"]
         assert pages[0].content is page.layout
-        assert list(page.folder_select.options) == ["mouse_01/output_1", "mouse_02/output_1", "saline_group"]
+        assert [output_folder.label for output_folder in page.output_folders.values()] == [
+            "mouse_01/output_1",
+            "mouse_02/output_1",
+            "saline_group",
+        ]
 
 
 class TestOutputFolder:

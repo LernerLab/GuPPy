@@ -59,8 +59,9 @@ class BinnedMetricsView:
         Session output directory holding the ``binned_metrics_<site>.h5`` tables.
     """
 
-    def __init__(self, filepath: str) -> None:
+    def __init__(self, filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> None:
         self.filepath = filepath
+        self.run_fields = list(run_fields)
         self.sites = binned_metrics_sites(filepath)
 
         self.site_select = pn.widgets.Select(options=self.sites, value=self.sites[0], width=220, margin=CONTROL_MARGIN)
@@ -111,18 +112,24 @@ class BinnedMetricsView:
         """The composed selectors and plot."""
         return plot_page(
             note="One metric per time bin, under the trace it was computed from.",
-            fields=[toolbar_field("Recording Site", self.site_select), toolbar_field("Metric", self.metric_select)],
+            fields=[
+                *self.run_fields,
+                toolbar_field("Recording Site", self.site_select),
+                toolbar_field("Metric", self.metric_select),
+            ],
             body=[self.plot_pane],
         )
 
 
-def build_binned_metrics_view(filepath: str) -> pn.Column:
+def build_binned_metrics_view(filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> pn.Column:
     """Build the Binned tab for one session.
 
     Parameters
     ----------
     filepath : str
         Session output directory.
+    run_fields : list of pn.viewable.Viewable, optional
+        Toolbar fields placed first, such as the page's Output Folder dropdown.
 
     Returns
     -------
@@ -131,6 +138,7 @@ def build_binned_metrics_view(filepath: str) -> pn.Column:
         without binned metrics.
     """
     if not binned_metrics_sites(filepath):
-        return pn.Column(pn.pane.Markdown("_No binned metrics in this session._"))
+        message = pn.pane.Markdown("_No binned metrics in this session._")
+        return plot_page(fields=list(run_fields), body=[message]) if run_fields else pn.Column(message)
 
-    return BinnedMetricsView(filepath).widget
+    return BinnedMetricsView(filepath, run_fields=run_fields).widget

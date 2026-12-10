@@ -128,8 +128,9 @@ To run both at once, each with its own parameters, assign the parameters to each
 ## Compare the two runs
 
 Select **both** runs under **Existing Runs (Steps 2–5)**, then click **Open
-Visualization**. GuPPy opens one Visualization tab listing both runs in its **Output Folder**
-dropdown. Choosing the other run there shows its dashboard on the same tab, event and view.
+Visualization**. GuPPy opens one Visualization tab whose **Output Folder** dropdown, first in
+each dashboard tab's toolbar, lists both runs. Choosing the other run there shows its dashboard on the same tab,
+event and view.
 
 Selecting two runs whose saved parameters differ shows the notification "Selected output
 runs have different saved parameters; the form was left unchanged." That is expected here:

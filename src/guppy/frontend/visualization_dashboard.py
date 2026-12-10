@@ -92,6 +92,9 @@ class VisualizationDashboard:
         of the metric selector the PSTH and Heat Map tabs each carry.
     trailing_tabs : list of (str, panel.viewable.Viewable), optional
         Named tabs placed after the dashboard's own, such as a view across output folders.
+    folder_field : callable, optional
+        Returns a new toolbar field for choosing the output folder, which leads the toolbar of each of the
+        dashboard's own tabs.
     """
 
     def __init__(
@@ -104,6 +107,7 @@ class VisualizationDashboard:
         metric: str | None,
         available_metrics: list[str],
         trailing_tabs: list[tuple[str, pn.viewable.Viewable]] = (),
+        folder_field: Callable[[], pn.viewable.Viewable] | None = None,
     ) -> None:
         self.filepath = filepath
         self.plotter = plotter
@@ -111,9 +115,10 @@ class VisualizationDashboard:
         self.events = events
         self.metric = metric
         self.available_metrics = available_metrics
-        self._tonic_tab = build_tonic_results_view(filepath)
-        self._binned_tab = build_binned_metrics_view(filepath)
-        self._covariate_tab = build_covariate_correlation_view(filepath)
+        self._folder_field = folder_field
+        self._tonic_tab = build_tonic_results_view(filepath, run_fields=self._run_fields())
+        self._binned_tab = build_binned_metrics_view(filepath, run_fields=self._run_fields())
+        self._covariate_tab = build_covariate_correlation_view(filepath, run_fields=self._run_fields())
         if plotter is None:
             tabs_by_name = {"Tonic": self._tonic_tab, "Binned": self._binned_tab, "Covariates": self._covariate_tab}
             self._tabs = pn.Tabs(
@@ -126,7 +131,7 @@ class VisualizationDashboard:
 
         self._psth_tab = self._build_psth_tab()
         self._heatmap_tab = self._build_heatmap_tab()
-        self._significance_tab = build_psth_significance_view(filepath)
+        self._significance_tab = build_psth_significance_view(filepath, run_fields=self._run_fields())
         self._tabs = pn.Tabs(
             ("PSTH", self._psth_tab),
             ("Heat Map", self._heatmap_tab),
@@ -140,6 +145,10 @@ class VisualizationDashboard:
             dynamic=True,
             sizing_mode="stretch_width",
         )
+
+    def _run_fields(self) -> list[pn.viewable.Viewable]:
+        """Return the fields that lead a tab's toolbar: a new Output Folder field, when the page offers one."""
+        return [] if self._folder_field is None else [self._folder_field()]
 
     @property
     def tabs(self) -> pn.Tabs:
@@ -361,6 +370,7 @@ class VisualizationDashboard:
             title="Display Settings",
             note="These apply to every plot on this tab.",
             fields=[
+                *self._run_fields(),
                 toolbar_field("Metric", self._metric_control()),
                 toolbar_field(
                     "Saved Width",
@@ -490,6 +500,7 @@ class VisualizationDashboard:
             title="Display Settings",
             note="These apply to the heat map on this tab.",
             fields=[
+                *self._run_fields(),
                 toolbar_field("Metric", self._metric_control()),
                 toolbar_field(
                     "Saved Width",

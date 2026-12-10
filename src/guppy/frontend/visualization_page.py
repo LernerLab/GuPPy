@@ -1,10 +1,10 @@
-"""The Visualization page: one output folder's dashboard at a time, chosen from a dropdown, plus the Across Runs tab."""
+"""The Visualization page: one output folder's dashboard at a time, plus the Across Runs tab."""
 
 import panel as pn
 
 from .across_runs_view import OutputFolder, build_across_runs_view
 from .parameterized_plotter import build_plotter
-from .plot_card import CONTROL_MARGIN, plot_page, run_folder_width, toolbar_field
+from .plot_card import CONTROL_MARGIN, run_folder_width, toolbar_field
 from .visualization_dashboard import VisualizationDashboard
 
 ACROSS_RUNS_TAB = "Across Runs"
@@ -16,9 +16,9 @@ _CARRIED_PLOTTER_SETTINGS = ("event_selector", "event_selector_heatmap", "y")
 class VisualizationPage:
     """Step 5's page over every selected output folder.
 
-    The dashboard of the folder chosen in the Output Folder dropdown is built when it is chosen, so opening the page
-    over a hundred folders reads one folder's results. With PSTH results in two or more folders, an Across Runs tab
-    follows the dashboard's own tabs.
+    With two or more folders, each of the dashboard's own tabs leads its toolbar with an Output Folder dropdown. A
+    folder's dashboard is built when it is chosen, so opening the page over a hundred folders reads one folder's
+    results. With PSTH results in two or more folders, an Across Runs tab follows the dashboard's own tabs.
 
     Parameters
     ----------
@@ -36,19 +36,8 @@ class VisualizationPage:
         self._trailing_tabs = (
             [(ACROSS_RUNS_TAB, build_across_runs_view(output_folders=psth_folders))] if len(psth_folders) >= 2 else []
         )
-        labels = [output_folder.label for output_folder in output_folders]
-        self.folder_select = pn.widgets.Select(
-            options={output_folder.label: output_folder.path for output_folder in output_folders},
-            value=output_folders[0].path,
-            width=run_folder_width(labels=labels),
-            margin=CONTROL_MARGIN,
-        )
-        self._header = plot_page(fields=[toolbar_field("Output Folder", self.folder_select)])
-        self._header.visible = len(output_folders) > 1
         self.dashboard = self._build_dashboard(output_folder=output_folders[0], metric=None)
-        self._watch_tabs()
-        self.layout = pn.Column(self._header, self.dashboard.tabs, sizing_mode="stretch_width")
-        self.folder_select.param.watch(self._on_folder_change, "value")
+        self.layout = pn.Column(self.dashboard.tabs, sizing_mode="stretch_width")
 
     @property
     def name(self) -> str:
@@ -58,8 +47,25 @@ class VisualizationPage:
             return output_folder.label
         return f"{len(self.output_folders)} Output Folders"
 
+    def _folder_field(self) -> pn.Column:
+        """Return an Output Folder toolbar field showing the current folder; choosing another shows its dashboard.
+
+        Each tab holds its own dropdown. Choosing a folder rebuilds every tab, so the dropdowns never need syncing.
+        """
+        labels = [output_folder.label for output_folder in self.output_folders.values()]
+        select = pn.widgets.Select(
+            options={output_folder.label: output_folder.path for output_folder in self.output_folders.values()},
+            value=self.dashboard_path,
+            width=run_folder_width(labels=labels),
+            margin=CONTROL_MARGIN,
+        )
+        select.param.watch(lambda event: self.choose_folder(path=event.new), "value")
+        return toolbar_field("Output Folder", select)
+
     def _build_dashboard(self, *, output_folder: OutputFolder, metric: str | None) -> VisualizationDashboard:
         """Build one folder's dashboard, on ``metric`` when the folder has it, else on its first metric."""
+        self.dashboard_path = output_folder.path
+        folder_field = self._folder_field if len(self.output_folders) > 1 else None
         if not output_folder.available_metrics:
             return VisualizationDashboard(
                 filepath=output_folder.path,
@@ -69,6 +75,7 @@ class VisualizationPage:
                 metric=None,
                 available_metrics=[],
                 trailing_tabs=self._trailing_tabs,
+                folder_field=folder_field,
             )
         metric = metric if metric in output_folder.available_metrics else output_folder.available_metrics[0]
         plotter = build_plotter(
@@ -86,25 +93,21 @@ class VisualizationPage:
             metric=metric,
             available_metrics=output_folder.available_metrics,
             trailing_tabs=self._trailing_tabs,
+            folder_field=folder_field,
         )
 
-    def _watch_tabs(self) -> None:
-        # The dropdown chooses what the dashboard's own tabs show, so it stands aside on the Across Runs tab.
-        tabs = self.dashboard.tabs
+    def choose_folder(self, *, path: str) -> None:
+        """Show a folder's dashboard on the tab, metric, event and view the last one was showing.
 
-        def on_active(event: object) -> None:
-            self._header.visible = (
-                len(self.output_folders) > 1 and self.dashboard.tab_names[event.new] != ACROSS_RUNS_TAB
-            )
-
-        tabs.param.watch(on_active, "active")
-
-    def _on_folder_change(self, event: object) -> None:
-        """Show the newly chosen folder's dashboard on the tab, event and view the last one was showing."""
+        Parameters
+        ----------
+        path : str
+            One of the page's output folders.
+        """
         previous = self.dashboard
         active_name = previous.tab_names[previous.tabs.active]
         self.layout.loading = True
-        self.dashboard = self._build_dashboard(output_folder=self.output_folders[event.new], metric=previous.metric)
+        self.dashboard = self._build_dashboard(output_folder=self.output_folders[path], metric=previous.metric)
         if previous.plotter is not None and self.dashboard.plotter is not None:
             for name in _CARRIED_PLOTTER_SETTINGS:
                 value = getattr(previous.plotter, name)
@@ -113,6 +116,5 @@ class VisualizationPage:
         tabs = self.dashboard.tabs
         if active_name in self.dashboard.tab_names:
             tabs.active = self.dashboard.tab_names.index(active_name)
-        self._watch_tabs()
-        self.layout[1] = tabs
+        self.layout[0] = tabs
         self.layout.loading = False

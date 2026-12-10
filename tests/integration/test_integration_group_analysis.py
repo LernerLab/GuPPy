@@ -224,7 +224,7 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
     )
 
     # The page offers each selected session run and the group; choosing the group builds its dashboard.
-    page.folder_select.value = str(average_directory)
+    page.choose_folder(path=str(average_directory))
     assert page.dashboard.basename == average_directory.name
     plotter = page.dashboard.plotter
     heatmap_events = list(plotter.param.event_selector_heatmap.objects)

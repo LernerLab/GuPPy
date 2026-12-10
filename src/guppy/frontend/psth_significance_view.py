@@ -102,8 +102,9 @@ class PsthSignificanceView:
         Output directory holding a ``psth_significance_output/`` subdirectory.
     """
 
-    def __init__(self, filepath: str) -> None:
+    def __init__(self, filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> None:
         self.filepath = filepath
+        self.run_fields = list(run_fields)
         self.results_path = Path(filepath) / PSTH_SIGNIFICANCE_DIRNAME
         self.comparisons = significance_comparisons(filepath)
 
@@ -149,18 +150,20 @@ class PsthSignificanceView:
         """The composed selector, caption and plot."""
         return plot_page(
             note="Where a PSTH, or the difference of two, departs from zero.",
-            fields=[toolbar_field("Comparison", self.comparison_select)],
+            fields=[*self.run_fields, toolbar_field("Comparison", self.comparison_select)],
             body=[self.caption, self.plot_pane],
         )
 
 
-def build_psth_significance_view(filepath: str) -> pn.Column:
+def build_psth_significance_view(filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> pn.Column:
     """Build the Significance tab for one output directory.
 
     Parameters
     ----------
     filepath : str
         Output directory: a session run folder or a group folder.
+    run_fields : list of pn.viewable.Viewable, optional
+        Toolbar fields placed first, such as the page's Output Folder dropdown.
 
     Returns
     -------
@@ -169,6 +172,7 @@ def build_psth_significance_view(filepath: str) -> pn.Column:
         significance testing.
     """
     if not significance_comparisons(filepath):
-        return pn.Column(pn.pane.Markdown("_No PSTH significance results in this session._"))
+        message = pn.pane.Markdown("_No PSTH significance results in this session._")
+        return plot_page(fields=list(run_fields), body=[message]) if run_fields else pn.Column(message)
 
-    return PsthSignificanceView(filepath).widget
+    return PsthSignificanceView(filepath, run_fields=run_fields).widget

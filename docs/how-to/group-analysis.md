@@ -68,8 +68,8 @@ definition survives the rebuild.
 
 A group folder behaves like any other run folder in the visualizer, so there is no mode
 to switch on and nothing to select a second time. Click **Open Visualization** in the sidebar.
-Every selected run and group is listed in the **Output Folder** dropdown at the top of the page
-that opens, and the dashboard below it shows whichever one is chosen.
+Every selected run and group is listed in the **Output Folder** dropdown that opens the toolbar
+of each dashboard tab, and the dashboard shows whichever one is chosen.
 
 You can visualize a group on its own. Step 5 accepts an empty individual selection as long as a
 group is ticked, so you can leave Output Folder Selection alone and open only the groups.
