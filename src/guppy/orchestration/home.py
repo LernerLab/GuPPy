@@ -287,6 +287,7 @@ def build_homepage(
                     input_root_folder=inputParameters["input_root_folder"],
                     output_root_folder=inputParameters["output_root_folder"],
                     session_folders=list(inputParameters["session_folders"]),
+                    selected_runs=inputParameters["selected_runs"],
                     compare_by=parameter_form.compare_by,
                 )
             )

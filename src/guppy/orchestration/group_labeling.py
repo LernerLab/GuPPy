@@ -19,6 +19,7 @@ def orchestrate_group_labeling_page(
     input_root_folder: str,
     output_root_folder: str,
     session_folders: list[str],
+    selected_runs: dict[str, list[str]],
     compare_by: pn.widgets.Select,
 ) -> GroupLabelingPage:
     """Offer the Label Groups page for a project.
@@ -31,6 +32,8 @@ def orchestrate_group_labeling_page(
         The project's output root folder.
     session_folders : list of str
         The session folders selected on the homepage, which the table gains rows for.
+    selected_runs : dict of str to list of str
+        The run names selected on the homepage for each session folder.
     compare_by : panel.widgets.Select
         The homepage's Compare By choice, shown on the page.
 
@@ -43,6 +46,7 @@ def orchestrate_group_labeling_page(
         input_root_folder=input_root_folder,
         output_root_folder=output_root_folder,
         session_folders=session_folders,
+        selected_runs=selected_runs,
         compare_by=compare_by,
     )
     page_links.offer_template(name="Label Groups", template=page.build_template())

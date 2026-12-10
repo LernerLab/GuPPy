@@ -50,8 +50,9 @@ export function render({ model, el }) {
     }
     const headers = worksheet.getHeaders(true)
     const chosen = headers.indexOf(model.chosen_column)
+    // The first column names the rows, so it is the one column the table cannot be grouped by.
     worksheet.headers.forEach((heading, index) => {
-      if (isFixed(index)) {
+      if (index === 0) {
         return
       }
       let toggle = heading.querySelector(".guppy-group-toggle")
@@ -60,17 +61,22 @@ export function render({ model, el }) {
         toggle.className = "guppy-group-toggle"
         toggle.innerHTML = GROUP_ICON
         toggle.addEventListener("mousedown", (event) => event.stopPropagation())
+        toggle.addEventListener("mouseenter", () => showTooltip(toggle))
+        toggle.addEventListener("mouseleave", () => tooltip.remove())
         toggle.addEventListener("click", (event) => {
           event.stopPropagation()
           const name = worksheet.getHeader(heading.dataset.x)
           model.chosen_column = model.chosen_column === name ? "" : name
+          tooltip.remove()
         })
         heading.appendChild(toggle)
       }
       const isChosen = index === chosen
       heading.classList.toggle("guppy-chosen", isChosen)
       heading.dataset.note = isChosen ? model.chosen_column_note : ""
-      toggle.title = isChosen ? "Grouped by this column; click to stop" : "Group by this column"
+      toggle.dataset.tooltip = isChosen
+        ? "Grouped by this column. Click to stop grouping."
+        : "Group by this column: Group Analysis makes one group for each value in it."
     })
     const flagged = new Set(model.flagged_rows)
     container.querySelectorAll("tbody td[data-x]").forEach((cell) => {
@@ -78,6 +84,25 @@ export function render({ model, el }) {
       cell.classList.toggle("guppy-flagged", isFlagged)
       cell.title = isFlagged ? "Group Analysis needs a value here" : ""
     })
+  }
+
+  // New columns go after the read-only ones, so only the last of those offers inserting one.
+  function isLastFixedInsertAfter(column, item) {
+    return item.title === "Insert a new column after" && Number(column) === model.read_only_columns - 1
+  }
+
+  const tooltip = document.createElement("div")
+  tooltip.className = "guppy-tooltip"
+
+  // Shown under the toggle at once, kept inside the grid when the toggle is at its right edge.
+  function showTooltip(toggle) {
+    tooltip.textContent = toggle.dataset.tooltip
+    container.appendChild(tooltip)
+    const bounds = container.getBoundingClientRect()
+    const anchor = toggle.getBoundingClientRect()
+    const left = Math.min(anchor.left - bounds.left - 12, bounds.width - tooltip.offsetWidth - 8)
+    tooltip.style.left = `${Math.max(left, 0)}px`
+    tooltip.style.top = `${anchor.bottom - bounds.top + 6}px`
   }
 
   function isFixed(column) {
@@ -157,7 +182,7 @@ export function render({ model, el }) {
   function menu(instance, column, row, event, items) {
     return items
       .filter((item) => MENU_ITEMS.has((item.title || "").replace(/\.+$/, "")))
-      .filter((item) => !(isFixed(column) && /column/.test(item.title) && item.title !== "Insert a new column after"))
+      .filter((item) => !(isFixed(column) && /column/.test(item.title) && !isLastFixedInsertAfter(column, item)))
       .map((item) => (item.title === "Rename this column" ? { ...item, onclick: () => nameColumn(column, false) } : item))
   }
 
@@ -180,7 +205,7 @@ export function render({ model, el }) {
             title: title,
             type: "text",
             align: "left",
-            width: index < model.read_only_columns ? model.read_only_width : COLUMN_WIDTH,
+            width: index === 0 ? model.first_column_width : COLUMN_WIDTH,
             readOnly: index < model.read_only_columns,
           })),
           tableOverflow: true,
@@ -233,17 +258,27 @@ export function render({ model, el }) {
       nameColumn(heading.dataset.x, false)
     }
   })
-  // With whole rows or columns selected, Delete clears their cells, as in other spreadsheets,
-  // instead of asking to delete them.
+  // Keys behave as in other spreadsheets. With whole rows or columns selected, Delete clears their cells
+  // instead of asking to delete them, and Enter or F2 opens the selected cell for editing.
   // The grid reads keys on the document, so this listener sits there too, ahead of it.
-  function clearInsteadOfDeleting(event) {
-    if ((event.key === "Delete" || event.key === "Backspace") && jspreadsheet.current === worksheet && !worksheet.edition) {
+  function handleKeys(event) {
+    if (jspreadsheet.current !== worksheet || worksheet.edition) {
+      return
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
       worksheet.selectedRow = null
       worksheet.selectedHeader = null
+    } else if ((event.key === "Enter" || event.key === "F2") && worksheet.selectedCell) {
+      const [column, row] = worksheet.selectedCell.map(Number)
+      if (!worksheet.isReadOnly(column, row)) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        worksheet.openEditor(worksheet.records[row][column].element, false)
+      }
     }
   }
-  document.addEventListener("keydown", clearInsteadOfDeleting, true)
-  model.on("remove", () => document.removeEventListener("keydown", clearInsteadOfDeleting, true))
+  document.addEventListener("keydown", handleKeys, true)
+  model.on("remove", () => document.removeEventListener("keydown", handleKeys, true))
 
   build()
   model.on("table", () => {

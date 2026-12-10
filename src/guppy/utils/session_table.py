@@ -22,6 +22,9 @@ SESSION_TABLE_FILENAME = "guppy_session_table.csv"
 
 # The one column GuPPy manages. Every other column belongs to the user.
 SESSION_COLUMN = "session"
+# Groups can be made by each session's selected run names, offered beside the table's columns under this name,
+# so no column of the table may take it.
+RUN_NAME_COLUMN = "run name"
 
 
 def session_table_path(*, output_root_folder: str) -> str:
@@ -87,6 +90,11 @@ def _validate_session_table(*, table: pd.DataFrame, source: str) -> None:
         raise ValueError(
             f"The session table {source} has no {SESSION_COLUMN!r} column; its columns are {columns}. "
             f"Add a {SESSION_COLUMN!r} column naming each session folder by its path below the input root folder."
+        )
+    if RUN_NAME_COLUMN in columns:
+        raise ValueError(
+            f"The session table {source} has a {RUN_NAME_COLUMN!r} column, a name GuPPy keeps for grouping by "
+            "run name. Rename the column."
         )
     if any(not str(column).strip() for column in columns):
         raise ValueError(f"The session table {source} has a column with no name. Name every column.")

@@ -55,10 +55,10 @@ def input_parameters(project):
 class TestCompareByColumns:
     def test_lists_user_columns(self, project):
         _, output_root_folder = project
-        assert compare_by_columns(output_root_folder=str(output_root_folder)) == ["subject", "sex", "drug"]
+        assert compare_by_columns(output_root_folder=str(output_root_folder)) == ["run name", "subject", "sex", "drug"]
 
     def test_no_table(self, tmp_path):
-        assert compare_by_columns(output_root_folder=str(tmp_path)) == []
+        assert compare_by_columns(output_root_folder=str(tmp_path)) == ["run name"]
 
 
 class TestSessionValues:
@@ -136,8 +136,51 @@ class TestDefineGroups:
         second_run.mkdir()
         (second_run / "storesList.csv").touch()
         input_parameters["selected_runs"][input_parameters["session_folders"][0]] = ["1", "2"]
-        with pytest.raises(ValueError, match="has 2 selected runs, but a group takes one run from each session"):
+        with pytest.raises(
+            ValueError, match="has 2 selected runs, but a group made by a session-table column takes one run"
+        ):
             define_groups(inputParameters=input_parameters)
+
+
+class TestDefineGroupsByRunName:
+    @pytest.fixture
+    def two_runs_each(self, input_parameters, tmp_path):
+        """Every session also holds a run ``2``; the first session has only run ``1`` selected."""
+        for session in SESSIONS:
+            run_folder = tmp_path / "output" / session / "output_2"
+            run_folder.mkdir()
+            (run_folder / "storesList.csv").touch()
+        session_folders = input_parameters["session_folders"]
+        input_parameters["compare_by"] = "run name"
+        input_parameters["selected_runs"] = {
+            session_folders[0]: ["1"],
+            session_folders[1]: ["1", "2"],
+            session_folders[2]: ["2", "1"],
+        }
+        return input_parameters
+
+    def test_makes_one_group_per_run_name(self, two_runs_each, tmp_path):
+        groups = define_groups(inputParameters=two_runs_each)
+        output = tmp_path / "output"
+        assert groups == {
+            str(output / "groups/run name/1_group"): [
+                str(output / "mouse1/day1/output_1"),
+                str(output / "mouse1/day2/output_1"),
+                str(output / "mouse2/day1/output_1"),
+            ],
+            str(output / "groups/run name/2_group"): [
+                str(output / "mouse1/day2/output_2"),
+                str(output / "mouse2/day1/output_2"),
+            ],
+        }
+
+    def test_needs_no_session_table(self, two_runs_each, tmp_path):
+        (tmp_path / "output" / "guppy_session_table.csv").unlink()
+        groups = define_groups(inputParameters=two_runs_each)
+        assert list(groups) == [
+            str(tmp_path / "output/groups/run name/1_group"),
+            str(tmp_path / "output/groups/run name/2_group"),
+        ]
 
 
 class TestComparedGroupFolders:

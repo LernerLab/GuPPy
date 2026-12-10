@@ -30,7 +30,7 @@ Three further directories can appear:
 | `psth_significance_output/` | inside a run or group folder | Step 4 and Group Analysis, when **Compute PSTH Significance?** is enabled |
 | `<value>_group/` | in `groups/<column>/` under the output root folder | the Group Analysis step |
 
-A group directory is not inside any session folder. Group Analysis creates one for each value of the session-table column chosen in **Compare By**, in `groups/<column>/` under the output root folder.
+A group directory is not inside any session folder. Group Analysis creates one for each value of the session-table column chosen in **Compare By**, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
 
 One file sits directly in the `output_root_folder`:
 

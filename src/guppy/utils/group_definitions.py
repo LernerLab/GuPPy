@@ -1,8 +1,9 @@
-"""Groups defined by a column of the project's session table.
+"""Groups defined by a column of the project's session table, or by run name.
 
 Choosing a "compare by" column splits the selected sessions by their value in that column: the
 sessions sharing a value form one group, named after the value. Each group's members are the
-selected runs of its sessions. The groups of one column are written side by side under
+selected runs of its sessions. Comparing by run name instead makes one group per selected run name,
+holding each selected session's run of that name. The groups of one column are written side by side under
 ``<output root>/groups/<column>/<value>_group``, so groups made from different columns never
 collide.
 """
@@ -10,6 +11,7 @@ collide.
 from pathlib import Path
 
 from .session_table import (
+    RUN_NAME_COLUMN,
     SESSION_COLUMN,
     read_session_table,
     session_key,
@@ -18,6 +20,7 @@ from .session_table import (
 from .utils import (
     discover_group_folders,
     group_folder_for_group,
+    parse_run_name,
     select_run_folders,
     validate_group_name,
 )
@@ -26,7 +29,7 @@ GROUPS_FOLDER_NAME = "groups"
 
 
 def compare_by_columns(*, output_root_folder: str) -> list[str]:
-    """Return the session-table columns a group comparison can be made by.
+    """Return what a group comparison can be made by: run name, then the session table's columns.
 
     Parameters
     ----------
@@ -36,12 +39,13 @@ def compare_by_columns(*, output_root_folder: str) -> list[str]:
     Returns
     -------
     list of str
-        The table's user columns in file order; empty when the project has no session table.
+        ``"run name"`` followed by the table's user columns in file order, or ``"run name"`` alone
+        when the project has no session table.
     """
     if not Path(session_table_path(output_root_folder=output_root_folder)).exists():
-        return []
+        return [RUN_NAME_COLUMN]
     table = read_session_table(output_root_folder=output_root_folder)
-    return [column for column in table.columns if column != SESSION_COLUMN]
+    return [RUN_NAME_COLUMN] + [column for column in table.columns if column != SESSION_COLUMN]
 
 
 def compare_by_folder(*, output_root_folder: str, compare_by: str) -> str:
@@ -107,7 +111,7 @@ def session_values(
 
 
 def define_groups(*, inputParameters: dict[str, object]) -> dict[str, list[str]]:
-    """Split the selected sessions' runs into groups by their value in the compare-by column.
+    """Split the selected runs into groups by their sessions' value in the compare-by column, or by run name.
 
     Parameters
     ----------
@@ -125,20 +129,51 @@ def define_groups(*, inputParameters: dict[str, object]) -> dict[str, list[str]]
     ------
     ValueError
         If ``compare_by`` is not a column of the session table, if a selected session is missing
-        from the table or has no value in the column, if a value is not a usable group name, or
-        if a session does not have exactly one selected run.
+        from the table or has no value in the column, if a value is not a usable group name, or,
+        when comparing by a column, if a session does not have exactly one selected run.
     """
     compare_by = inputParameters["compare_by"]
-    input_root_folder = inputParameters["input_root_folder"]
-    output_root_folder = inputParameters["output_root_folder"]
     session_folders = list(inputParameters["session_folders"])
+    if compare_by == RUN_NAME_COLUMN:
+        members_by_value = _members_by_run_name(session_folders=session_folders, inputParameters=inputParameters)
+    else:
+        members_by_value = _members_by_column_value(session_folders=session_folders, inputParameters=inputParameters)
+
+    for value in sorted(members_by_value):
+        # The value names the group's folder, so it must be a usable group name.
+        try:
+            validate_group_name(value)
+        except ValueError as error:
+            raise ValueError(
+                f"The {compare_by!r} value {value!r} cannot name a group folder: {error} "
+                "Change the value in the session table, or compare by another column."
+            ) from error
+
+    destination_directory = compare_by_folder(
+        output_root_folder=inputParameters["output_root_folder"], compare_by=compare_by
+    )
+    return {
+        group_folder_for_group(destination_directory=destination_directory, group_name=value): members_by_value[value]
+        for value in sorted(members_by_value, key=str.casefold)
+    }
+
+
+def _members_by_run_name(*, session_folders: list[str], inputParameters: dict[str, object]) -> dict[str, list[str]]:
+    members_by_value: dict[str, list[str]] = {}
+    for session_folder in session_folders:
+        for run_folder in select_run_folders(session_folder, inputParameters=inputParameters):
+            members_by_value.setdefault(parse_run_name(run_folder), []).append(run_folder)
+    return members_by_value
+
+
+def _members_by_column_value(*, session_folders: list[str], inputParameters: dict[str, object]) -> dict[str, list[str]]:
+    compare_by = inputParameters["compare_by"]
     values = session_values(
         session_folders=session_folders,
         compare_by=compare_by,
-        input_root_folder=input_root_folder,
-        output_root_folder=output_root_folder,
+        input_root_folder=inputParameters["input_root_folder"],
+        output_root_folder=inputParameters["output_root_folder"],
     )
-
     unlisted = [session for session, value in values.items() if value is None]
     if unlisted:
         raise ValueError(
@@ -151,31 +186,17 @@ def define_groups(*, inputParameters: dict[str, object]) -> dict[str, list[str]]
             f"These selected sessions have no value in the session table's {compare_by!r} column: {unvalued}. "
             "Fill in their values, or deselect them before running Group Analysis."
         )
-    for value in sorted(set(values.values())):
-        # The value names the group's folder, so it must be a usable group name.
-        try:
-            validate_group_name(value)
-        except ValueError as error:
-            raise ValueError(
-                f"The session table's {compare_by!r} value {value!r} cannot name a group folder: {error} "
-                "Change the value in the session table."
-            ) from error
-
-    destination_directory = compare_by_folder(output_root_folder=output_root_folder, compare_by=compare_by)
-    groups: dict[str, list[str]] = {}
-    for value in sorted(set(values.values()), key=str.casefold):
-        group_folder = group_folder_for_group(destination_directory=destination_directory, group_name=value)
-        groups[group_folder] = []
+    members_by_value: dict[str, list[str]] = {}
     for session_folder, value in values.items():
         run_folders = select_run_folders(session_folder, inputParameters=inputParameters)
         if len(run_folders) != 1:
             raise ValueError(
-                f"Session {session_folder!r} has {len(run_folders)} selected runs, but a group takes one run "
-                "from each session. Select a single run for this session in the Output Folder Selection card."
+                f"Session {session_folder!r} has {len(run_folders)} selected runs, but a group made by a session-table "
+                "column takes one run from each session. Select a single run for this session in the Output Folder "
+                "Selection card, or compare by run name."
             )
-        group_folder = group_folder_for_group(destination_directory=destination_directory, group_name=value)
-        groups[group_folder].append(run_folders[0])
-    return groups
+        members_by_value.setdefault(value, []).append(run_folders[0])
+    return members_by_value
 
 
 def compared_group_folders(*, compare_by: str | None, output_root_folder: str) -> list[str]:

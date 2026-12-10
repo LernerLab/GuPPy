@@ -283,9 +283,9 @@ On the Label Groups page, opened from the sidebar. Picks the session-table colum
 
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
-| Compare By | Session-table column whose values split the selected sessions into groups. | string | None | `None`, or any column of `guppy_session_table.csv` other than `session` |
+| Compare By | Session-table column whose values split the selected sessions into groups, or `run name`. | string | None | `None`, `run name`, or any column of `guppy_session_table.csv` other than `session` |
 
-The Group Analysis step averages the selected sessions sharing a value of **Compare By** into `groups/<column>/<value>_group/` under the output root folder, and Step 5 opens the groups written for the chosen column alongside any selected session runs. The page lists the groups the current selection makes. Its use is covered in [Average results across sessions](../how-to/group-analysis.md). This is a UI selection, not a saved analysis parameter, so it has no internal name in the index below.
+The Group Analysis step averages the selected sessions sharing a value of **Compare By** into `groups/<column>/<value>_group/` under the output root folder, and Step 5 opens the groups written for the chosen column alongside any selected session runs. Choosing `run name` makes one group per selected run name instead, in `groups/run name/<run name>_group/`. It is chosen from the group icon in a column's heading on the Label Groups page, which shows how many groups the current selection makes. Its use is covered in [Average results across sessions](../how-to/group-analysis.md). This is a UI selection, not a saved analysis parameter, so it has no internal name in the index below.
 
 ---
 

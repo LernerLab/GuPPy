@@ -37,17 +37,25 @@ page is closed.
 
 ## Make groups from a column
 
-5. Under Groups on the same page, choose the column in **Compare By**. Below it, the page lists the
-   groups the selected sessions make and how many sessions each holds, and names any selected
-   session with no value in that column.
+5. Click the group icon in the heading of the column to compare by. The heading shows how many
+   groups the selected sessions make, and any selected session with no value in that column is
+   highlighted.
 
 Every selected session needs a value. A value names its group's folder, so it may not contain path
 separators, `..`, `_output_` or `_group`.
 
+## Make groups from run names
+
+To compare runs of the same sessions, such as two parameter sets, click the group icon in the
+**run name** heading instead. The column lists each session's runs selected in the Output Folder
+Selection card. Group Analysis makes one group for each run name, holding every selected session's
+run of that name, and writes it to `groups/run name/<run name>_group/`.
+
 ## Run Group Analysis
 
-6. In the Output Folder Selection card, select one run for each session. A group takes one run from
-   each session, so a session with two runs selected stops the step with a message naming it.
+6. In the Output Folder Selection card, select one run for each session. A group made from a column
+   takes one run from each session, so a session with two runs selected stops the step with a
+   message naming it.
 7. Click **Group Analysis** in the sidebar.
 
 Each group is written to `groups/<column>/<value>_group/` under the output root folder, so groups

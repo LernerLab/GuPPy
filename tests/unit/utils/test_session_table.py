@@ -153,6 +153,13 @@ class TestWriteSessionTable:
             write_session_table(output_root_folder=str(output_root), table=table)
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\na\n"
 
+    def test_refuses_a_run_name_column(self, output_root):
+        output_root.mkdir()
+        table = pd.DataFrame({"session": ["a"], "run name": ["1"]})
+
+        with pytest.raises(ValueError, match="has a 'run name' column, a name GuPPy keeps for grouping by run name"):
+            write_session_table(output_root_folder=str(output_root), table=table)
+
 
 def test_add_sessions_appends_only_unlisted_sessions_sorted():
     table = pd.DataFrame({"session": ["b"], "subject": ["mouse1"]})

@@ -28,7 +28,7 @@ from guppy.testing.api import (
 from guppy.testing.covariate_session import RECORDING_SITE as COVARIATE_RECORDING_SITE
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
-from guppy.utils.utils import output_label_under, parse_run_name
+from guppy.utils.utils import output_label_under, parse_run_name, run_folder_for_run
 from guppy_test_data import STUBBED_TESTING_DATA
 
 SESSION_SUBDIRS = [
@@ -339,6 +339,35 @@ def test_group_analysis_makes_one_group_per_value(processed_sessions):
             "mean",
             "err",
         ]
+
+
+def test_group_analysis_by_run_name_makes_one_group_per_run(copied_sessions):
+    """Comparing by run name groups each session's run of the same name, with no session table."""
+    base_dir, selected_folders = copied_sessions
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL, run_name="1")
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL, run_name="2")
+    selected_runs = {folder: ["1", "2"] for folder in selected_folders}
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    step4(**common_kwargs, selected_runs=selected_runs)
+
+    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by="run name")
+
+    for run_name in ["1", "2"]:
+        group_folder = _group_folder(base_dir=base_dir, column="run name", group_name=run_name)
+        with (group_folder / "group_members.json").open() as manifest_file:
+            assert json.load(manifest_file) == {
+                "member_run_folders": [
+                    run_folder_for_run(
+                        folder,
+                        run_name,
+                        output_root_folder=default_output_root_folder(base_dir=base_dir),
+                        input_root_folder=base_dir,
+                    )
+                    for folder in selected_folders
+                ]
+            }
 
 
 # The covariate sample session runs 600 s; one epoch in each half.

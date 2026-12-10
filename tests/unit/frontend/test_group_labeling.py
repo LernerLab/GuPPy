@@ -28,22 +28,30 @@ def compare_by(panel_extension):
 
 
 @pytest.fixture
-def page(input_root, output_root, session_folders, compare_by):
+def selected_runs(session_folders):
+    """Run ``1`` of the first session and runs ``1`` and ``2`` of the second; none of the third."""
+    return {session_folders[0]: ["1"], session_folders[1]: ["1", "2"]}
+
+
+@pytest.fixture
+def page(input_root, output_root, session_folders, selected_runs, compare_by):
     return GroupLabelingPage(
         input_root_folder=str(input_root),
         output_root_folder=str(output_root),
         session_folders=session_folders,
+        selected_runs=selected_runs,
         compare_by=compare_by,
     )
 
 
 SESSIONS = ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
+RUN_NAMES = ["1", "1, 2", ""]
 
 
 def grid_table(**columns: list[str]) -> dict:
-    """The grid's contents with the three sessions and the given columns, as the browser sends them."""
-    headers = ["session", *columns]
-    rows = [[session, *(values[i] for values in columns.values())] for i, session in enumerate(SESSIONS)]
+    """The grid's contents with the three sessions, their run names and the given columns, as the browser sends them."""
+    headers = ["session", "run name", *columns]
+    rows = [[session, RUN_NAMES[i], *(values[i] for values in columns.values())] for i, session in enumerate(SESSIONS)]
     return {"headers": headers, "rows": rows}
 
 
@@ -52,12 +60,12 @@ class TestGroupLabelingPage:
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
         assert list(page.table["session"]) == SESSIONS
 
-    def test_grid_shows_the_table_with_the_session_column_read_only(self, page):
+    def test_grid_shows_the_sessions_and_their_selected_run_names_read_only(self, page):
         assert page.spreadsheet.table == {
-            "headers": ["session"],
-            "rows": [["mouse1/day1"], ["mouse1/day2"], ["mouse2_day1"]],
+            "headers": ["session", "run name"],
+            "rows": [["mouse1/day1", "1"], ["mouse1/day2", "1, 2"], ["mouse2_day1", ""]],
         }
-        assert page.spreadsheet.read_only_columns == 1
+        assert page.spreadsheet.read_only_columns == 2
 
     def test_column_added_in_the_grid_is_saved(self, page, output_root):
         page.spreadsheet.table = grid_table(subject=["", "", ""])
@@ -92,8 +100,8 @@ class TestGroupLabelingPage:
 
     def test_row_deleted_in_the_grid_is_saved(self, page, output_root):
         page.spreadsheet.table = {
-            "headers": ["session", "subject"],
-            "rows": [["mouse1/day1", "mouse1"], ["mouse2_day1", "mouse2"]],
+            "headers": ["session", "run name", "subject"],
+            "rows": [["mouse1/day1", "1", "mouse1"], ["mouse2_day1", "", "mouse2"]],
         }
 
         expected = pd.DataFrame({"session": ["mouse1/day1", "mouse2_day1"], "subject": ["mouse1", "mouse2"]})
@@ -109,6 +117,7 @@ class TestGroupLabelingPage:
             input_root_folder=str(input_root),
             output_root_folder=str(output_root),
             session_folders=[str(input_root / "mouse3_day1")],
+            selected_runs={},
             compare_by=compare_by,
         )
 
@@ -125,7 +134,12 @@ class TestChosenColumn:
     def test_offers_each_added_column_to_compare_by(self, page, compare_by):
         page.spreadsheet.table = grid_table(subject=["", "", ""], treatment=["", "", ""])
 
-        assert compare_by.options == {"None": "", "subject": "subject", "treatment": "treatment"}
+        assert compare_by.options == {
+            "None": "",
+            "run name": "run name",
+            "subject": "subject",
+            "treatment": "treatment",
+        }
 
     def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_treatment):
         assert page_with_treatment.spreadsheet.chosen_column == ""
@@ -160,6 +174,7 @@ class TestChosenColumn:
             input_root_folder=str(input_root),
             output_root_folder=str(output_root),
             session_folders=[str(input_root / "mouse1" / "day1")],
+            selected_runs={},
             compare_by=compare_by,
         )
 
@@ -173,3 +188,17 @@ class TestChosenColumn:
 
         assert compare_by.value == ""
         assert page_with_treatment.spreadsheet.chosen_column == ""
+
+    def test_grouping_by_run_name_counts_selected_run_names_and_flags_sessions_without_one(self, page, compare_by):
+        page.spreadsheet.chosen_column = "run name"
+
+        assert compare_by.value == "run name"
+        assert page.spreadsheet.chosen_column_note == "2 groups"
+        assert page.spreadsheet.flagged_rows == [2]
+
+    def test_run_names_are_not_saved_in_the_table(self, page, output_root):
+        page.spreadsheet.table = grid_table(subject=["mouse1", "mouse1", "mouse2"])
+
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
+            "session,subject\nmouse1/day1,mouse1\nmouse1/day2,mouse1\nmouse2_day1,mouse2\n"
+        )

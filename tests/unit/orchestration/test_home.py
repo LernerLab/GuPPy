@@ -877,7 +877,7 @@ class TestLabelGroupsHandler:
 
         homepage._hooks["onclickLabelGroups"]()
 
-        assert homepage._widgets["compare_by"].options == {"None": "", "sex": "sex"}
+        assert homepage._widgets["compare_by"].options == {"None": "", "run name": "run name", "sex": "sex"}
 
     def test_compare_by_chosen_on_the_page_reaches_the_input_parameters(self, homepage, tmp_path):
         session = tmp_path / "mouse1" / "day1"
