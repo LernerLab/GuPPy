@@ -6,14 +6,15 @@ where those emissions go. Emitting when nothing is bound is a no-op, so the work
 driven headlessly (``guppy.testing.api``) without side effects.
 
 The sink is a :class:`StepProgress` bound to a :class:`~contextvars.ContextVar` by
-``guppy.orchestration.home`` for the duration of one step run. Only that module binds; only
-the pipeline steps emit.
+``guppy.orchestration.home`` for the duration of one step run. Only that module binds, apart
+from :func:`share` narrowing the binding to part of a step; only the pipeline steps emit.
 """
 
 import functools
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,36 @@ def warn(message: str) -> None:
     step = _current_step.get()
     if step is not None:
         step.warn(message)
+
+
+# Units each share of a step's bar is drawn in, so a share's own fraction survives integer rounding.
+_SHARE_RESOLUTION = 1000
+
+
+@contextmanager
+def share(*, index: int, count: int) -> Iterator[None]:
+    """Give the enclosed work its own progress, drawn as share ``index`` of ``count`` equal shares.
+
+    The enclosed work declares and advances progress as if it were the whole step; the step's
+    bar shows the shares before ``index`` as complete plus the enclosed work's fraction of its
+    own share. Warnings the enclosed work records reach the step.
+    """
+    step = _current_step.get()
+    if step is None:
+        yield
+        return
+
+    part = StepProgress()
+    part.warnings = step.warnings
+    step.total = count * _SHARE_RESOLUTION
+    step.track(
+        lambda: index * _SHARE_RESOLUTION + _SHARE_RESOLUTION * min(part.value, part.total) // max(part.total, 1)
+    )
+    token = _current_step.set(part)
+    try:
+        yield
+    finally:
+        _current_step.reset(token)
 
 
 def step_error_handler(func: object) -> object:
