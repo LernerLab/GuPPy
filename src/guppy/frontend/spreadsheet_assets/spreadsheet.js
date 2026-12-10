@@ -12,8 +12,6 @@ const MENU_ITEMS = new Set([
 ])
 const COLUMN_WIDTH = 160
 const MINIMUM_HEIGHT = 240
-// Room kept below the grid for the page's bottom padding.
-const BOTTOM_MARGIN = 24
 
 export function render({ model, el }) {
   const container = document.createElement("div")
@@ -110,8 +108,15 @@ export function render({ model, el }) {
     if (!worksheet || !container.isConnected) {
       return
     }
+    // The grid scrolls its own rows, so it is shortened by however far it would make the page scroll too.
     const top = worksheet.content.getBoundingClientRect().top
-    worksheet.content.style.maxHeight = `${Math.max(MINIMUM_HEIGHT, window.innerHeight - top - BOTTOM_MARGIN)}px`
+    let height = Math.max(MINIMUM_HEIGHT, window.innerHeight - top)
+    worksheet.content.style.maxHeight = `${height}px`
+    const page = scrollingAncestor()
+    if (page) {
+      height = Math.max(MINIMUM_HEIGHT, height - (page.scrollHeight - page.clientHeight))
+      worksheet.content.style.maxHeight = `${height}px`
+    }
     const count = worksheet.headers.length
     if (resized || count < 2) {
       return
@@ -123,6 +128,18 @@ export function render({ model, el }) {
       worksheet.cols[column].colElement.setAttribute("width", width)
       worksheet.options.columns[column].width = width
     }
+  }
+
+  // The nearest element above the grid that scrolls, looking through the shadow roots Panel draws into.
+  function scrollingAncestor() {
+    let node = el.parentNode || el.getRootNode().host
+    while (node && node !== document) {
+      if (node.nodeType === Node.ELEMENT_NODE && /auto|scroll/.test(getComputedStyle(node).overflowY)) {
+        return node
+      }
+      node = node.parentNode || node.host
+    }
+    return document.scrollingElement
   }
 
   function isFixed(column) {
