@@ -11,11 +11,6 @@ const MENU_ITEMS = new Set([
   "Rename this column",
 ])
 const COLUMN_WIDTH = 160
-// Tabler's "stack-2" icon: the toggle that chooses the column a table is grouped by.
-const GROUP_ICON =
-  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-8 4l8 4l8 -4l-8 -4"/>' +
-  '<path d="M4 12l8 4l8 -4"/><path d="M4 16l8 4l8 -4"/></svg>'
 
 export function render({ model, el }) {
   const container = document.createElement("div")
@@ -42,7 +37,7 @@ export function render({ model, el }) {
     model.table = table
   }
 
-  // Marks the chosen column: its heading's toggle and note, and the flagged rows' cells in it.
+  // Marks the chosen column: its heading's pill, which shows the note, and the flagged rows' cells in it.
   // Everything added to a heading carries no text, since the grid reads a column's name from its heading's text.
   function decorate() {
     if (!worksheet || naming) {
@@ -59,7 +54,6 @@ export function render({ model, el }) {
       if (!toggle) {
         toggle = document.createElement("span")
         toggle.className = "guppy-group-toggle"
-        toggle.innerHTML = GROUP_ICON
         toggle.addEventListener("mousedown", (event) => event.stopPropagation())
         toggle.addEventListener("mouseenter", () => showTooltip(toggle))
         toggle.addEventListener("mouseleave", () => tooltip.remove())
@@ -73,7 +67,7 @@ export function render({ model, el }) {
       }
       const isChosen = index === chosen
       heading.classList.toggle("guppy-chosen", isChosen)
-      heading.dataset.note = isChosen ? model.chosen_column_note : ""
+      toggle.dataset.label = isChosen ? model.chosen_column_note : "Group by"
       toggle.dataset.tooltip = isChosen
         ? "Grouped by this column. Click to stop grouping."
         : "Group by this column: Group Analysis makes one group for each value in it."

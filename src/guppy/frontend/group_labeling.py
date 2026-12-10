@@ -3,7 +3,7 @@
 The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
 the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
 renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
-made. The group toggle in a column's heading makes it the Compare By column, whose values name the groups;
+made. The Group by pill in a column's heading makes it the Compare By column, whose values name the groups;
 the grid shows how many groups it makes and flags the selected sessions with no value in it.
 """
 
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 _INTRODUCTION = (
     "Record the facts about each session that you will compare by, such as the subject, its sex, or the "
-    "treatment, then click the group icon in the heading of the column the groups are made by. Group Analysis "
+    "treatment, then click Group by in the heading of the column the groups are made by. Group Analysis "
     "makes one group for each value in that column; grouping by run name makes one group for each run name "
     f"selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
     "where a spreadsheet program can also edit it while this page is closed."

@@ -37,7 +37,7 @@ page is closed.
 
 ## Make groups from a column
 
-5. Click the group icon in the heading of the column to compare by. The heading shows how many
+5. Click **Group by** in the heading of the column to compare by. It changes to show how many
    groups the selected sessions make, and any selected session with no value in that column is
    highlighted.
 
@@ -46,7 +46,7 @@ separators, `..`, `_output_` or `_group`.
 
 ## Make groups from run names
 
-To compare runs of the same sessions, such as two parameter sets, click the group icon in the
+To compare runs of the same sessions, such as two parameter sets, click **Group by** in the
 **run name** heading instead. The column lists each session's runs selected in the Output Folder
 Selection card. Group Analysis makes one group for each run name, holding every selected session's
 run of that name, and writes it to `groups/run name/<run name>_group/`.

@@ -164,9 +164,10 @@
   color: var(--guppy-ink);
 }
 
-/* Choosing the column the table is grouped by, from a toggle in each heading. */
-.guppy-spreadsheet .jss_worksheet > thead > tr > td:not(:first-child):not(:nth-child(2)) {
-  padding-right: 32px;
+/* Choosing the column the table is grouped by, from a pill in each heading. Its words come from CSS,
+   since the grid reads a column's name from its heading's text. */
+.guppy-spreadsheet .jss_worksheet > thead > tr > td:not(:first-child) {
+  padding-right: 92px;
   text-overflow: ellipsis;
 }
 
@@ -174,42 +175,37 @@
   position: absolute;
   top: 50%;
   right: 8px;
-  display: flex;
-  padding: 2px;
-  border-radius: 4px;
-  color: #adb5bd;
+  padding: 0 8px;
+  border: 1px solid #ced4da;
+  border-radius: 10px;
+  background-color: #ffffff;
+  color: var(--guppy-secondary-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
   transform: translateY(-50%);
 }
 
+.guppy-spreadsheet .guppy-group-toggle::after {
+  content: attr(data-label);
+}
+
 .guppy-spreadsheet .guppy-group-toggle:hover {
-  background-color: rgba(31, 127, 196, 0.12);
+  border-color: var(--guppy-accent);
   color: var(--guppy-accent);
 }
 
 .guppy-spreadsheet .jss_worksheet > thead > tr > td.guppy-chosen {
-  padding-right: 104px;
   background-color: #e7f1f9;
   color: var(--guppy-accent);
 }
 
 .guppy-spreadsheet td.guppy-chosen .guppy-group-toggle {
-  color: var(--guppy-accent);
-}
-
-.guppy-spreadsheet td.guppy-chosen::after {
-  content: attr(data-note);
-  position: absolute;
-  top: 50%;
-  right: 32px;
-  padding: 1px 8px;
-  border-radius: 10px;
+  border-color: var(--guppy-accent);
   background-color: var(--guppy-accent);
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 18px;
-  transform: translateY(-50%);
 }
 
 .guppy-spreadsheet .jss_worksheet > tbody > tr > td.guppy-flagged {

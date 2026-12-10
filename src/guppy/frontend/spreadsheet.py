@@ -28,11 +28,10 @@ class Spreadsheet(JSComponent):
     table_height : int
         Height of the scrolling grid, in pixels.
     chosen_column : str
-        The column chosen from the group toggle in its heading, or ``""`` for none. Every column but
-        the first has the toggle. Clicking a
-        heading's toggle chooses its column, and clicking it again clears the choice.
+        The column chosen with the Group by pill in its heading, or ``""`` for none. Every column but
+        the first has the pill; clicking it chooses its column, and clicking it again clears the choice.
     chosen_column_note : str
-        Short text shown in the chosen column's heading.
+        Short text the chosen column's pill shows in place of "Group by".
     flagged_rows : list of int
         Positions of the rows whose cell in the chosen column is marked as needing a value.
     """
