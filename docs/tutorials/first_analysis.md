@@ -231,7 +231,7 @@ The visualization step in Step 5 reads these files; you do not need to inspect t
 
 ## Step 5: Visualize the results
 
-Click **Open Visualization** in the sidebar. A Visualization tab opens with the dashboard for this session, organized into tabs. This tutorial uses the first two, **PSTH** and **Heat Map**.
+Click **Open Visualization** in the sidebar. A Visualization tab opens with the dashboard for this session, organized into tabs. This tutorial uses the first two, **PSTH** and **Heat Map**. With several runs selected, an **Output Folder** dropdown at the start of each tab's toolbar picks which run's dashboard is shown, and an **Across Runs** tab draws one event's mean PSTH from every run on one plot.
 
 A **Metric** selector sits in the *Display Settings* card at the top of both tabs. It lists the metrics Step 4 actually computed for this run, so here it offers only `Z-Score`; had you run Step 4 with `Both`, you could switch both tabs between the two without re-running the step. Whichever metric is selected also labels the y axis of every PSTH plot.
 

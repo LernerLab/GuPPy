@@ -6,6 +6,7 @@ import panel as pn
 import pytest
 
 from guppy.analysis.io_utils import PSTH_SIGNIFICANCE_DIRNAME
+from guppy.frontend.plot_card import toolbar_field
 from guppy.frontend.psth_significance_view import (
     PsthSignificanceView,
     build_psth_significance_view,
@@ -178,3 +179,18 @@ class TestBuildPsthSignificanceView:
 
         assert isinstance(result[0], pn.pane.Markdown)
         assert "No PSTH significance results" in result[0].object
+
+    def test_a_leading_field_opens_the_toolbar(self, results_folder, panel_extension):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_psth_significance_view(results_folder, run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+
+    def test_a_leading_field_sits_above_the_empty_state_note(self, tmp_path, panel_extension):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_psth_significance_view(str(tmp_path), run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+        assert len(result.select(pn.pane.Markdown)) == 1
