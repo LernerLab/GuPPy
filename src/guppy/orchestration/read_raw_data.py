@@ -21,6 +21,7 @@ from guppy.orchestration.save_parameters import save_parameters
 from guppy.utils import progress
 from guppy.utils.completed_steps import clear_step_completion, record_step_completion
 from guppy.utils.progress import step_error_handler
+from guppy.utils.session_failures import SessionFailures
 from guppy.utils.stores_list import read_stores_list
 from guppy.utils.utils import load_npm_params, select_run_folders, selected_run_folders
 
@@ -127,14 +128,76 @@ def _build_event_to_extractor(*, folder_path: str, store_array: np.ndarray, inpu
     return event_to_extractor
 
 
+def _plan_session_tasks(*, session_folder: str, inputParameters: dict[str, object]) -> list[tuple]:
+    """Build one session's read tasks, one per (run folder, extractor) pair.
+
+    Parameters
+    ----------
+    session_folder : str
+        Path to the session folder.
+    inputParameters : dict
+        Full pipeline input parameters.
+
+    Returns
+    -------
+    list of tuple
+        ``(extractor, events, run_folder, event_total_samples)`` per task, the arguments of
+        :func:`read_and_save_events_for_extractor`.
+    """
+    tasks = []
+    for run_folder in select_run_folders(session_folder, inputParameters=inputParameters):
+        store_array = _load_stores_list(run_folder)
+        events = np.unique(store_array[0, :])
+        # NPM decomposition params chosen in Step 1 are persisted in the output dir;
+        # merge them so the NPM extractor reproduces the same streams (e.g. split events).
+        effective_parameters = {**inputParameters, **load_npm_params(run_folder)}
+        event_to_extractor = _build_event_to_extractor(
+            folder_path=session_folder,
+            store_array=store_array,
+            inputParameters=effective_parameters,
+        )
+        event_total_samples = {}
+        for event in events:
+            extractor = event_to_extractor.get(event)
+            if extractor is None:
+                available = sorted(event_to_extractor.keys())
+                raise ValueError(
+                    f"Event '{event}' not found in any extractor for folder {session_folder}. "
+                    f"Available events: {available}."
+                )
+            event_total_samples[event] = int(extractor.count_samples(event=event))
+
+        # Group events by extractor instance identity so each task is one
+        # batched read for one (session, extractor) pair. Mixed-modality
+        # sessions (e.g. TDT data + CSV TTL) contribute one task per format.
+        for extractor, grouped_events in _group_events_by_extractor(event_to_extractor, events).items():
+            tasks.append(
+                (
+                    extractor,
+                    grouped_events,
+                    run_folder,
+                    {event: event_total_samples[event] for event in grouped_events},
+                )
+            )
+    return tasks
+
+
 def orchestrate_read_raw_data(inputParameters: dict[str, object]) -> None:
     """Read raw acquisition data for all sessions and save to HDF5.
+
+    A session that fails does not stop the others from being read.
 
     Parameters
     ----------
     inputParameters : dict
         Full pipeline input parameters; uses ``session_folders``, ``numberOfCores``,
         and ``noChannels`` among other keys.
+
+    Raises
+    ------
+    SessionFailureError
+        After every session has been read, when two or more sessions were selected and
+        any of them failed. A single selected session raises its own exception.
     """
     logger.debug("### Reading raw data... ###")
     # Snapshot the parameters being executed into each selected output dir so the
@@ -160,45 +223,15 @@ def orchestrate_read_raw_data(inputParameters: dict[str, object]) -> None:
     # Pre-flight: walk every output folder, build its extractor map, and ask each
     # extractor for the per-event sample count via metadata-only inspection. The
     # resulting per-(session, extractor) tasks feed both the progress-bar
-    # denominator and the worker pool.
-    tasks = []
-    total_samples = 0
-    for filepath in session_folders:
-        for run_folder in select_run_folders(filepath, inputParameters=inputParameters):
-            store_array = _load_stores_list(run_folder)
-            events = np.unique(store_array[0, :])
-            # NPM decomposition params chosen in Step 1 are persisted in the output dir;
-            # merge them so the NPM extractor reproduces the same streams (e.g. split events).
-            effective_parameters = {**inputParameters, **load_npm_params(run_folder)}
-            event_to_extractor = _build_event_to_extractor(
-                folder_path=filepath,
-                store_array=store_array,
-                inputParameters=effective_parameters,
-            )
-            event_total_samples = {}
-            for event in events:
-                extractor = event_to_extractor.get(event)
-                if extractor is None:
-                    available = sorted(event_to_extractor.keys())
-                    raise ValueError(
-                        f"Event '{event}' not found in any extractor for folder {filepath}. "
-                        f"Available events: {available}."
-                    )
-                event_total_samples[event] = int(extractor.count_samples(event=event))
-                total_samples += event_total_samples[event]
-
-            # Group events by extractor instance identity so each task is one
-            # batched read for one (session, extractor) pair. Mixed-modality
-            # sessions (e.g. TDT data + CSV TTL) contribute one task per format.
-            for extractor, grouped_events in _group_events_by_extractor(event_to_extractor, events).items():
-                tasks.append(
-                    (
-                        extractor,
-                        grouped_events,
-                        run_folder,
-                        {event: event_total_samples[event] for event in grouped_events},
-                    )
-                )
+    # denominator and the worker pool. A session that fails here or in its reads is
+    # recorded and the remaining sessions carry on.
+    failures = SessionFailures(step_name="Read Raw Data", session_folders=session_folders)
+    session_tasks = []
+    for session_folder in session_folders:
+        with failures.isolate(session_folder):
+            for task in _plan_session_tasks(session_folder=session_folder, inputParameters=inputParameters):
+                session_tasks.append((session_folder, task))
+    total_samples = sum(sum(task[3].values()) for _, task in session_tasks)
 
     # Bar denominator. Falls back to 1 for the rare degenerate case where no extractor
     # reports samples (all-ndx-events runs).
@@ -220,22 +253,38 @@ def orchestrate_read_raw_data(inputParameters: dict[str, object]) -> None:
         # plumbing (and any test monkeypatches on the extractors) stays in scope.
         base_module._SAMPLES_DONE = samples_done
         try:
-            for extractor, grouped_events, run_folder, event_totals in tasks:
+            for session_folder, task in session_tasks:
+                extractor, grouped_events, run_folder, event_totals = task
                 logger.debug("### Reading raw data for %s event(s) into %s", len(grouped_events), run_folder)
-                read_and_save_events_for_extractor(extractor, grouped_events, run_folder, event_totals)
+                with failures.isolate(session_folder):
+                    read_and_save_events_for_extractor(extractor, grouped_events, run_folder, event_totals)
         finally:
             base_module._SAMPLES_DONE = None
     else:
         with spawn_context.Pool(numProcesses, initializer=_pool_initializer, initargs=(samples_done,)) as pool:
-            pool.starmap(read_and_save_events_for_extractor, tasks)
+            # One async result per task, so a failed read is collected against its own session.
+            pending = [
+                (session_folder, pool.apply_async(read_and_save_events_for_extractor, task))
+                for session_folder, task in session_tasks
+            ]
+            for session_folder, result in pending:
+                with failures.isolate(session_folder):
+                    result.get()
             # Close and join before leaving the block. The context manager's __exit__ calls
             # terminate(), which signals every worker and then blocks in waitpid() until it is
             # gone; a worker that is slow to exit never gets there and the parent waits forever.
-            # starmap has already returned, so there is nothing to abort.
+            # Every result has been collected, so there is nothing to abort.
             pool.close()
             pool.join()
     logger.info("### Raw data fetched for all sessions")
-    record_step_completion(folders=run_folders, step="read_raw_data")
+    finished_run_folders = [
+        run_folder
+        for session_folder in session_folders
+        if not failures.has_failed(session_folder)
+        for run_folder in select_run_folders(session_folder, inputParameters=inputParameters)
+    ]
+    record_step_completion(folders=finished_run_folders, step="read_raw_data")
+    failures.raise_if_any()
 
     logger.info("Raw data fetched and saved.")
     logger.info("#" * 400)

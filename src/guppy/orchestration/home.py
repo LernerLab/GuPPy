@@ -235,12 +235,13 @@ def build_homepage(
                 step_running["active"] = False
                 for warning in step.warnings:
                     pn.state.notifications.warning(warning, duration=0)
+                # Refreshed on failure too: a step that failed for some sessions still finished the
+                # rest, and steps downstream of this one may now be out of date.
+                _show_completed_steps()
                 if step.error_message:
                     status.set_failed()
                     pn.state.notifications.error(step.error_message, duration=0)
                 else:
-                    # Steps downstream of this one may now be out of date.
-                    _show_completed_steps()
                     status.set_done()
                     if on_success is not None:
                         # e.g. offer the step's result view once compute succeeded.

@@ -39,6 +39,12 @@ parameters at once, or on what is already on disk (store-labeling consistency, p
 whether step 4 actually produced the metric you asked to plot). Running them upfront in the worker
 means a user sees the error before a progress bar starts moving.
 
+A failure in one session must not stop the others. Preprocess, Remove Artifacts and PSTH
+Computation get this from `run_for_each_session()` in their `run_*_step` entry point, which calls
+the worker once per session; Read Raw Data instead isolates each session's pre-flight and pool tasks
+inside its worker, so its pool keeps reading several sessions at once. Parameter checks that do not
+depend on a session's data run once before the sessions do.
+
 ### `extractors/`
 
 Reads raw acquisition data. Every reader subclasses `BaseRecordingExtractor` and implements the same
@@ -119,7 +125,9 @@ land the pickers on their own data.
 
 The shared substrate. `_hdf5_io.py` holds the low-level HDF5 read and write primitives; `utils.py`
 handles run-folder discovery and naming; `progress.py` provides the step progress reporter and the
-`@step_error_handler` decorator that surfaces a failed step in the GUI; `validation.py` holds the
+`@step_error_handler` decorator that surfaces a failed step in the GUI; `session_failures.py` lets a
+step run past a failing session, collecting each failure and raising one `SessionFailureError` that
+names them all once the other sessions are done; `validation.py` holds the
 validation helpers reused across layers (`validate_window_bounds`, `validate_peak_windows`,
 `validate_required_folder_selection`, and friends).
 
