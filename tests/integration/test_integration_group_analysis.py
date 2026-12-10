@@ -28,7 +28,11 @@ from guppy.testing.api import (
 from guppy.testing.covariate_session import RECORDING_SITE as COVARIATE_RECORDING_SITE
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
-from guppy.utils.utils import output_label_under, parse_run_name, run_folder_for_run
+from guppy.utils.utils import (
+    output_label_under,
+    parse_run_name,
+    run_folder_for_run,
+)
 from guppy_test_data import STUBBED_TESTING_DATA
 
 SESSION_SUBDIRS = [
@@ -276,6 +280,61 @@ def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, 
     for run_folder in member_run_folders:
         assert output_label_under(path=run_folder, root=output_base) in group_psth.columns
     assert list(group_psth.columns[-3:]) == ["timestamps", "mean", "err"]
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize(
+    ("subject_column", "subjects", "expected_columns"),
+    [("subject_alike", ["m1", "m1"], ["m1"]), ("subject_apart", ["m1", "m2"], ["m1", "m2"])],
+)
+def test_group_analysis_averages_runs_within_subjects(
+    processed_sessions, saline_group, subject_column, subjects, expected_columns
+):
+    """Averaging within a subject column gives a group one PSTH column per subject, not per run."""
+    base_dir, selected_folders = processed_sessions
+    member_run_folders = saline_group
+    cohort_column = f"cohort_{subject_column}"
+    set_session_table_column(
+        base_dir=base_dir, column=cohort_column, values={folder: "all" for folder in selected_folders}
+    )
+    set_session_table_column(
+        base_dir=base_dir, column=subject_column, values=dict(zip(selected_folders, subjects, strict=True))
+    )
+
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs={folder: ["1"] for folder in selected_folders},
+        compare_by=[cohort_column],
+        average_within=[subject_column],
+    )
+
+    group_folder = _group_folder(base_dir=base_dir, column=cohort_column, group_name="all")
+    with (group_folder / "group_members.json").open() as manifest_file:
+        assert json.load(manifest_file) == {
+            "member_run_folders": member_run_folders,
+            "average_within": [subject_column],
+            "member_attributes": {
+                run_folder: {subject_column: subject}
+                for run_folder, subject in zip(member_run_folders, subjects, strict=True)
+            },
+        }
+    psth_name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
+    nested_psth = pd.read_hdf(group_folder / psth_name, key="df")
+    flat_psth = pd.read_hdf(
+        _group_folder(base_dir=base_dir, column="treatment", group_name="saline") / psth_name, key="df"
+    )
+    output_base = default_output_root_folder(base_dir=base_dir)
+    run_columns = [output_label_under(path=run_folder, root=output_base) for run_folder in member_run_folders]
+
+    assert list(nested_psth.columns) == expected_columns + ["timestamps", "mean", "err"]
+    if len(expected_columns) == 1:
+        np.testing.assert_allclose(nested_psth["m1"], flat_psth[run_columns].mean(axis=1), rtol=1e-6)
+        # A single subject has no between-subject spread.
+        np.testing.assert_array_equal(nested_psth["err"], np.zeros(len(nested_psth)))
+    else:
+        np.testing.assert_allclose(nested_psth[expected_columns].to_numpy(), flat_psth[run_columns].to_numpy())
+        np.testing.assert_allclose(nested_psth["err"], flat_psth["err"], rtol=1e-6)
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

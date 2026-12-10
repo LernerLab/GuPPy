@@ -1403,6 +1403,7 @@ def group_analysis(
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
     compare_by: list[str],
+    average_within: Iterable[str] = (),
     select_for_compute_psth: str = "z_score",
     select_for_transients: str = "z_score",
     use_transients_as_events: bool = False,
@@ -1427,6 +1428,9 @@ def group_analysis(
         Run names per session; each grouped session needs exactly one.
     compare_by : list of str
         Session-table columns the sessions are grouped by, or ``"run name"``. Chosen on the Label Groups page.
+    average_within : iterable of str
+        Session-table columns each group's runs are averaged within before the group mean and error,
+        outermost first. Chosen on the Label Groups page.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1442,6 +1446,7 @@ def group_analysis(
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
     template._widgets["compare_by"].value = list(compare_by)
+    template._widgets["average_within"].value = list(average_within)
     input_params = template._hooks["getInputParameters"]()
 
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)

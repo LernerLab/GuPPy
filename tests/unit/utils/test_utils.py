@@ -22,6 +22,7 @@ from guppy.utils.utils import (
     parse_run_name,
     parse_session_basename,
     read_Df,
+    read_group_member_keys,
     read_group_members,
     relative_output_labels,
     resolve_run_folders,
@@ -886,6 +887,36 @@ class TestGroupMembersManifest:
     def test_read_raises_when_manifest_absent(self, tmp_path):
         with pytest.raises(ValueError, match=GROUP_MEMBERS_FILENAME):
             read_group_members(group_folder=str(tmp_path))
+
+    def test_member_keys_are_empty_without_average_within(self, tmp_path):
+        write_group_members(group_folder=str(tmp_path), member_run_folders=["/data/A/A_output_1"])
+        assert read_group_member_keys(group_folder=str(tmp_path)) == {"/data/A/A_output_1": ()}
+
+    def test_member_keys_follow_the_average_within_order(self, tmp_path):
+        write_group_members(
+            group_folder=str(tmp_path),
+            member_run_folders=["/data/A/A_output_1", "/data/B/B_output_1"],
+            average_within=["subject", "day"],
+            member_attributes={
+                "/data/A/A_output_1": {"day": "d1", "subject": "m1", "sex": "F"},
+                "/data/B/B_output_1": {"day": "d2", "subject": "m1", "sex": "F"},
+            },
+        )
+        assert read_group_member_keys(group_folder=str(tmp_path)) == {
+            "/data/A/A_output_1": ("m1", "d1"),
+            "/data/B/B_output_1": ("m1", "d2"),
+        }
+        assert read_group_members(group_folder=str(tmp_path)) == ["/data/A/A_output_1", "/data/B/B_output_1"]
+
+    def test_member_keys_raise_for_a_missing_value(self, tmp_path):
+        write_group_members(
+            group_folder=str(tmp_path),
+            member_run_folders=["/data/A/A_output_1", "/data/B/B_output_1"],
+            average_within=["subject"],
+            member_attributes={"/data/A/A_output_1": {"subject": "m1"}, "/data/B/B_output_1": {"subject": " "}},
+        )
+        with pytest.raises(ValueError, match="/data/B/B_output_1: subject"):
+            read_group_member_keys(group_folder=str(tmp_path))
 
 
 class TestCommonParentDirectory:

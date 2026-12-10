@@ -72,6 +72,7 @@ ORCHESTRATION_ONLY_KEYS = {
     "group_destination_directories",
     "group_name",
     "compare_by",
+    "average_within",
 }
 
 
@@ -133,6 +134,7 @@ def base_input_parameters(tmp_path):
         "group_destination_directories": [],
         "group_name": "",
         "compare_by": [],
+        "average_within": [],
     }
 
 

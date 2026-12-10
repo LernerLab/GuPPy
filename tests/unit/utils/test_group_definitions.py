@@ -8,6 +8,7 @@ from guppy.utils.group_definitions import (
     compare_by_folder,
     compared_group_folders,
     define_groups,
+    member_attributes,
     session_values,
 )
 from guppy.utils.session_table import write_session_table
@@ -45,6 +46,7 @@ def input_parameters(project):
     session_folders = [str(input_root_folder / session) for session in SESSIONS]
     return {
         "compare_by": ["drug"],
+        "average_within": [],
         "session_folders": session_folders,
         "selected_runs": {session_folder: ["1"] for session_folder in session_folders},
         "input_root_folder": str(input_root_folder),
@@ -157,6 +159,40 @@ class TestDefineGroups:
                 str(output / "mouse2/day1/output_1"),
             ],
         }
+
+
+class TestMemberAttributes:
+    def test_reads_each_runs_values(self, input_parameters, tmp_path):
+        input_parameters["average_within"] = ["subject", "sex"]
+        output = tmp_path / "output"
+        assert member_attributes(inputParameters=input_parameters) == {
+            str(output / "mouse1/day1/output_1"): {"subject": "mouse1", "sex": "F"},
+            str(output / "mouse1/day2/output_1"): {"subject": "mouse1", "sex": "F"},
+            str(output / "mouse2/day1/output_1"): {"subject": "mouse2", "sex": "M"},
+        }
+
+    def test_no_column(self, input_parameters, tmp_path):
+        output = tmp_path / "output"
+        assert member_attributes(inputParameters=input_parameters) == {
+            str(output / "mouse1/day1/output_1"): {},
+            str(output / "mouse1/day2/output_1"): {},
+            str(output / "mouse2/day1/output_1"): {},
+        }
+
+    def test_column_also_compared_by(self, input_parameters):
+        input_parameters["average_within"] = ["subject", "drug"]
+        with pytest.raises(ValueError, match=r"\['drug'\] are chosen both to compare by and to average within"):
+            member_attributes(inputParameters=input_parameters)
+
+    def test_session_without_value(self, input_parameters, project):
+        _, output_root_folder = project
+        write_session_table(
+            output_root_folder=str(output_root_folder),
+            table=pd.DataFrame({"session": SESSIONS, "subject": ["mouse1", "", "mouse2"], "drug": ["saline"] * 3}),
+        )
+        input_parameters["average_within"] = ["subject"]
+        with pytest.raises(ValueError, match="have no value in the session table's 'subject' column"):
+            member_attributes(inputParameters=input_parameters)
 
 
 class TestDefineGroupsByRunName:

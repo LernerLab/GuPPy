@@ -39,6 +39,7 @@ from ..utils.input_folder_selections import (
     load_input_folder_selection,
     save_input_folder_selection,
 )
+from ..utils.session_table import RUN_NAME_COLUMN
 from ..utils.utils import (
     common_parent_directory,
     discover_run_folders,
@@ -67,19 +68,19 @@ SAME_ROOT_LABEL = "Output root folder is the same as the input root folder"
 CARD_STYLES = {"background": "WhiteSmoke"}
 
 
-def offer_compare_by_columns(*, compare_by: pn.widgets.MultiChoice, columns: list[str]) -> None:
-    """Offer columns as Compare By choices, keeping the chosen ones that are still offered.
+def offer_columns(*, choice: pn.widgets.MultiChoice, columns: list[str]) -> None:
+    """Offer columns in a column choice, keeping the chosen ones that are still offered.
 
     Parameters
     ----------
-    compare_by : panel.widgets.MultiChoice
-        The Compare By choice.
+    choice : panel.widgets.MultiChoice
+        The Compare By or Average Within choice.
     columns : list of str
-        What groups can be made by, in order.
+        The columns to offer, in order.
     """
-    chosen = [column for column in compare_by.value if column in columns]
-    compare_by.options = list(columns)
-    compare_by.value = chosen
+    chosen = [column for column in choice.value if column in columns]
+    choice.options = list(columns)
+    choice.value = chosen
 
 
 # White against the card's WhiteSmoke, with a border, so the sections read as
@@ -1582,14 +1583,19 @@ class ParameterForm:
         self.comparison_df_widget.value = remaining if len(remaining) else _blank_comparison_rows(1)
 
     def setup_group_parameters(self) -> None:
-        """Build the Compare By choice, made on the Label Groups page and read by Group Analysis and Step 5."""
+        """Build the group choices made on the Label Groups page.
+
+        Compare By is read by Group Analysis and Step 5, Average Within by Group Analysis.
+        """
         self.compare_by = pn.widgets.MultiChoice(name="Compare By", options=[], value=[])
+        self.average_within = pn.widgets.MultiChoice(name="Average Within", options=[], value=[])
 
     def refresh_groups(self, event: object = None) -> None:
-        """Offer the current project's session-table columns as Compare By choices."""
+        """Offer the current project's session-table columns as Compare By and Average Within choices."""
         output_root_folder = self.output_root_folder
         columns = compare_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
-        offer_compare_by_columns(compare_by=self.compare_by, columns=columns)
+        offer_columns(choice=self.compare_by, columns=columns)
+        offer_columns(choice=self.average_within, columns=[column for column in columns if column != RUN_NAME_COLUMN])
 
     def add_to_template(self) -> None:
         """Append the folder and parameter cards to the template's main area."""
@@ -1749,6 +1755,7 @@ class ParameterForm:
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
             "compare_by": list(self.compare_by.value),
+            "average_within": list(self.average_within.value),
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,
         }

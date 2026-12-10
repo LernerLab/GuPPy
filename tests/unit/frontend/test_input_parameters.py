@@ -1435,6 +1435,17 @@ class TestCompareBy:
     def test_no_chosen_column_is_an_empty_list(self, parameter_form):
         assert parameter_form.getInputParameters()["compare_by"] == []
 
+    def test_offers_the_session_table_columns_to_average_within(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+
+        assert bare_parameter_form.average_within.options == ["sex", "drug"]
+
+    def test_the_average_within_columns_are_an_input_parameter(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+        bare_parameter_form.average_within.value = ["sex", "drug"]
+
+        assert bare_parameter_form.getInputParameters()["average_within"] == ["sex", "drug"]
+
     def test_a_chosen_column_stands_in_for_selected_sessions(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
         bare_parameter_form.compare_by.value = ["drug"]

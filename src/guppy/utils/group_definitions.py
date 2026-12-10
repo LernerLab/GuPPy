@@ -176,12 +176,13 @@ def _members_by_run_name(*, session_folders: list[str], inputParameters: dict[st
     return members_by_value
 
 
-def _members_by_column_value(
-    *, compare_by: str, session_folders: list[str], inputParameters: dict[str, object]
-) -> dict[str, list[str]]:
+def _filled_session_values(
+    *, column: str, session_folders: list[str], inputParameters: dict[str, object]
+) -> dict[str, str]:
+    """Return each session's value in a session-table column, requiring every session to have one."""
     values = session_values(
         session_folders=session_folders,
-        compare_by=compare_by,
+        compare_by=column,
         input_root_folder=inputParameters["input_root_folder"],
         output_root_folder=inputParameters["output_root_folder"],
     )
@@ -194,9 +195,58 @@ def _members_by_column_value(
     unvalued = [session for session, value in values.items() if value == ""]
     if unvalued:
         raise ValueError(
-            f"These selected sessions have no value in the session table's {compare_by!r} column: {unvalued}. "
+            f"These selected sessions have no value in the session table's {column!r} column: {unvalued}. "
             "Fill in their values, or deselect them before running Group Analysis."
         )
+    return values
+
+
+def member_attributes(*, inputParameters: dict[str, object]) -> dict[str, dict[str, str]]:
+    """Return each selected run's values in the columns its group averages within.
+
+    Parameters
+    ----------
+    inputParameters : dict
+        Full pipeline input parameters; uses ``average_within`` (the session-table columns, outermost
+        first), ``compare_by``, ``session_folders``, ``selected_runs``, ``input_root_folder`` and
+        ``output_root_folder``.
+
+    Returns
+    -------
+    dict of str to dict of str to str
+        For every selected run folder, its session's value in each ``average_within`` column. The inner
+        dictionaries are empty when no column is chosen.
+
+    Raises
+    ------
+    ValueError
+        If a column is chosen both to compare by and to average within, if a column is not a column of
+        the session table, or if a selected session is missing from the table or has no value in a column.
+    """
+    average_within = list(inputParameters["average_within"])
+    both = [column for column in average_within if column in inputParameters["compare_by"]]
+    if both:
+        raise ValueError(
+            f"{both} are chosen both to compare by and to average within. Each group holds a single value of a "
+            "column it is compared by, so averaging within that column leaves one sample per group. Choose each "
+            "column for one or the other."
+        )
+    session_folders = list(inputParameters["session_folders"])
+    values_by_column = {
+        column: _filled_session_values(column=column, session_folders=session_folders, inputParameters=inputParameters)
+        for column in average_within
+    }
+    attributes = {}
+    for session_folder in session_folders:
+        for run_folder in select_run_folders(session_folder, inputParameters=inputParameters):
+            attributes[run_folder] = {column: values_by_column[column][session_folder] for column in average_within}
+    return attributes
+
+
+def _members_by_column_value(
+    *, compare_by: str, session_folders: list[str], inputParameters: dict[str, object]
+) -> dict[str, list[str]]:
+    values = _filled_session_values(column=compare_by, session_folders=session_folders, inputParameters=inputParameters)
     members_by_value: dict[str, list[str]] = {}
     for session_folder, value in values.items():
         run_folders = select_run_folders(session_folder, inputParameters=inputParameters)
