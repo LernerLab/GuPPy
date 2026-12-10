@@ -130,7 +130,7 @@ The fourth card on the homepage, and the largest, collapsed by default. It holds
 | Eliminate First Few Seconds (s) | Drop the LED-warmup transient at the start. | int | `1` | non-negative seconds |
 | Window for Moving Average Filter | Width of the smoothing kernel. | int | `100` | positive integer, in samples (not seconds) |
 
-**Eliminate First Few Seconds (s)** drops this many seconds from the start of every recording. The first second or two of fiber-photometry data is usually contaminated by the bright transient when the LED first turns on; this parameter exists to discard that. Default `1` is conservative. It applies the same trim to every session in the batch; to cut deeper into a single recording, mark its opening as an artifact period instead — see [Remove artifacts from a recording](../how-to/artifact-removal.md#trimming-extra-time-from-the-start).
+**Eliminate First Few Seconds (s)** drops this many seconds from the start of every recording. The first second or two of fiber-photometry data is usually contaminated by the bright transient when the LED first turns on; this parameter exists to discard that. Default `1` is conservative. It applies the same trim to every session in the batch; to cut deeper into a single recording, mark its opening as an artifact period instead, as described in [Select Artifact Windows](pages/select-artifact-windows.md#period-rows).
 
 **Window for Moving Average Filter** is the width of the moving-average smoothing kernel applied to both control and signal traces during preprocessing, expressed in **samples**, not seconds. The default `100` is appropriate for recordings sampled around 1 kHz; lower it proportionally for slower acquisition rates (for example use `10` for a 100 Hz recording).
 
