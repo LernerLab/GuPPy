@@ -4,6 +4,7 @@ One entry per page of the GuPPy app, describing each control on the page and wha
 
 ```{toctree}
 :maxdepth: 1
+:glob:
 
-select-artifact-windows
+*
 ```
