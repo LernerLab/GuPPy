@@ -16,9 +16,9 @@ Each button carries its step's name, except Step 5's, which reads **Open Visuali
 | Remove Artifacts (optional) | Reruns Step 3 on the selected runs with their marked periods removed. Stops if a selected run has no periods saved. |
 | Tonic Analysis (optional) | Opens a page for naming epoch windows and averaging the z-score and ΔF/F over each one. |
 | Step 4: PSTH Computation | Aligns the z-score, ΔF/F or both to each event and averages across trials. It also measures peak and area under the curve, detects transients, and cross-correlates recording sites when that is turned on. |
-| Label Groups (optional) | Opens a page for naming a group and choosing the runs it averages. |
-| Group Analysis (optional) | Averages the PSTH results of each selected group's runs. |
-| Run Steps 2–4 (optional) | Runs Read Raw Data, Preprocess and PSTH Computation on the selected runs, then Group Analysis on the selected groups. See [Run a whole experiment through Steps 2 to 4](../../how-to/run-whole-experiment.md). |
+| Run Steps 2–4 (optional) | Runs Read Raw Data, Preprocess and PSTH Computation on the selected runs. See [Run a whole experiment through Steps 2 to 4](../../how-to/run-whole-experiment.md). |
+| Label Groups (optional) | Opens a page for recording facts about each session, such as treatment or sex, and choosing which of them to group sessions by. |
+| Group Analysis (optional) | Averages the PSTH results of the sessions in each group. |
 | Step 5: Visualization | Opens the visualization dashboard. |
 | Step 6: Input Metadata | Opens a page for entering the session, subject and hardware details an NWB file needs. |
 | Step 7: Export to NWB | Writes an NWB file for each selected run. |
@@ -37,9 +37,9 @@ The status line under each button reads one of the following.
 | ✓ Done at 14:05 | Every selected run records the step. The date is added when it was not today. |
 | ⚠ Out of date: Preprocess ran after it | An earlier step finished after this one in at least one selected run, so this step's results predate its inputs. The step named is the most recent such one. |
 | ✗ Failed at 14:05 | The last run of the step in this browser session failed. |
-| ✓ Opened at 14:05 | Import Custom Events and Open Visualization, which record nothing on disk, show when their page was last opened. |
+| ✓ Opened at 14:05 | Import Custom Events, Label Groups and Open Visualization, which record nothing on disk, show when their page was last opened. |
 
-Steps that record their completion read it from each run's [`completed_steps.json`](../outputs.md#step-record-completed_stepsjson), or each group's for Label Groups and Group Analysis, so the status reflects past sessions too. It updates when the selected runs or groups change and when a step finishes.
+Steps that record their completion read it from each run's [`completed_steps.json`](../outputs.md#step-record-completed_stepsjson), or each group's for Group Analysis, so the status reflects past sessions too. It updates when the selected runs or groups change and when a step finishes.
 
 ## View Results
 
