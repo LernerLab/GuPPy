@@ -21,29 +21,33 @@ import pandas as pd
 
 from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
-from guppy.extractors.npm_recording_extractor import DEFAULT_NUM_CHANNELS
+from guppy.frontend.store_labeling_instructions import StoreLabelingInstructionsNPM
 from guppy.frontend.tonic_epochs import load_site_traces
 from guppy.frontend.visualization_page import VisualizationPage
+from guppy.orchestration.assigned_parameters import (
+    assign_parameters as assign_parameters_to_selected_runs,
+)
 from guppy.orchestration.export_nwb import orchestrate_export_nwb
 from guppy.orchestration.group_analysis import run_group_analysis_step
 from guppy.orchestration.group_labeling import build_group_labeling_page
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.import_custom_events import orchestrate_custom_events_page
 from guppy.orchestration.metadata import build_metadata_templates
-from guppy.orchestration.preprocess import extractTsAndSignal, removeArtifactsFromSignal
-from guppy.orchestration.psth import psthForEachStore
-from guppy.orchestration.read_raw_data import orchestrate_read_raw_data
-from guppy.orchestration.save_parameters import save_parameters
-from guppy.orchestration.store_labeling import (
-    build_store_labeling_template,
-    read_header,
+from guppy.orchestration.preprocess import (
+    run_preprocess_step,
+    run_remove_artifacts_step,
 )
-from guppy.orchestration.transients import executeFindFreqAndAmp
+from guppy.orchestration.psth import run_psth_step
+from guppy.orchestration.read_raw_data import run_read_raw_data_step
+from guppy.orchestration.save_parameters import (
+    build_analysis_parameters,
+    save_parameters,
+)
+from guppy.orchestration.store_labeling import build_store_labeling_templates
 from guppy.orchestration.visualize import visualizeResults
 from guppy.utils.utils import (
     discover_run_folders,
     resolve_run_folders,
-    run_folder_for_run,
 )
 
 # Name of the output directory the headless steps write into, beside the sessions they
@@ -231,6 +235,45 @@ def save_parameters_snapshot(*, base_dir: str, selected_folders: Iterable[str]) 
     save_parameters(inputParameters=template._hooks["getInputParameters"]())
 
 
+def assign_parameters(
+    *,
+    base_dir: str,
+    selected_folders: Iterable[str],
+    selected_runs: dict[str, list[str]],
+    parameters: dict[str, object],
+) -> None:
+    """
+    Assign parameters to the selected runs, as pressing 'Assign to Selected Runs' does.
+
+    Builds the form headlessly, selects ``selected_folders`` and ``selected_runs``,
+    overwrites the card's values with ``parameters``, and writes the result as each
+    selected run's ``GuPPyAssignedParameters.json``.
+
+    Parameters
+    ----------
+    base_dir : str
+        Root directory used to initialize the FileSelector. All ``selected_folders``
+        must reside somewhere under this path.
+    selected_folders : Iterable[str]
+        Absolute paths to the session directories whose runs are assigned.
+    selected_runs : dict[str, list[str]]
+        Per-session run names to assign to.
+    parameters : dict
+        Input-parameter keys to set in place of the card's defaults (e.g.
+        ``{"timeForLightsTurnOn": 5.0}``).
+    """
+    template = build_homepage()
+    abs_sessions = [str(Path(session).resolve()) for session in selected_folders]
+    _point_form_at_output_directory(template=template, base_dir=base_dir)
+    template._widgets["files_1"].value = abs_sessions
+    input_params = template._hooks["getInputParameters"]()
+    input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
+    input_params.update(parameters)
+    assign_parameters_to_selected_runs(
+        inputParameters=input_params, analysis_parameters=build_analysis_parameters(inputParameters=input_params)
+    )
+
+
 def import_custom_events(
     *, base_dir: str, selected_folders: Iterable[str], custom_events_map: dict[str, dict[str, list[float]]]
 ) -> None:
@@ -328,7 +371,7 @@ def _drive_npm_configuration_form(
     Parameters
     ----------
     template : pn.template.BootstrapTemplate
-        Template built by ``build_store_labeling_template`` for an NPM session.
+        Label Stores page built by ``build_store_labeling_templates`` for NPM sessions.
     npm_timestamp_column_name : str or None
         Timestamp column to select; requires the session to offer more than one.
     npm_time_unit : str or None
@@ -373,14 +416,11 @@ def _drive_npm_configuration_form(
 def _drive_store_labeling_page(
     *,
     template: object,
-    folder_path: str,
     store_id_to_store_label: dict[str, str],
     run_name: str | None,
     run_name_policy: str,
-    output_root_folder: str | None,
-    input_root_folder: str | None,
 ) -> None:
-    """Drive one session's Label Stores page to save storesList.csv.
+    """Drive one Label Stores page to save storesList.csv in each of its sessions.
 
     Sets the page's widgets to encode ``store_id_to_store_label``, clicks through
     the same callbacks the GUI uses, and raises the page's alert as a
@@ -389,21 +429,15 @@ def _drive_store_labeling_page(
     Parameters
     ----------
     template : pn.template.BootstrapTemplate
-        Template built by ``build_store_labeling_template`` (NPM form already
+        Page built by ``build_store_labeling_templates`` (NPM form already
         confirmed, when present).
-    folder_path : str
-        Absolute path to the session directory.
     store_id_to_store_label : dict of {str: str}
         Mapping from store_ids to store labels; insertion order becomes the
         storesList.csv column order.
     run_name : str or None
-        Explicit run-name suffix, or ``None`` for the auto-incremented integer.
+        Explicit run name, or ``None`` for the lowest integer no session on the page uses.
     run_name_policy : {"create", "overwrite"}
         Collision behavior for an explicit ``run_name``.
-    output_root_folder : str or None
-        Directory the mirrored output tree is written into, as the page resolves it.
-    input_root_folder : str or None
-        Input root folder the session was selected under, as the page resolves it.
     """
     selector = template._widgets["selector"]
 
@@ -411,7 +445,7 @@ def _drive_store_labeling_page(
     missing = [store_id for store_id in store_id_to_store_label if store_id not in available_store_ids]
     if missing:
         raise ValueError(
-            f"store_id_to_store_label contains store_ids not discovered in {folder_path!r}: {missing}. "
+            f"store_id_to_store_label contains store_ids not discovered in {template._session_folders!r}: {missing}. "
             f"Available store_ids: {available_store_ids}."
         )
     selector.cross_selector.value = list(store_id_to_store_label)
@@ -443,19 +477,13 @@ def _drive_store_labeling_page(
     selector.show_config_button.clicks += 1
     _raise_on_alert(selector=selector)
 
-    target_run_folder = (
-        run_folder_for_run(
-            folder_path, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
-        )
-        if run_name is not None
-        else None
-    )
-    if run_name_policy == "overwrite" and target_run_folder is not None and Path(target_run_folder).is_dir():
-        selector.overwrite_mode.value = "over_write_file"
-        selector.select_location.value = target_run_folder
+    selector.overwrite_mode.value = "over_write_file"
+    existing_run_names = list(selector.select_location.options.values())
+    if run_name_policy == "overwrite" and run_name in existing_run_names:
+        selector.select_location.value = run_name
     else:
-        # "create" policy, or overwriting a run folder that does not exist yet. The page opens with
-        # the next free integer as its run name, which stands when no run_name is given.
+        # "create" policy, or overwriting a run no session has yet. The page opens with the lowest
+        # free integer as its run name, which stands when no run_name is given.
         selector.overwrite_mode.value = "create_new_file"
         if run_name:
             selector.run_name.value = run_name
@@ -483,9 +511,10 @@ def step1(
 
     Builds the homepage template rooted at ``base_dir``, sets the FileSelector to
     ``selected_folders``, retrieves the full input parameters via
-    ``getInputParameters()``, then for each session builds the Label Stores page
-    and drives its widgets and save callback to encode ``store_id_to_store_label``
-    — the exact code path the GUI's save button exercises.
+    ``getInputParameters()``, then builds the Label Stores pages, one per group of
+    sessions sharing a store signature, and drives each page's widgets and save
+    callback to encode ``store_id_to_store_label``, the exact code path the GUI's
+    save button exercises.
 
     Parameters
     ----------
@@ -572,19 +601,9 @@ def step1(
     else:
         input_params["mode"] = "local"
 
-    # Drive each session's Label Stores page exactly as the GUI does.
-    num_ch = input_params.get("noChannels", DEFAULT_NUM_CHANNELS)
-    for session in abs_sessions:
-        events, flags, npm_interactive = read_header(input_params, num_ch, session)
-        template = build_store_labeling_template(
-            events,
-            flags,
-            session,
-            isosbestic_control=isosbestic_control,
-            inputParameters=input_params,
-            npm_interactive=npm_interactive,
-        )
-        if npm_interactive is not None:
+    # Drive each Label Stores page exactly as the GUI does.
+    for template in build_store_labeling_templates(input_params):
+        if isinstance(template._widgets["instructions"], StoreLabelingInstructionsNPM):
             _drive_npm_configuration_form(
                 template=template,
                 npm_timestamp_column_name=npm_timestamp_column_name,
@@ -593,17 +612,14 @@ def step1(
             )
         elif not (npm_timestamp_column_name is None and npm_time_unit is None and npm_split_events is None):
             raise ValueError(
-                f"NPM parameters were supplied but session {session!r} contains no NPM data, "
+                f"NPM parameters were supplied but sessions {template._session_folders!r} contain no NPM data, "
                 "so there is no NPM configuration form to receive them."
             )
         _drive_store_labeling_page(
             template=template,
-            folder_path=session,
             store_id_to_store_label=store_id_to_store_label,
             run_name=run_name,
             run_name_policy=run_name_policy,
-            output_root_folder=input_params["output_root_folder"],
-            input_root_folder=input_params["input_root_folder"],
         )
 
 
@@ -624,7 +640,7 @@ def step2(
     This builds the template headlessly (rooting the file selectors at
     ``base_dir``), sets the FileSelector to ``selected_folders``, retrieves
     the full input parameters via ``getInputParameters()``, and calls the
-    underlying worker ``guppy.readTevTsq.readRawData(input_params)`` that the
+    Step 2 entry point ``run_read_raw_data_step(input_params)`` that the
     UI invokes on its background worker thread. No GUI is spawned.
 
     Parameters
@@ -698,8 +714,8 @@ def step2(
     else:
         input_params["mode"] = "local"
 
-    # Call the underlying Step 2 worker directly, as the GUI does
-    orchestrate_read_raw_data(input_params)
+    # Call the Step 2 entry point the GUI runs
+    run_read_raw_data_step(input_params)
 
 
 def _build_preprocess_input_parameters(
@@ -722,6 +738,7 @@ def _build_preprocess_input_parameters(
     photobleaching_detrend: bool,
     time_for_lights_turn_on: float,
     selected_runs: dict[str, list[str]],
+    parameter_mode: Literal["live", "assigned"] = "live",
 ) -> tuple[dict[str, object], list[str], dict[str, list[str]]]:
     """
     Build the input-parameter dict the preprocessing workers consume, headlessly.
@@ -810,6 +827,9 @@ def _build_preprocess_input_parameters(
     normalized_selected_runs = _normalize_selected_runs(selected_runs, abs_sessions)
     input_params["selected_runs"] = normalized_selected_runs
 
+    # Whether each run is preprocessed with the card's values or its assigned parameters
+    input_params["parameter_mode"] = parameter_mode
+
     return input_params, abs_sessions, normalized_selected_runs
 
 
@@ -833,6 +853,7 @@ def step3(
     photobleaching_detrend: bool = False,
     time_for_lights_turn_on: float = 1.0,
     selected_runs: dict[str, list[str]],
+    parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
     """
     Run pipeline Step 3 (Extract timestamps and signal) via the Panel-backed logic, headlessly.
@@ -840,7 +861,7 @@ def step3(
     This builds the template headlessly (rooting the file selectors at
     ``base_dir``), sets the FileSelector to ``selected_folders``, retrieves
     the full input parameters via ``getInputParameters()``, and calls the
-    underlying worker ``guppy.preprocess.extractTsAndSignal(input_params)`` that the
+    Step 3 entry point ``run_preprocess_step(input_params)`` that the
     UI invokes on its background worker thread. No GUI is spawned.
 
     Parameters
@@ -894,6 +915,9 @@ def step3(
     time_for_lights_turn_on : float
         Seconds of warm-up discarded from the start of the recording. Defaults to 1.0.
         Accepts fractional values; the GUI widget is integer-only.
+    parameter_mode : {"live", "assigned"}
+        ``"live"`` (default) runs every selected run with the values above; ``"assigned"``
+        runs each with the parameters assigned to it by :func:`assign_parameters`.
     Raises
     ------
     ValueError
@@ -920,10 +944,11 @@ def step3(
         photobleaching_detrend=photobleaching_detrend,
         time_for_lights_turn_on=time_for_lights_turn_on,
         selected_runs=selected_runs,
+        parameter_mode=parameter_mode,
     )
 
-    # Call the underlying Step 3 worker directly, as the GUI does
-    extractTsAndSignal(input_params)
+    # Call the Step 3 entry point the GUI runs
+    run_preprocess_step(input_params)
 
 
 def tonic_analysis(
@@ -1139,7 +1164,7 @@ def remove_artifacts(
         selected_runs=selected_runs,
     )
 
-    removeArtifactsFromSignal(input_params)
+    run_remove_artifacts_step(input_params)
 
 
 def step4(
@@ -1168,6 +1193,7 @@ def step4(
     psth_significance_alpha: float = 0.05,
     psth_bootstrap_resamples: int = 1000,
     selected_runs: dict[str, list[str]],
+    parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
     """
     Run pipeline Step 4 (PSTH Computation) via the Panel-backed logic, headlessly.
@@ -1175,7 +1201,7 @@ def step4(
     This builds the template headlessly (rooting the file selectors at
     ``base_dir``), sets the FileSelector to ``selected_folders``, retrieves
     the full input parameters via ``getInputParameters()``, and calls the
-    underlying worker ``guppy.computePsth.psthForEachStore(input_params)`` that the
+    Step 4 entry point ``run_psth_step(input_params)`` that the
     UI invokes on its background worker thread. No GUI is spawned.
 
     Parameters
@@ -1234,6 +1260,9 @@ def step4(
     binned_metrics_width : int
         Width of those bins in seconds. Only meaningful when ``compute_binned_metrics`` is
         ``True``. Defaults to 120.
+    parameter_mode : {"live", "assigned"}
+        ``"live"`` (default) runs every selected run with the values above; ``"assigned"``
+        runs each with the parameters assigned to it by :func:`assign_parameters`.
 
     Raises
     ------
@@ -1320,10 +1349,11 @@ def step4(
     input_params["psthSignificanceAlpha"] = psth_significance_alpha
     input_params["psthBootstrapResamples"] = psth_bootstrap_resamples
 
-    # Call the underlying Step 4 workers directly, in the order the GUI runs them:
-    # transients first, so their timestamps are available as events for the PSTH.
-    executeFindFreqAndAmp(input_params)
-    psthForEachStore(input_params)
+    # Whether each run is computed with the card's values or its assigned parameters
+    input_params["parameter_mode"] = parameter_mode
+
+    # Call the Step 4 entry point the GUI runs: transients, then PSTH, session by session.
+    run_psth_step(input_params)
 
 
 def label_groups(

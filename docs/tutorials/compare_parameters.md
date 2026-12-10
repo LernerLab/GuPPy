@@ -122,6 +122,8 @@ on disk.
 Run one run at a time through Steps 2–4. The parameters in the form apply to every run you
 have selected, so selecting both here would compute both runs with identical parameters and
 defeat the comparison.
+To run both at once, each with its own parameters, assign the parameters to each run first; see
+[Run sessions that need different parameters](../how-to/different-parameter-sets.md).
 
 ## Compare the two runs
 

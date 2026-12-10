@@ -5,10 +5,12 @@ How-to guides are task-oriented references for readers who know what they want t
 ```{toctree}
 :maxdepth: 1
 
+select-many-sessions
 import-custom-events
 artifact-removal
 analyze-dandi-data
 combine-data
+different-parameter-sets
 tonic-analysis
 group-analysis
 export-to-nwb

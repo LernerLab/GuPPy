@@ -1,3 +1,4 @@
+import html
 import logging
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from guppy.extractors.npm_recording_extractor import (
     DEFAULT_TIME_UNIT,
     TIME_UNIT_DIVISORS,
 )
+from guppy.frontend.typography import SECONDARY_INK, SMALL_SIZE
 
 pn.extension()
 
@@ -18,17 +20,57 @@ logger = logging.getLogger(__name__)
 TIME_UNIT_OPTIONS = {unit.capitalize(): unit for unit in TIME_UNIT_DIVISORS}
 
 
+SESSIONS_PREVIEWED = 4
+
+SESSION_LIST_STYLE = f"""
+<style>
+.session-list, .session-list summary, .session-list p {{ color: {SECONDARY_INK}; font-size: {SMALL_SIZE}; line-height: 1.6; }}
+.session-list summary {{ list-style: none; cursor: pointer; }}
+.session-list summary::-webkit-details-marker {{ display: none; }}
+.session-list .toggle {{ color: #0d6efd; margin-left: 6px; }}
+.session-list[open] .toggle {{ margin-left: 0; }}
+.session-list[open] .preview, .session-list[open] .closed, .session-list:not([open]) .opened {{ display: none; }}
+.session-list p {{ margin: 4px 0 0 0; }}
+</style>
+"""
+
+
+def _sessions_heading(session_folders: list[str]) -> pn.Column:
+    """Heading naming the sessions a Label Stores page labels.
+
+    One session is named in the heading. Several are counted in the heading, with their
+    names on a muted line beneath it; past a few names the line shows the first ones and
+    a toggle that reveals the rest.
+    """
+    if len(session_folders) == 1:
+        return pn.Column("# " + Path(session_folders[0]).name)
+    names = [html.escape(Path(session_folder).name) for session_folder in session_folders]
+    if len(names) <= SESSIONS_PREVIEWED:
+        session_list = f'<div class="session-list">{", ".join(names)}</div>'
+    else:
+        preview = f"{', '.join(names[:SESSIONS_PREVIEWED])}, and {len(names) - SESSIONS_PREVIEWED} more"
+        session_list = (
+            '<details class="session-list"><summary>'
+            f'<span class="preview">{preview}</span>'
+            '<span class="toggle"><span class="closed">Show all</span><span class="opened">Hide</span></span>'
+            f'</summary><p>{", ".join(names)}</p></details>'
+        )
+    return pn.Column(
+        f"# {len(session_folders)} Sessions",
+        pn.pane.HTML(SESSION_LIST_STYLE + session_list, width=550),
+    )
+
+
 class StoreLabelingInstructions:
-    """Panel widget displaying store_ids-configuration instructions for a session folder.
+    """Panel widget displaying store_ids-configuration instructions for the sessions a page labels.
 
     Parameters
     ----------
-    folder_path : str
-        Absolute path to the session directory; its basename is shown as a
-        heading above the instructions.
+    session_folders : list of str
+        Absolute paths to the session directories, named in a heading above the instructions.
     """
 
-    def __init__(self, folder_path: str) -> None:
+    def __init__(self, session_folders: list[str]) -> None:
         # instructions about how to save the storeslist file
         self.mark_down = pn.pane.Markdown(
             """
@@ -57,7 +99,8 @@ class StoreLabelingInstructions:
             width=550,
         )
 
-        self.widget = pn.Column("# " + Path(folder_path).name, self.mark_down)
+        self.heading = _sessions_heading(session_folders)
+        self.widget = pn.Column(self.heading, self.mark_down)
 
 
 class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
@@ -71,9 +114,9 @@ class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
 
     Parameters
     ----------
-    folder_path : str
-        Absolute path to the NPM session directory; its basename is shown as a
-        heading above the instructions.
+    session_folders : list of str
+        Absolute paths to the NPM session directories, named in a heading above the
+        instructions. The configuration applies to all of them; the previews show the first.
     channel_previews : dict
         Maps each chev/chod/chpr channel name to a dict with ``"x"`` (timestamps)
         and ``"y"`` (data) arrays to plot. Pass an empty dict to start with no
@@ -89,13 +132,13 @@ class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
 
     def __init__(
         self,
-        folder_path: str,
+        session_folders: list[str],
         *,
         channel_previews: dict[str, dict[str, np.ndarray]],
         multiple_event_ttls: list[bool] | None = None,
         timestamp_column_options: list[str] | None = None,
     ) -> None:
-        super().__init__(folder_path=folder_path)
+        super().__init__(session_folders=session_folders)
         self.multiple_event_ttls = multiple_event_ttls
         self.timestamp_column_options = timestamp_column_options
 
@@ -178,7 +221,7 @@ class StoreLabelingInstructionsNPM(StoreLabelingInstructions):
         self.plot_area = pn.Column()
 
         self.widget = pn.Column(
-            "# " + Path(folder_path).name,
+            self.heading,
             self.mark_down,
             self.mark_down_np,
             config_form,

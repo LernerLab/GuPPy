@@ -39,6 +39,12 @@ parameters at once, or on what is already on disk (store-labeling consistency, p
 whether step 4 actually produced the metric you asked to plot). Running them upfront in the worker
 means a user sees the error before a progress bar starts moving.
 
+A failure in one session must not stop the others. Preprocess, Remove Artifacts and PSTH
+Computation get this from `run_for_each_session()` in their `run_*_step` entry point, which calls
+the worker once per session; Read Raw Data instead isolates each session's pre-flight and pool tasks
+inside its worker, so its pool keeps reading several sessions at once. Parameter checks that do not
+depend on a session's data run once before the sessions do.
+
 ### `extractors/`
 
 Reads raw acquisition data. Every reader subclasses `BaseRecordingExtractor` and implements the same
@@ -120,7 +126,9 @@ land the pickers on their own data.
 
 The shared substrate. `_hdf5_io.py` holds the low-level HDF5 read and write primitives; `utils.py`
 handles run-folder discovery and naming; `progress.py` provides the step progress reporter and the
-`@step_error_handler` decorator that surfaces a failed step in the GUI; `validation.py` holds the
+`@step_error_handler` decorator that surfaces a failed step in the GUI; `session_failures.py` lets a
+step run past a failing session, collecting each failure and raising one `SessionFailureError` that
+names them all once the other sessions are done; `validation.py` holds the
 validation helpers reused across layers (`validate_window_bounds`, `validate_peak_windows`,
 `validate_required_folder_selection`, and friends).
 
@@ -167,7 +175,12 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 
 Saving the parameters is not a step of its own. `orchestration/save_parameters.py` is called by each
 worker, so `GuPPyParamtersUsed.json` in an output folder always reflects the configuration that
-produced it.
+produced it. When the Parameter Selection card is set to Run From Assignments
+(`parameter_mode == "assigned"`), `split_by_assigned_parameters` in
+`orchestration/assigned_parameters.py` reads each selected run's `GuPPyAssignedParameters.json`
+and divides the step's input parameters into one copy per distinct set. `save_parameters` and the
+Preprocess, Remove Artifacts, transient and PSTH workers then run once per copy. In Assign to Runs
+(`parameter_mode == "assign"`) the sidebar's step buttons are turned off and the split refuses to run.
 
 Each step that leaves results on disk also records when it finished in the `completed_steps.json` of
 every folder it worked on, through `utils/completed_steps.py`. A worker clears its entry when it

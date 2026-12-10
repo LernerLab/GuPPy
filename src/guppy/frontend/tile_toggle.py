@@ -22,6 +22,14 @@ GRID_ICON = (
     "M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1"
 )
 PEN_ICON = "M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4M13.5 6.5l4 4"
+ADJUSTMENTS_ICON = (
+    "M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 6h8M16 6h4M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 12h2M10 12h10"
+    "M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 18h11M19 18h1"
+)
+FILE_TEXT_ICON = (
+    "M14 3v4a1 1 0 0 0 1 1h4M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"
+    "M9 9h1M9 13h6M9 17h6"
+)
 HAND_ICON = (
     "M8 13v-7.5a1.5 1.5 0 0 1 3 0v6.5M11 5.5v-2a1.5 1.5 0 1 1 3 0v8.5M14 5.5a1.5 1.5 0 0 1 3 0v6.5"
     "M17 7.5a1.5 1.5 0 0 1 3 0v8.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7l-.196 -.3c-.312 -.479 "
@@ -50,6 +58,11 @@ class Tile:
 
 LOCAL_FOLDER_TILE = Tile(icon=FOLDER_ICON, accent=LOGO_BLUE, description="Session folders on this computer")
 DANDI_ARCHIVE_TILE = Tile(icon=CLOUD_ICON, accent=LOGO_VIOLET, description="Stream NWB sessions from dandiarchive.org")
+LIVE_PARAMETERS_TILE = Tile(icon=ADJUSTMENTS_ICON, accent=LOGO_BLUE, description="Run with the values on this card")
+ASSIGN_PARAMETERS_TILE = Tile(icon=PEN_ICON, accent=LOGO_VIOLET, description="Save this card's values to runs")
+ASSIGNED_PARAMETERS_TILE = Tile(
+    icon=FILE_TEXT_ICON, accent=LOGO_VIOLET, description="Run each run with its saved values"
+)
 
 
 def _icon_mask(*, path: str) -> str:
