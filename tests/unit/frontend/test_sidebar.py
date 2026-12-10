@@ -69,6 +69,7 @@ class TestSidebar:
             "remove_artifacts",
             "psth_computation",
             "group_analysis",
+            "run_steps_2_to_4",
             "export_nwb",
         ]
 

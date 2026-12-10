@@ -214,6 +214,7 @@ STEP_HANDLERS = [
     ("onclickRemoveArtifacts", "run_remove_artifacts_step", False),
     ("onclickpsth", "run_psth_step", True),
     ("onclickExportNwb", "run_export_nwb_step", False),
+    ("onclickRunSteps2To4", "run_steps_2_to_4", True),
 ]
 
 
@@ -925,3 +926,83 @@ class TestStepsOffWhileAssigning:
 
         assert sidebar.preprocess.disabled is False
         assert sidebar.psth_computation.disabled is False
+
+
+class TestRunSteps2To4:
+    def test_assign_mode_turns_the_button_off(self, homepage):
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert homepage._widgets["sidebar"].run_steps_2_to_4.disabled is True
+
+    def test_status_names_the_running_stage(self, homepage, selected_session, monkeypatch, capture_periodic):
+        stage_set = threading.Event()
+        release = threading.Event()
+
+        def worker(params):
+            progress.set_stage("Preprocess (2 of 4)")
+            stage_set.set()
+            release.wait(timeout=3)
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert stage_set.wait(timeout=3), "worker thread did not run"
+        capture_periodic["poll"]()
+        message = homepage._widgets["statuses"]["run_steps_2_to_4"].message.object
+        release.set()
+        poll_until_stopped(capture_periodic)
+
+        assert "Running Preprocess (2 of 4)…" in message
+
+    def test_failure_notification_names_the_failed_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.fail("boom")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["PSTH Computation (4 of 4): boom"]
+
+    def test_summary_of_failures_is_not_named_after_the_last_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.set_stage(None)
+            progress.fail("Run Steps 2–4: 1 of 2 session(s) failed a step.")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Run Steps 2–4: 1 of 2 session(s) failed a step."]
+
+    def test_success_notifies_completion(self, homepage, selected_session, monkeypatch, capture_periodic):
+        finished = threading.Event()
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", lambda params: finished.set())
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "success", lambda message: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Steps 2–4 complete for every selected run."]

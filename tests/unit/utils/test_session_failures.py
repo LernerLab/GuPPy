@@ -51,6 +51,7 @@ class TestSessionFailures:
             "[subject1/day1] ValueError: baselineWindowStart=-1 is before the signal start 0s\n"
             "[subject2/day2] KeyError: 'signal_DMS'"
         )
+        assert exception_info.value.failed_session_folders == [session_folders[0], session_folders[2]]
 
     def test_only_the_first_failure_of_a_session_is_kept(self, failures, session_folders):
         with failures.isolate(session_folders[0]):
