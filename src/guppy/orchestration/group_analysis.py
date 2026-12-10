@@ -32,7 +32,7 @@ from ..analysis.standard_io import (
 from ..analysis.transients_average import average_transients_for_group
 from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
-from ..utils.group_definitions import define_groups
+from ..utils.group_definitions import define_groups, member_attributes
 from ..utils.progress import step_error_handler
 from ..utils.stores_list import read_stores_list, write_stores_list
 from ..utils.utils import (
@@ -528,7 +528,13 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
         progress.advance()
 
 
-def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -> None:
+def save_group_definition(
+    *,
+    group_folder: str,
+    member_run_folders: list[str],
+    average_within: list[str],
+    member_attributes: dict[str, dict[str, str]],
+) -> None:
     """Create a group directory holding its membership manifest.
 
     Parameters
@@ -537,9 +543,18 @@ def save_group_definition(*, group_folder: str, member_run_folders: list[str]) -
         Path of the group output directory.
     member_run_folders : list of str
         Output (run) directories to record as the group's members.
+    average_within : list of str
+        Session-table columns the members are averaged within, outermost first; empty to average them flat.
+    member_attributes : dict of str to dict of str to str
+        Each member run folder's value in every ``average_within`` column.
     """
     Path(group_folder).mkdir(parents=True, exist_ok=True)
-    write_group_members(group_folder=group_folder, member_run_folders=member_run_folders)
+    write_group_members(
+        group_folder=group_folder,
+        member_run_folders=member_run_folders,
+        average_within=average_within,
+        member_attributes=member_attributes,
+    )
 
 
 def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
@@ -548,19 +563,27 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``compare_by`` and the session and run selection.
+        Full pipeline input parameters; uses ``compare_by``, ``average_within`` and the session and run
+        selection.
 
     Raises
     ------
     ValueError
-        When no compare-by column is chosen, when the session table cannot place every selected
-        session in a group, or when a group's members are unusable.
+        When no compare-by column is chosen, when a column is chosen both to compare by and to
+        average within, when the session table cannot place every selected session in a group or
+        give it a value in every average-within column, or when a group's members are unusable.
     """
     validate_compare_by_selected(compare_by=inputParameters["compare_by"])
     groups = define_groups(inputParameters=inputParameters)
+    attributes = member_attributes(inputParameters=inputParameters)
     clear_step_completion(folders=list(groups), step="group_analysis")
     for group_folder, member_run_folders in groups.items():
-        save_group_definition(group_folder=group_folder, member_run_folders=member_run_folders)
+        save_group_definition(
+            group_folder=group_folder,
+            member_run_folders=member_run_folders,
+            average_within=list(inputParameters["average_within"]),
+            member_attributes={run_folder: attributes[run_folder] for run_folder in member_run_folders},
+        )
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
         record_step_completion(folders=[group_folder], step="group_analysis")
 
@@ -576,6 +599,7 @@ def run_group_analysis_step(input_parameters: dict[str, object]) -> None:
     """
     validate_compare_by_selected(compare_by=input_parameters["compare_by"])
     groups = define_groups(inputParameters=input_parameters)
+    member_attributes(inputParameters=input_parameters)
 
     # One unit per event store per group, plus one per group for its transient average.
     total = 0

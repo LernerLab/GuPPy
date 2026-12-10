@@ -13,11 +13,8 @@ from guppy.analysis.standard_io import (
     read_tonic_from_hdf5,
 )
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
-from guppy.orchestration.group_analysis import average_one_group
-from guppy.orchestration.home import build_homepage
 from guppy.testing import default_output_root_folder
 from guppy.testing.api import (
-    _point_form_at_output_directory,
     group_analysis,
     locate_run_folder,
     set_session_table_column,
@@ -35,7 +32,6 @@ from guppy.utils.utils import (
     output_label_under,
     parse_run_name,
     run_folder_for_run,
-    write_group_members,
 )
 from guppy_test_data import STUBBED_TESTING_DATA
 
@@ -286,39 +282,43 @@ def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, 
     assert list(group_psth.columns[-3:]) == ["timestamps", "mean", "err"]
 
 
-@pytest.fixture(scope="module")
-def group_input_parameters(processed_sessions):
-    """The homepage's input parameters for the processed sessions, as Group Analysis receives them."""
-    base_dir, selected_folders = processed_sessions
-    template = build_homepage()
-    _point_form_at_output_directory(template=template, base_dir=str(Path(base_dir).resolve()))
-    template._widgets["files_1"].value = [str(Path(folder).resolve()) for folder in selected_folders]
-    return template._hooks["getInputParameters"]()
-
-
 @pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.parametrize(
-    ("group_name", "subjects", "expected_columns"),
-    [("one_subject", ["m1", "m1"], ["m1"]), ("two_subjects", ["m1", "m2"], ["m1", "m2"])],
+    ("subject_column", "subjects", "expected_columns"),
+    [("subject_alike", ["m1", "m1"], ["m1"]), ("subject_apart", ["m1", "m2"], ["m1", "m2"])],
 )
 def test_group_analysis_averages_runs_within_subjects(
-    processed_sessions, saline_group, group_input_parameters, group_name, subjects, expected_columns
+    processed_sessions, saline_group, subject_column, subjects, expected_columns
 ):
-    """A group with an "average within" column holds one PSTH column per subject, not per run."""
-    base_dir, _ = processed_sessions
+    """Averaging within a subject column gives a group one PSTH column per subject, not per run."""
+    base_dir, selected_folders = processed_sessions
     member_run_folders = saline_group
-    group_folder = _group_folder(base_dir=base_dir, column="nested", group_name=group_name)
-    group_folder.mkdir(parents=True)
-    write_group_members(
-        group_folder=str(group_folder),
-        member_run_folders=member_run_folders,
-        average_within=["subject"],
-        member_attributes={
-            run_folder: {"subject": subject} for run_folder, subject in zip(member_run_folders, subjects, strict=True)
-        },
+    cohort_column = f"cohort_{subject_column}"
+    set_session_table_column(
+        base_dir=base_dir, column=cohort_column, values={folder: "all" for folder in selected_folders}
     )
-    average_one_group(group_folder=str(group_folder), inputParameters=group_input_parameters)
+    set_session_table_column(
+        base_dir=base_dir, column=subject_column, values=dict(zip(selected_folders, subjects, strict=True))
+    )
 
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs={folder: ["1"] for folder in selected_folders},
+        compare_by=[cohort_column],
+        average_within=[subject_column],
+    )
+
+    group_folder = _group_folder(base_dir=base_dir, column=cohort_column, group_name="all")
+    with (group_folder / "group_members.json").open() as manifest_file:
+        assert json.load(manifest_file) == {
+            "member_run_folders": member_run_folders,
+            "average_within": [subject_column],
+            "member_attributes": {
+                run_folder: {subject_column: subject}
+                for run_folder, subject in zip(member_run_folders, subjects, strict=True)
+            },
+        }
     psth_name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
     nested_psth = pd.read_hdf(group_folder / psth_name, key="df")
     flat_psth = pd.read_hdf(

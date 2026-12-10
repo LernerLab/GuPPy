@@ -27,6 +27,7 @@ def group_labeling_url(panel_extension, tmp_path_factory):
             session_folders=[str(input_root / "mouse1"), str(input_root / "mouse2")],
             selected_runs={},
             compare_by=pn.widgets.MultiChoice(name="Compare By", options=[], value=[]),
+            average_within=pn.widgets.MultiChoice(name="Average Within", options=[], value=[]),
         ).build_template()
 
     port = scanPortsAndFind()

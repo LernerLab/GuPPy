@@ -29,19 +29,25 @@ def compare_by(panel_extension):
 
 
 @pytest.fixture
+def average_within(panel_extension):
+    return pn.widgets.MultiChoice(name="Average Within", options=[], value=[])
+
+
+@pytest.fixture
 def selected_runs(session_folders):
     """Run ``1`` of the first session and runs ``1`` and ``2`` of the second; none of the third."""
     return {session_folders[0]: ["1"], session_folders[1]: ["1", "2"]}
 
 
 @pytest.fixture
-def page(input_root, output_root, session_folders, selected_runs, compare_by):
+def page(input_root, output_root, session_folders, selected_runs, compare_by, average_within):
     return GroupLabelingPage(
         input_root_folder=str(input_root),
         output_root_folder=str(output_root),
         session_folders=session_folders,
         selected_runs=selected_runs,
         compare_by=compare_by,
+        average_within=average_within,
     )
 
 
@@ -117,7 +123,7 @@ class TestGroupLabelingPage:
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
 
     def test_reopening_keeps_saved_columns_and_adds_newly_selected_sessions(
-        self, page, input_root, output_root, compare_by
+        self, page, input_root, output_root, compare_by, average_within
     ):
         page.spreadsheet.table = grid_table(subject=["", "", ""])
 
@@ -127,6 +133,7 @@ class TestGroupLabelingPage:
             session_folders=[str(input_root / "mouse3_day1")],
             selected_runs={},
             compare_by=compare_by,
+            average_within=average_within,
         )
 
         expected = pd.DataFrame({"session": [*SESSIONS, "mouse3_day1"], "subject": ["", "", "", ""]})
@@ -187,7 +194,9 @@ class TestChosenColumns:
         assert page_with_facts.spreadsheet.column_notes == {"treatment": "3 groups"}
         assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
-    def test_unselected_sessions_are_neither_counted_nor_flagged(self, page, input_root, output_root, compare_by):
+    def test_unselected_sessions_are_neither_counted_nor_flagged(
+        self, page, input_root, output_root, compare_by, average_within
+    ):
         page.spreadsheet.table = grid_table(treatment=["saline", "", "drug"])
         compare_by.value = ["treatment"]
 
@@ -197,6 +206,7 @@ class TestChosenColumns:
             session_folders=[str(input_root / "mouse1" / "day1")],
             selected_runs={},
             compare_by=compare_by,
+            average_within=average_within,
         )
 
         assert one_session.spreadsheet.column_notes == {"treatment": "1 group"}
@@ -225,9 +235,43 @@ class TestChosenColumns:
         )
 
 
+class TestAverageWithin:
+    @pytest.fixture
+    def page_with_facts(self, page):
+        page.spreadsheet.table = grid_table(subject=["m1", "m1", ""], treatment=["saline", "saline", "drug"])
+        return page
+
+    def test_offers_the_columns_not_compared_by(self, page_with_facts, compare_by, average_within):
+        compare_by.value = ["treatment"]
+
+        assert average_within.options == ["subject"]
+        assert page_with_facts.average_within_choice.options == ["subject"]
+
+    def test_choosing_on_the_page_sets_the_input_parameter(self, page_with_facts, average_within):
+        page_with_facts.average_within_choice.value = ["subject", "treatment"]
+
+        assert average_within.value == ["subject", "treatment"]
+
+    def test_comparing_by_a_chosen_column_drops_it(self, page_with_facts, compare_by, average_within):
+        page_with_facts.average_within_choice.value = ["subject", "treatment"]
+
+        compare_by.value = ["treatment"]
+
+        assert average_within.value == ["subject"]
+        assert page_with_facts.average_within_choice.value == ["subject"]
+
+    def test_flags_empty_cells_of_each_chosen_column(self, page_with_facts, compare_by):
+        compare_by.value = ["treatment"]
+
+        page_with_facts.average_within_choice.value = ["subject"]
+
+        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [], "subject": [2], "recording sites": []}
+        assert "1 session needs a value for Group Analysis" in page_with_facts.legend.object
+
+
 class TestRecordingSites:
     @pytest.fixture
-    def labeled_page(self, input_root, output_root, session_folders, selected_runs, compare_by):
+    def labeled_page(self, input_root, output_root, session_folders, selected_runs, compare_by, average_within):
         """The page once Step 1 has labeled day 1's run at dms and day 2's runs at dms, then at dls and dms."""
         labels = {
             "mouse1/day1/output_1": ["control_dms", "signal_dms", "rewarded"],
@@ -243,6 +287,7 @@ class TestRecordingSites:
             session_folders=session_folders,
             selected_runs=selected_runs,
             compare_by=compare_by,
+            average_within=average_within,
         )
 
     def test_shows_the_sites_of_each_sessions_labeled_runs(self, labeled_page):

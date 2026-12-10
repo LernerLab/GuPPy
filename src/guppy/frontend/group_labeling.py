@@ -5,7 +5,9 @@ the user has defined. Cells are typed into, filled by dragging, cleared, copied 
 renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
 made. The Group by pill in a column's heading adds it to the Compare By columns, each of which makes its own
 groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
-value in it. Each session's selected run names and recording sites are shown read-only beside it, and the
+value in it. The Average Within choice above the grid names the columns, outermost first, that each group's
+runs are averaged within before the group mean and error, and their empty cells are flagged too. Each session's
+selected run names and recording sites are shown read-only beside it, and the
 recording sites of a group whose members record from different sites are flagged; a legend under the grid
 counts each kind of flag shown.
 """
@@ -16,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 import panel as pn
 
-from .input_parameters import offer_compare_by_columns
+from .input_parameters import _titled_box, offer_columns
 from .spreadsheet import Spreadsheet
 from ..analysis.io_utils import read_fiber_stores, recording_site_from_channel_label
 from ..utils.session_table import (
@@ -39,6 +41,11 @@ _INTRODUCTION = (
     "makes one group for each value in each chosen column; grouping by run name makes one group for each run "
     f"name selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
     "where a spreadsheet program can also edit it while this page is closed."
+)
+
+_AVERAGE_WITHIN_HELP = (
+    "Average each group's runs within these columns first, so a subject recorded in many sessions counts once. "
+    "List the outermost column first, such as subject then day."
 )
 
 # The swatches match the flagged cells' colors in spreadsheet.css.
@@ -72,6 +79,9 @@ class GroupLabelingPage:
     compare_by : panel.widgets.MultiChoice
         The Compare By choice the homepage's input parameters read. The page offers the table's
         columns in it.
+    average_within : panel.widgets.MultiChoice
+        The Average Within choice the homepage's input parameters read. The page offers in it the
+        table's columns that are not chosen in Compare By.
     """
 
     def __init__(
@@ -82,6 +92,7 @@ class GroupLabelingPage:
         session_folders: list[str],
         selected_runs: dict[str, list[str]],
         compare_by: pn.widgets.MultiChoice,
+        average_within: pn.widgets.MultiChoice,
     ) -> None:
         self.input_root_folder = input_root_folder
         self.output_root_folder = output_root_folder
@@ -104,6 +115,7 @@ class GroupLabelingPage:
                 fiber_stores_by_run
             )
         self.compare_by = compare_by
+        self.average_within = average_within
         table = update_session_table(
             input_root_folder=input_root_folder, output_root_folder=output_root_folder, session_folders=session_folders
         )
@@ -130,22 +142,40 @@ class GroupLabelingPage:
             sizing_mode="stretch_width",
             margin=(5, 10, 4, 10),
         )
+        self.average_within_choice = pn.widgets.MultiChoice(
+            name="",
+            options=list(self.average_within.options),
+            value=list(self.average_within.value),
+            placeholder="Add a column",
+            width=480,
+        )
+        self.average_within_section = _titled_box(
+            title="Average Within",
+            read_by="Group Analysis",
+            contents=[
+                pn.pane.HTML(_AVERAGE_WITHIN_HELP, sizing_mode="stretch_width", css_classes=["small"]),
+                self.average_within_choice,
+            ],
+        )
+        self.average_within_section.margin = (5, 10, 10, 10)
         self.legend = pn.pane.HTML(
             "", visible=False, sizing_mode="stretch_width", margin=(0, 10, 12, 10), css_classes=["small"]
         )
         self.widget = pn.Column(
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
+            self.average_within_section,
             self.spreadsheet,
             self.legend,
             sizing_mode="stretch_width",
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and its chosen columns to the table file and the Compare By choice."""
+        """Wire the grid's edits and its chosen columns to the table file and the Compare By and Average Within choices."""
         self.spreadsheet.param.watch(self.save, "table")
         self.spreadsheet.param.watch(self._on_columns_chosen, "chosen_columns")
-        self.compare_by.param.watch(self._mark_chosen_columns, "value")
+        self.compare_by.param.watch(self._show_groups, "value")
+        self.average_within_choice.param.watch(self._on_average_within_chosen, "value")
 
     @property
     def table(self) -> pd.DataFrame:
@@ -164,9 +194,20 @@ class GroupLabelingPage:
         logger.info("Saved the session table with %s rows.", len(self.table))
         self._show_groups()
 
-    def _show_groups(self) -> None:
-        """Offer the table's columns in Compare By and mark the chosen ones in the grid."""
-        offer_compare_by_columns(compare_by=self.compare_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
+    def _show_groups(self, event: object = None) -> None:
+        """Offer the table's columns in Compare By and Average Within and mark the chosen ones in the grid."""
+        offer_columns(choice=self.compare_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
+        offer_columns(
+            choice=self.average_within,
+            columns=[column for column in self.user_columns if column not in self.compare_by.value],
+        )
+        self.average_within_choice.param.update(
+            options=list(self.average_within.options), value=list(self.average_within.value)
+        )
+        self._mark_chosen_columns()
+
+    def _on_average_within_chosen(self, event: object) -> None:
+        self.average_within.value = list(event.new)
         self._mark_chosen_columns()
 
     def _recording_sites(self, session: str) -> str:
@@ -219,6 +260,10 @@ class GroupLabelingPage:
             for members in members_by_group.values():
                 if len({stores for _, stores in members}) > 1:
                     mixed_site_rows.update(row for row, _ in members)
+        for column in self.average_within.value:
+            flagged_cells[column] = [int(row) for row in table.index[is_selected & (table[column] == "")]]
+            flag_kinds[column] = "missing"
+            missing_rows.update(flagged_cells[column])
         flagged_cells[RECORDING_SITES_COLUMN] = sorted(mixed_site_rows)
         flag_kinds[RECORDING_SITES_COLUMN] = "mixed sites"
         self.spreadsheet.param.update(
