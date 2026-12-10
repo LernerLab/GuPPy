@@ -6,7 +6,8 @@ renamed and deleted, and rows deleted, in the grid itself. Every change is writt
 made. The Group by pill in a column's heading adds it to the Compare By columns, each of which makes its own
 groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
 value in it. Each session's selected run names and recording sites are shown read-only beside it, and the
-recording sites of a group whose members record from different sites are flagged.
+recording sites of a group whose members record from different sites are flagged; a legend under the grid
+counts each kind of flag shown.
 """
 
 import logging
@@ -37,13 +38,17 @@ _INTRODUCTION = (
     "treatment, then click Group by in the heading of each column to make groups by. Group Analysis "
     "makes one group for each value in each chosen column; grouping by run name makes one group for each run "
     f"name selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
-    "where a spreadsheet program can also edit it while this page is closed. A group whose sessions record "
-    "from different sites cannot be averaged, so its recording sites are highlighted."
+    "where a spreadsheet program can also edit it while this page is closed."
 )
 
-_MIXED_SITES_NOTE = (
-    "This session's group has members with different recording sites, which Group Analysis cannot average"
+# The swatches match the flagged cells' colors in spreadsheet.css.
+_LEGEND_ITEM = (
+    '<span style="display: inline-flex; align-items: center; gap: 6px; margin-right: 20px;">'
+    '<span style="width: 12px; height: 12px; border-radius: 2px; background-color: {background}; '
+    'box-shadow: inset 0 0 0 1px {border};"></span>{text}</span>'
 )
+_MISSING_SWATCH = {"background": "#fdecea", "border": "rgba(180, 35, 24, 0.35)"}
+_MIXED_SITES_SWATCH = {"background": "#faeeda", "border": "rgba(186, 117, 23, 0.5)"}
 
 
 class GroupLabelingPage:
@@ -123,12 +128,16 @@ class GroupLabelingPage:
             plain_columns=[RECORDING_SITES_COLUMN],
             read_only_columns=3,
             sizing_mode="stretch_width",
-            margin=(5, 10, 12, 10),
+            margin=(5, 10, 4, 10),
+        )
+        self.legend = pn.pane.HTML(
+            "", visible=False, sizing_mode="stretch_width", margin=(0, 10, 12, 10), css_classes=["small"]
         )
         self.widget = pn.Column(
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
             self.spreadsheet,
+            self.legend,
             sizing_mode="stretch_width",
         )
 
@@ -182,7 +191,8 @@ class GroupLabelingPage:
         is_selected = table[SESSION_COLUMN].isin(selected_sessions)
         notes = {}
         flagged_cells = {}
-        flag_notes = {}
+        flag_kinds = {}
+        missing_rows = set()
         mixed_site_rows = set()
         for compare_by in self.compare_by.value:
             # Each group's members, as (row, control and signal stores) for each labeled run.
@@ -204,18 +214,37 @@ class GroupLabelingPage:
             group_count = len(members_by_group)
             notes[compare_by] = f"{group_count} group" if group_count == 1 else f"{group_count} groups"
             flagged_cells[compare_by] = [int(row) for row in table.index[is_selected & is_empty]]
-            flag_notes[compare_by] = "Group Analysis needs a value here"
+            flag_kinds[compare_by] = "missing"
+            missing_rows.update(flagged_cells[compare_by])
             for members in members_by_group.values():
                 if len({stores for _, stores in members}) > 1:
                     mixed_site_rows.update(row for row, _ in members)
         flagged_cells[RECORDING_SITES_COLUMN] = sorted(mixed_site_rows)
-        flag_notes[RECORDING_SITES_COLUMN] = _MIXED_SITES_NOTE
+        flag_kinds[RECORDING_SITES_COLUMN] = "mixed sites"
         self.spreadsheet.param.update(
             chosen_columns=list(self.compare_by.value),
             column_notes=notes,
             flagged_cells=flagged_cells,
-            flag_notes=flag_notes,
+            flag_kinds=flag_kinds,
         )
+        self._show_legend(missing_count=len(missing_rows), mixed_sites_count=len(mixed_site_rows))
+
+    def _show_legend(self, *, missing_count: int, mixed_sites_count: int) -> None:
+        """Explain the flagged cells under the grid, naming only the kinds of flag it shows."""
+        items = []
+        if missing_count:
+            sessions = "1 session needs" if missing_count == 1 else f"{missing_count} sessions need"
+            items.append(_LEGEND_ITEM.format(text=f"{sessions} a value for Group Analysis", **_MISSING_SWATCH))
+        if mixed_sites_count:
+            sessions = "1 session is" if mixed_sites_count == 1 else f"{mixed_sites_count} sessions are"
+            items.append(
+                _LEGEND_ITEM.format(
+                    text=f"{sessions} in groups that mix recording sites, which cannot be averaged",
+                    **_MIXED_SITES_SWATCH,
+                )
+            )
+        self.legend.object = "".join(items)
+        self.legend.visible = bool(items)
 
     def build_template(self) -> pn.template.BootstrapTemplate:
         """Return the Panel template hosting this page."""

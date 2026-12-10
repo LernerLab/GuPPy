@@ -42,6 +42,11 @@ export function render({ model, el }) {
 
   // Marks the chosen columns: each heading's pill, which shows its note, and the flagged cells in each.
   // Everything added to a heading carries no text, since the grid reads a column's name from its heading's text.
+  const FLAG_TITLES = {
+    "missing": "Group Analysis needs a value here",
+    "mixed sites": "This session's group mixes recording sites, which Group Analysis cannot average",
+  }
+
   function decorate() {
     if (!worksheet || naming) {
       return
@@ -85,9 +90,10 @@ export function render({ model, el }) {
     container.querySelectorAll("tbody td[data-x]").forEach((cell) => {
       const header = headers[Number(cell.dataset.x)]
       const flagged = model.flagged_cells[header] || []
-      const isFlagged = flagged.includes(Number(cell.dataset.y))
-      cell.classList.toggle("guppy-flagged", isFlagged)
-      cell.title = isFlagged ? model.flag_notes[header] : ""
+      const kind = flagged.includes(Number(cell.dataset.y)) ? model.flag_kinds[header] : null
+      cell.classList.toggle("guppy-flagged-missing", kind === "missing")
+      cell.classList.toggle("guppy-flagged-mixed-sites", kind === "mixed sites")
+      cell.title = kind ? FLAG_TITLES[kind] : ""
     })
   }
 
@@ -355,5 +361,5 @@ export function render({ model, el }) {
   build()
     }
   })
-  model.on(["chosen_columns", "plain_columns", "column_notes", "flagged_cells", "flag_notes"], decorate)
+  model.on(["chosen_columns", "plain_columns", "column_notes", "flagged_cells", "flag_kinds"], decorate)
 }

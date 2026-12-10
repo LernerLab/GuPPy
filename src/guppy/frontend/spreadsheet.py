@@ -35,8 +35,10 @@ class Spreadsheet(JSComponent):
         Short text each chosen column's pill shows in place of "Group by".
     flagged_cells : dict of str to list of int
         For each column, the positions of the rows whose cell in it is marked.
-    flag_notes : dict of str to str
-        For each column in ``flagged_cells``, the text shown on hovering one of its marked cells.
+    flag_kinds : dict of str to str
+        For each column in ``flagged_cells``, what its marks mean, which sets their color and hover text:
+        ``"missing"`` for a cell Group Analysis needs a value in, ``"mixed sites"`` for a session in a group
+        whose members record from different sites.
     """
 
     table = param.Dict(default={"headers": [], "rows": []})
@@ -46,7 +48,7 @@ class Spreadsheet(JSComponent):
     plain_columns = param.List(default=[], item_type=str)
     column_notes = param.Dict(default={})
     flagged_cells = param.Dict(default={})
-    flag_notes = param.Dict(default={})
+    flag_kinds = param.Dict(default={})
 
     _esm = "spreadsheet_assets/spreadsheet.js"
     _bundle = "spreadsheet_assets/spreadsheet.bundle.js"

@@ -160,7 +160,24 @@ class TestChosenColumns:
         assert page_with_facts.spreadsheet.chosen_columns == ["treatment", "sex"]
         assert page_with_facts.spreadsheet.column_notes == {"treatment": "2 groups", "sex": "2 groups"}
         assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [2], "sex": [1], "recording sites": []}
-        assert page_with_facts.spreadsheet.flag_notes["treatment"] == "Group Analysis needs a value here"
+        assert page_with_facts.spreadsheet.flag_kinds == {
+            "treatment": "missing",
+            "sex": "missing",
+            "recording sites": "mixed sites",
+        }
+
+    def test_legend_counts_the_sessions_missing_a_value(self, page_with_facts, compare_by):
+        compare_by.value = ["treatment", "sex"]
+
+        assert page_with_facts.legend.visible
+        assert "2 sessions need a value for Group Analysis" in page_with_facts.legend.object
+        assert "mix recording sites" not in page_with_facts.legend.object
+
+    def test_legend_is_hidden_with_nothing_flagged(self, page_with_facts, compare_by):
+        compare_by.value = ["treatment"]
+        page_with_facts.spreadsheet.table = grid_table(treatment=["saline", "drug", "vehicle"], sex=["F", "", "M"])
+
+        assert not page_with_facts.legend.visible
 
     def test_filling_a_cell_updates_the_marks(self, page_with_facts, compare_by):
         compare_by.value = ["treatment"]
@@ -239,8 +256,8 @@ class TestRecordingSites:
         compare_by.value = ["treatment"]
 
         assert labeled_page.spreadsheet.flagged_cells["recording sites"] == [0, 1]
-        assert labeled_page.spreadsheet.flag_notes["recording sites"] == (
-            "This session's group has members with different recording sites, which Group Analysis cannot average"
+        assert (
+            "2 sessions are in groups that mix recording sites, which cannot be averaged" in labeled_page.legend.object
         )
 
     def test_flags_nothing_when_each_groups_members_share_their_sites(self, labeled_page, compare_by):

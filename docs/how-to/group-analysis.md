@@ -42,7 +42,8 @@ page is closed.
    groups the selected sessions make, and any selected session with no value in that column is
    highlighted. Click it again to stop grouping by that column. The recording sites of every
    session in a group whose sessions record from different sites are highlighted too, so you can
-   fix the labels or the grouping before running Group Analysis.
+   fix the labels or the grouping before running Group Analysis. A legend under the table counts
+   the sessions each kind of highlight marks.
 
 Each chosen column makes its own groups: choosing `subject` and `sex` makes one group per subject
 and one per sex. Every selected session needs a value in each chosen column. A value names its group's folder, so it may not contain path
