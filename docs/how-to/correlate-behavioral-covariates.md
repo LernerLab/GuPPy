@@ -115,25 +115,20 @@ behind the two coefficients.
 ## 7. View the results
 
 Open **Step 5: Visualization** and select the **Covariates** tab. Pick a recording site,
-a metric and a covariate.
+a metric and a covariate. Every control on the tab is described in the
+[Visualization](../reference/pages/visualization.md#covariates-tab) reference.
 
 ```{image} ../_static/images/covariate_correlations.png
 :alt: The Covariates tab: Recording Site, Metric and Covariate selectors above four stacked panels - the photometry trace, its per-bin metric, the raw akinesia scores, and their per-bin means - then a scatter of the metric against akinesia with a least-squares line through it, titled with the Pearson r and bin count, and the table of every metric-covariate pair
 ```
 
-Four panels stack above the scatter, sharing one time axis: the photometry trace,
-the per-bin metric it was reduced to, your covariate as you scored it, and your
-scores averaged into the same bins. Zooming or panning any one of them moves all
-four together. This is the view to check first — it is where a covariate that landed
-on the wrong timebase, or a bin width that is far coarser or finer than your scoring
-cadence, is obvious at a glance, and where you can see whether a high coefficient
-comes from the two series tracking each other bin by bin or from both drifting the
-same way across the session.
-
-Below them, the scatter puts one point per bin, with the least-squares line through
-it — the line is `pearson_r` drawn, so it is exactly as steep as the coefficient in
-the title says. The correlations table lists every metric-covariate pair at once,
-`spearman_rho` included.
+Check the four stacked panels first. They show the photometry trace, its per-bin
+metric, your covariate as scored and its per-bin means on one time axis, so a
+covariate on the wrong clock, or a bin width far from your scoring cadence, is obvious
+at a glance. They also show whether a high coefficient comes from the two series
+tracking each other bin by bin or from both drifting the same way across the session.
+Below them, the scatter plots one point per bin with the least-squares line, and the
+table lists every metric-covariate pair.
 
 ## No p-value, and why
 
