@@ -31,6 +31,7 @@ from ..frontend.page_area import PageArea
 from ..frontend.session_status import SessionStatusTable
 from ..frontend.sidebar import GROUP_STEPS, RECORDED_STEPS, Sidebar
 from ..utils import page_links
+from ..utils.group_definitions import compared_group_folders
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
 
@@ -166,7 +167,9 @@ def build_homepage(
         # pipeline got, and offer the results of every step finished in all of them.
         summaries = sidebar.show_completed_steps(
             run_folders=list(parameter_form.outputs_selector.value or []),
-            group_folders=list(parameter_form.group_folders_selector.value or []),
+            group_folders=compared_group_folders(
+                compare_by=parameter_form.compare_by.value, output_root_folder=parameter_form.output_root_folder
+            ),
         )
         _show_session_status()
         for button_name in sidebar.results_buttons:
@@ -180,7 +183,7 @@ def build_homepage(
             )
 
     def _on_folder_saved(button_name: str) -> Callable[[], None]:
-        # Label Stores and Label Groups create a folder the selection may not include yet, so the
+        # Label Stores creates a folder the selection may not include yet, so the
         # step is marked done for this session whatever the selected folders record.
         def on_saved() -> None:
             _show_completed_steps()
@@ -274,6 +277,24 @@ def build_homepage(
 
         poller["callback"] = pn.state.add_periodic_callback(poll, period=100)
 
+    def _open_label_groups() -> page_links.Page | None:
+        inputParameters = _getInputParametersOrNotify()
+        if inputParameters is None:
+            return None
+        try:
+            return _collect_page(
+                lambda: orchestrate_group_labeling_page(
+                    input_root_folder=inputParameters["input_root_folder"],
+                    output_root_folder=inputParameters["output_root_folder"],
+                    session_folders=list(inputParameters["session_folders"]),
+                    selected_runs=inputParameters["selected_runs"],
+                    compare_by=parameter_form.compare_by,
+                )
+            )
+        except ValueError as e:
+            pn.state.notifications.error(str(e), duration=0)
+            return None
+
     def _open_custom_events() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify()
         if inputParameters is None:
@@ -340,25 +361,6 @@ def build_homepage(
             pn.state.notifications.error(str(e), duration=0)
             return None
 
-    def _open_label_groups() -> page_links.Page | None:
-        inputParameters = _getInputParametersOrNotify()
-        if inputParameters is None:
-            return None
-        mark_saved = _on_folder_saved("label_groups")
-
-        def on_saved() -> None:
-            parameter_form.refresh_group_folders()
-            mark_saved()
-
-        page = None
-        try:
-            page = _collect_page(lambda: orchestrate_group_labeling_page(inputParameters, on_saved=on_saved))
-        except ValueError as e:
-            pn.state.notifications.error(str(e), duration=0)
-        # A group defined just now becomes selectable without re-navigating the browser.
-        parameter_form.refresh_group_folders()
-        return page
-
     def _open_metadata() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify(require_selected_outputs=True)
         if inputParameters is None:
@@ -378,8 +380,8 @@ def build_homepage(
     onclickVisualization = _opens_page("open_visualization", _open_visualization)
     onclickSelectArtifactWindows = _opens_page("select_artifact_windows", _open_select_artifact_windows)
     onclickTonicAnalysis = _opens_page("tonic_analysis", _open_tonic_analysis)
-    onclickLabelGroups = _opens_page("label_groups", _open_label_groups)
     onclickMetadata = _opens_page("open_metadata", _open_metadata)
+    onclickLabelGroups = _opens_page("label_groups", _open_label_groups)
 
     def _open_results(
         *, button_name: str, open_view: Callable[[list, dict[str, object]], None]
@@ -428,25 +430,16 @@ def build_homepage(
         )
 
     def onclickGroupAnalysis(event: object = None) -> None:
-        def _list_new_group(inputParameters: dict[str, object]) -> None:
-            # Make the group just written selectable for visualization without
-            # requiring the user to re-pick the destination directory.
-            parameter_form.refresh_group_folders()
+        def _notify_grouped(inputParameters: dict[str, object]) -> None:
+            # The groups just written are read back so the sidebar reports them as done.
+            _show_completed_steps()
             pn.state.notifications.success("Group Analysis complete.")
 
-        # The group step reads the group selectors, not files_1's selected runs.
-        _run_worker_with_progress(
-            run_group_analysis_step,
-            "group_analysis",
-            require_selected_outputs=False,
-            on_success=_list_new_group,
-        )
+        _run_worker_with_progress(run_group_analysis_step, "group_analysis", on_success=_notify_grouped)
 
     def onclickRunSteps2To4(event: object = None) -> None:
         def _notify_finished(inputParameters: dict[str, object]) -> None:
-            # Each step's status and View Results button already show the outcome; group folders
-            # the run wrote become selectable for visualization.
-            parameter_form.refresh_group_folders()
+            # Each step's status and View Results button already show the outcome.
             pn.state.notifications.success("Steps 2–4 complete for every selected run.")
 
         _run_worker_with_progress(run_steps_2_to_4, "run_steps_2_to_4", add_curr_dir=True, on_success=_notify_finished)
@@ -497,7 +490,7 @@ def build_homepage(
     parameter_form.input_root_selector.param.watch(_show_session_status, "value")
     parameter_form.output_root_selector.param.watch(_show_session_status, "value")
     parameter_form.same_root_checkbox.param.watch(_show_session_status, "value")
-    parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
+    parameter_form.compare_by.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
 
     # Expose minimal hooks and widgets to enable programmatic testing
@@ -524,7 +517,7 @@ def build_homepage(
         "parameter_mode": parameter_form.parameter_mode,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
-        "group_folders_selector": parameter_form.group_folders_selector,
+        "compare_by": parameter_form.compare_by,
         "same_root_checkbox": parameter_form.same_root_checkbox,
         "output_root_selector": parameter_form.output_root_selector,
         "input_root_selector": parameter_form.input_root_selector,

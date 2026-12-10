@@ -5,9 +5,9 @@ import pytest
 
 from guppy.testing import compare_output_folders
 from guppy.testing.api import (
+    default_output_root_folder,
     group_analysis,
-    label_groups,
-    locate_run_folder,
+    set_session_table_column,
     step1,
     step2,
     step3,
@@ -77,15 +77,15 @@ def test_consistency_group_analysis(tmp_path):
     step3(**common_kwargs, control_fit_method="OLS", selected_runs=selected_runs)
     step4(**common_kwargs, selected_runs=selected_runs)
 
-    label_groups(
-        member_run_folders=[locate_run_folder(session=folder) for folder in selected_folders],
-        destination_directory=str(tmp_base),
-        group_name="consistency",
+    set_session_table_column(
+        base_dir=str(tmp_base), column="cohort", values={folder: "consistency" for folder in selected_folders}
     )
-    group_analysis(base_dir=str(tmp_base), selected_group_folders=[str(tmp_base / "consistency_group")])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["cohort"])
 
-    actual_output_dir = str(tmp_base / "consistency_group")
-    assert Path(actual_output_dir).is_dir(), f"No group directory found under {tmp_base}"
+    actual_output_dir = str(
+        Path(default_output_root_folder(base_dir=str(tmp_base))) / "groups" / "cohort" / "consistency_group"
+    )
+    assert Path(actual_output_dir).is_dir(), f"No group directory found at {actual_output_dir}"
 
     compare_output_folders(
         actual_dir=actual_output_dir,

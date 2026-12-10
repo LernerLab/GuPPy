@@ -29,7 +29,6 @@ from guppy.orchestration.assigned_parameters import (
 )
 from guppy.orchestration.export_nwb import orchestrate_export_nwb
 from guppy.orchestration.group_analysis import run_group_analysis_step
-from guppy.orchestration.group_labeling import build_group_labeling_page
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.import_custom_events import orchestrate_custom_events_page
 from guppy.orchestration.metadata import build_metadata_templates
@@ -46,6 +45,13 @@ from guppy.orchestration.save_parameters import (
 )
 from guppy.orchestration.store_labeling import build_store_labeling_templates
 from guppy.orchestration.visualize import visualizeResults
+from guppy.utils.session_table import (
+    SESSION_COLUMN,
+    read_session_table,
+    session_key,
+    session_table_path,
+    write_session_table,
+)
 from guppy.utils.utils import (
     discover_run_folders,
     resolve_run_folders,
@@ -1357,48 +1363,46 @@ def step4(
     run_psth_step(input_params)
 
 
-def label_groups(
-    *,
-    member_run_folders: Iterable[str],
-    destination_directory: str,
-    group_name: str,
-) -> None:
-    """Define a group headlessly, as the Label Groups page does.
+def set_session_table_column(*, base_dir: str, column: str, values: dict[str, str]) -> None:
+    """Fill in one column of the project's session table, as a user editing the table would.
 
-    Writes ``group_members.json`` into ``<destination_directory>/<group_name>_group/``.
-    The group holds no averaged results until :func:`group_analysis` runs against it.
+    Creates the table when the project has none, adds rows for sessions it does not list yet, and
+    adds the column when it is new, leaving every other row and column as it was.
 
     Parameters
     ----------
-    member_run_folders : iterable of str
-        Output (run) directories to record as the group's members. Each must already
-        hold Step-4 results.
-    destination_directory : str
-        Directory the group output directory is written into.
-    group_name : str
-        Name of the group. Becomes the ``<group_name>_group`` directory name.
-
-    Raises
-    ------
-    ValueError
-        When the page rejects the group name or member selection (raised from
-        the page's alert).
+    base_dir : str
+        Input root folder the session folders sit under.
+    column : str
+        Name of the user column to fill in.
+    values : dict of str to str
+        The column's value for each session folder.
     """
-    destination = str(Path(destination_directory).resolve())
-    page = build_group_labeling_page(inputParameters={"abspath": destination, "selected_group_folders": []})
-    page.group_name.value = group_name
-    page.destination_selector.value = [destination]
-    page.members_selector.value = [str(Path(run_folder).resolve()) for run_folder in member_run_folders]
-    page.save.clicks += 1
-    # The page reports validation failures on its alert instead of raising.
-    if page.alert.visible:
-        raise ValueError(page.alert.object)
+    base_dir = str(Path(base_dir).resolve())
+    output_root_folder = default_output_root_folder(base_dir=base_dir)
+    Path(output_root_folder).mkdir(parents=True, exist_ok=True)
+    if Path(session_table_path(output_root_folder=output_root_folder)).exists():
+        table = read_session_table(output_root_folder=output_root_folder)
+    else:
+        table = pd.DataFrame({SESSION_COLUMN: pd.Series([], dtype=str)})
+    if column not in table.columns:
+        table[column] = ""
+    for session_folder, value in values.items():
+        session = session_key(session_path=str(Path(session_folder).resolve()), input_root_folder=base_dir)
+        if session not in set(table[SESSION_COLUMN]):
+            new_row = pd.DataFrame({name: [""] for name in table.columns})
+            new_row[SESSION_COLUMN] = session
+            table = pd.concat([table, new_row], ignore_index=True)
+        table.loc[table[SESSION_COLUMN] == session, column] = value
+    write_session_table(output_root_folder=output_root_folder, table=table)
 
 
 def group_analysis(
     *,
     base_dir: str,
-    selected_group_folders: Iterable[str],
+    selected_folders: Iterable[str],
+    selected_runs: dict[str, list[str]],
+    compare_by: list[str],
     select_for_compute_psth: str = "z_score",
     select_for_transients: str = "z_score",
     use_transients_as_events: bool = False,
@@ -1407,17 +1411,22 @@ def group_analysis(
     psth_significance_alpha: float = 0.05,
     psth_bootstrap_resamples: int = 1000,
 ) -> None:
-    """Run the Group Analysis step headlessly against already-defined groups.
+    """Run the Group Analysis step headlessly, grouping the selected sessions by session-table columns.
 
-    Averages each group's recorded member runs into its own directory. Define the groups
-    first with :func:`label_groups`.
+    The project's session table must already exist in the output root folder and list every
+    selected session. Each value of each ``compare_by`` column among the selected sessions becomes a
+    group at ``<output root>/groups/<column>/<value>_group``.
 
     Parameters
     ----------
     base_dir : str
-        Root directory used to initialize the FileSelector.
-    selected_group_folders : iterable of str
-        Group output directories to average into.
+        Input root folder the session folders sit under.
+    selected_folders : iterable of str
+        Session directories to group.
+    selected_runs : dict of str to list of str
+        Run names per session; each grouped session needs exactly one.
+    compare_by : list of str
+        Session-table columns the sessions are grouped by, or ``"run name"``. Chosen on the Label Groups page.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1425,14 +1434,17 @@ def group_analysis(
     use_transients_as_events : bool
         Whether transient trains stand in for external event TTLs.
     """
+    base_dir = str(Path(base_dir).resolve())
+    abs_sessions = [str(Path(session).resolve()) for session in selected_folders]
+    _validate_sessions_under_base_dir(abs_sessions=abs_sessions, base_dir=base_dir)
+
     template = build_homepage()
     _point_form_at_output_directory(template=template, base_dir=base_dir)
-
-    absolute_groups = [str(Path(folder).resolve()) for folder in selected_group_folders]
-    template._widgets["group_folders_selector"].value = absolute_groups
+    template._widgets["files_1"].value = abs_sessions
+    template._widgets["compare_by"].value = list(compare_by)
     input_params = template._hooks["getInputParameters"]()
 
-    input_params["selected_group_folders"] = absolute_groups
+    input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
     input_params["selectForComputePsth"] = select_for_compute_psth
     input_params["selectForTransientsComputation"] = select_for_transients
     input_params["useTransientsAsEvents"] = use_transients_as_events
@@ -1450,11 +1462,10 @@ def run_steps_2_to_4(
     base_dir: str,
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
-    selected_group_folders: Iterable[str] = (),
     number_of_cores: int = 1,
     parameter_mode: Literal["live", "assigned"] = "live",
 ) -> None:
-    """Run Steps 2–4 on every selected run, then Group Analysis, headlessly, as the sidebar's button does.
+    """Run Steps 2–4 on every selected run headlessly, as the sidebar's button does.
 
     Every analysis parameter comes from the homepage form's defaults, or in assigned mode from each
     run's ``GuPPyAssignedParameters.json``, exactly as in the app.
@@ -1468,9 +1479,6 @@ def run_steps_2_to_4(
         Absolute paths to the session directories to process.
     selected_runs : dict of str to list of str
         The run names selected for each session.
-    selected_group_folders : Iterable[str]
-        Group output directories Group Analysis averages into once Step 4 finishes. Empty (the
-        default) skips Group Analysis.
     number_of_cores : int
         Number of worker processes. Defaults to ``1`` (single-process) to avoid multiprocessing
         conflicts in test environments.
@@ -1489,7 +1497,6 @@ def run_steps_2_to_4(
 
     input_params["numberOfCores"] = number_of_cores
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
-    input_params["selected_group_folders"] = [str(Path(folder).resolve()) for folder in selected_group_folders]
     input_params["curr_dir"] = str(Path.cwd())
     input_params["parameter_mode"] = parameter_mode
 
@@ -1505,7 +1512,7 @@ def step5(
     npm_split_events: list[bool] | None = None,
     use_transients_as_events: bool = False,
     select_for_transients: str = "z_score",
-    selected_group_folders: list[str] | None = None,
+    compare_by: Iterable[str] = (),
     selected_runs: dict[str, list[str]],
 ) -> VisualizationPage:
     """
@@ -1536,9 +1543,9 @@ def step5(
     select_for_transients : str
         Metric the transient detector ran on in step 4; must match the value step 4 ran
         with. One of ``'z_score'``, ``'dff'`` or ``'Both'``. Defaults to ``'z_score'``.
-    selected_group_folders : list[str] | None
-        Group output directories to visualize alongside the selected session runs.
-        Injected as ``selected_group_folders``. Defaults to ``None`` (treated as empty list).
+    compare_by : iterable of str
+        Session-table columns whose groups to visualize alongside the selected session runs,
+        chosen on the Label Groups page. Defaults to none (no groups).
 
     Returns
     -------
@@ -1578,6 +1585,7 @@ def step5(
     # Select folders and fetch input parameters
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
+    template._widgets["compare_by"].value = list(compare_by)
     input_params = template._hooks["getInputParameters"]()
 
     # Inject explicit NPM parameters
@@ -1591,11 +1599,6 @@ def step5(
     # PSTHs step 4 computed are offered in the dashboard
     input_params["useTransientsAsEvents"] = use_transients_as_events
     input_params["selectForTransientsComputation"] = select_for_transients
-
-    # Groups to visualize alongside the selected session runs
-    input_params["selected_group_folders"] = (
-        [str(Path(folder).resolve()) for folder in selected_group_folders] if selected_group_folders else []
-    )
 
     # Per-session output-directory subset filter
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)

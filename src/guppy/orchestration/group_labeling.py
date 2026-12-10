@@ -1,15 +1,12 @@
-"""Label Groups step: define a group of output runs, without computing anything.
+"""Label Groups step: edit the project's session table and choose the column groups are made by.
 
-Clicking the sidebar button shows a page on the homepage where a group is
-named, given a destination, and given its member runs. Saving writes
-``group_members.json`` into ``<destination>/<group_name>_group/`` — the group directory is
-a definition at that point, exactly as a run folder holds ``storesList.csv`` before Step 2
-fills it. The Group Analysis step then averages into whichever group directories are
-selected on the homepage.
+The table lives in the output root folder. Opening it adds a row for each session folder selected
+on the homepage that it does not list yet.
 """
 
 import logging
-from collections.abc import Callable
+
+import panel as pn
 
 from ..frontend.group_labeling import GroupLabelingPage
 from ..utils import page_links
@@ -17,43 +14,40 @@ from ..utils import page_links
 logger = logging.getLogger(__name__)
 
 
-def build_group_labeling_page(
-    *, inputParameters: dict[str, object], on_saved: Callable[[], None] | None = None
+def orchestrate_group_labeling_page(
+    *,
+    input_root_folder: str,
+    output_root_folder: str,
+    session_folders: list[str],
+    selected_runs: dict[str, list[str]],
+    compare_by: pn.widgets.MultiChoice,
 ) -> GroupLabelingPage:
-    """Construct the Label Groups page from the pipeline input parameters.
+    """Offer the Label Groups page for a project.
 
     Parameters
     ----------
-    inputParameters : dict
-        Full pipeline input parameters; starts the page's browsers in the output
-        base directory (falling back to ``abspath``) and uses
-        ``selected_group_folders`` to populate its edit list.
-    on_saved : callable, optional
-        Called with no arguments after a group is saved.
+    input_root_folder : str
+        The project's input root folder.
+    output_root_folder : str
+        The project's output root folder.
+    session_folders : list of str
+        The session folders selected on the homepage, which the table gains rows for.
+    selected_runs : dict of str to list of str
+        The run names selected on the homepage for each session folder.
+    compare_by : panel.widgets.MultiChoice
+        The homepage's Compare By choice, shown on the page.
 
     Returns
     -------
     GroupLabelingPage
-        The constructed page, not yet served.
+        The page offered.
     """
-    return GroupLabelingPage(
-        start_path=inputParameters.get("output_root_folder") or inputParameters.get("abspath") or "",
-        selected_group_folders=list(inputParameters.get("selected_group_folders") or []),
-        on_saved=on_saved,
+    page = GroupLabelingPage(
+        input_root_folder=input_root_folder,
+        output_root_folder=output_root_folder,
+        session_folders=session_folders,
+        selected_runs=selected_runs,
+        compare_by=compare_by,
     )
-
-
-def orchestrate_group_labeling_page(
-    inputParameters: dict[str, object], *, on_saved: Callable[[], None] | None = None
-) -> None:
-    """Offer the Label Groups page.
-
-    Parameters
-    ----------
-    inputParameters : dict
-        Full pipeline input parameters; see :func:`build_group_labeling_page`.
-    on_saved : callable, optional
-        Called with no arguments after a group is saved.
-    """
-    page = build_group_labeling_page(inputParameters=inputParameters, on_saved=on_saved)
     page_links.offer_template(name="Label Groups", template=page.build_template())
+    return page

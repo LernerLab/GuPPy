@@ -23,9 +23,9 @@ STEP_NAMES = (
     "remove_artifacts",
     "tonic_analysis",
     "psth_computation",
+    "run_steps_2_to_4",
     "label_groups",
     "group_analysis",
-    "run_steps_2_to_4",
     "open_visualization",
     "open_metadata",
     "export_nwb",
@@ -56,14 +56,13 @@ RECORDED_STEPS = {
     "remove_artifacts": "remove_artifacts",
     "tonic_analysis": "tonic_analysis",
     "psth_computation": "psth",
-    "label_groups": "label_groups",
     "group_analysis": "group_analysis",
     "open_metadata": "input_metadata",
     "export_nwb": "export_nwb",
 }
 
 # Recorded steps that work on group folders rather than run folders.
-GROUP_STEPS = ("label_groups", "group_analysis")
+GROUP_STEPS = ("group_analysis",)
 
 
 class Sidebar:
@@ -215,9 +214,9 @@ class Sidebar:
             self.mark_down_remove_artifacts,
             self.mark_down_tonic_analysis,
             self.mark_down_psth,
+            self.mark_down_run_steps_2_to_4,
             self.mark_down_label_groups,
             self.mark_down_group_analysis,
-            self.mark_down_run_steps_2_to_4,
             self.mark_down_visualization,
             self.mark_down_metadata,
             self.mark_down_export_nwb,
