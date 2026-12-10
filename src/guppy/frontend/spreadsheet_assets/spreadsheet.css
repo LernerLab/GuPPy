@@ -1,0 +1,237 @@
+/* GuPPy's look for the jspreadsheet grid: the app's type, its light gray rules, and blue selection. */
+
+.guppy-spreadsheet {
+  position: relative;
+  --guppy-ink: #212529;
+  --guppy-secondary-ink: #6c757d;
+  --guppy-rule: #dee2e6;
+  --guppy-heading-background: #f8f9fa;
+  --guppy-accent: #1f7fc4;
+  --guppy-selection: rgba(31, 127, 196, 0.08);
+  --guppy-invalid: #b42318;
+  font-family: var(--bokeh-base-font, "Inter", sans-serif);
+  font-size: 14px;
+  color: var(--guppy-ink);
+}
+
+.guppy-spreadsheet .jss_container {
+  display: block;
+  padding-right: 0;
+}
+
+/* The grid is as wide as its columns, up to the width of the page, where it scrolls sideways. */
+.guppy-spreadsheet .jss_content {
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--guppy-rule);
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.guppy-spreadsheet .jss_content::-webkit-scrollbar-thumb {
+  background: #c8ccd0;
+  border-radius: 4px;
+}
+
+.guppy-spreadsheet .jss_content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.guppy-spreadsheet .jss_worksheet {
+  border: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.guppy-spreadsheet .jss_worksheet > thead > tr > td,
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td {
+  border-top: 0;
+  border-left: 0;
+  border-right: 1px solid var(--guppy-rule);
+  border-bottom: 1px solid var(--guppy-rule);
+}
+
+.guppy-spreadsheet .jss_worksheet > thead > tr > td {
+  height: 34px;
+  padding: 0 10px;
+  background-color: var(--guppy-heading-background);
+  color: var(--guppy-ink);
+  font-weight: 600;
+  text-align: left;
+}
+
+.guppy-spreadsheet .jss_worksheet > thead > tr > td.jss_selectall,
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td:first-child {
+  padding: 0;
+  background-color: var(--guppy-heading-background);
+  color: var(--guppy-secondary-ink);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: center;
+}
+
+.guppy-spreadsheet .jss_worksheet > thead > tr > td.selected,
+.guppy-spreadsheet .jss_worksheet > tbody > tr.selected > td:first-child {
+  background-color: #e7f1f9;
+  color: var(--guppy-accent);
+}
+
+/* The grid centers inserted columns with inline styles; text here always reads from the left. */
+.guppy-spreadsheet .jss_worksheet > thead > tr > td:not(:first-child),
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td:not(:first-child) {
+  text-align: left !important;
+}
+
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td {
+  height: 32px;
+  padding: 0 10px;
+  line-height: 32px;
+}
+
+/* The first column (after the hidden row numbers) stays in place while the grid scrolls sideways. */
+.guppy-spreadsheet .jss_worksheet > thead > tr > td:nth-child(2),
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td:nth-child(2) {
+  position: sticky;
+  left: 0;
+  box-shadow: 4px 0 6px -4px rgba(33, 37, 41, 0.18);
+}
+
+.guppy-spreadsheet .jss_worksheet > thead > tr > td:nth-child(2) {
+  z-index: 3;
+}
+
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td:nth-child(2) {
+  z-index: 1;
+}
+
+/* The read-only session column reads as labels: full ink in the monospace face, on the heading gray. */
+.guppy-spreadsheet .jss_worksheet > tbody > tr > td.readonly {
+  color: var(--guppy-ink);
+  background-color: #fbfbfc;
+  font-family: var(--bokeh-mono-font, monospace);
+  font-size: 13px;
+}
+
+.guppy-spreadsheet .jss_worksheet .highlight,
+.guppy-spreadsheet .jss_worksheet .selection {
+  background-color: var(--guppy-selection);
+}
+
+.guppy-spreadsheet .jss_worksheet .highlight-selected {
+  background-color: transparent;
+}
+
+.guppy-spreadsheet .jss_worksheet .highlight-top {
+  border-top: 2px solid var(--guppy-accent);
+  box-shadow: none;
+}
+
+.guppy-spreadsheet .jss_worksheet .highlight-left {
+  border-left: 2px solid var(--guppy-accent);
+  box-shadow: none;
+}
+
+.guppy-spreadsheet .jss_worksheet .highlight-right {
+  border-right: 2px solid var(--guppy-accent);
+}
+
+.guppy-spreadsheet .jss_worksheet .highlight-bottom {
+  border-bottom: 2px solid var(--guppy-accent);
+}
+
+.guppy-spreadsheet .jss_worksheet .selection-left,
+.guppy-spreadsheet .jss_worksheet .selection-right,
+.guppy-spreadsheet .jss_worksheet .selection-top,
+.guppy-spreadsheet .jss_worksheet .selection-bottom {
+  border-color: var(--guppy-accent);
+  border-style: dashed;
+}
+
+.guppy-spreadsheet .jss_corner {
+  width: 4px;
+  height: 4px;
+  padding: 1px;
+  background-color: var(--guppy-accent);
+  border: 1px solid #ffffff;
+}
+
+.guppy-spreadsheet .jss_worksheet .editor {
+  box-shadow: 0 0 0 2px var(--guppy-accent);
+  background-color: #ffffff;
+}
+
+.guppy-spreadsheet .jss_worksheet .editor > input {
+  font: inherit;
+  color: var(--guppy-ink);
+}
+
+/* Naming a column in its heading. */
+.guppy-spreadsheet .guppy-heading-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--guppy-accent);
+  border-radius: 4px;
+  outline: none;
+  background: #ffffff;
+  font: inherit;
+  font-weight: 400;
+  color: var(--guppy-ink);
+}
+
+.guppy-spreadsheet .guppy-heading-input.invalid {
+  border-color: var(--guppy-invalid);
+}
+
+.guppy-spreadsheet .guppy-heading-problem {
+  position: absolute;
+  z-index: 5;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(33, 37, 41, 0.12);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--guppy-invalid);
+  white-space: nowrap;
+}
+
+/* The right-click menu. */
+.jcontextmenu {
+  min-width: 200px;
+  padding: 4px 0;
+  border: 1px solid var(--guppy-rule, #dee2e6);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(33, 37, 41, 0.12);
+  color: #212529;
+}
+
+.jcontextmenu > div {
+  width: auto;
+  padding: 7px 14px;
+  font-family: var(--bokeh-base-font, "Inter", sans-serif);
+  font-size: 14px;
+}
+
+.jcontextmenu > div::before {
+  content: none;
+}
+
+.jcontextmenu > div a {
+  color: #212529;
+}
+
+.jcontextmenu > div span {
+  color: #6c757d;
+  font-size: 12px;
+}
+
+.jcontextmenu > div:hover {
+  background-color: #e7f1f9;
+}
+
+.jcontextmenu > hr {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid #dee2e6;
+}

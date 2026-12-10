@@ -1,14 +1,13 @@
 """Label Groups page: record facts about each session and choose the column the groups are made by.
 
 The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
-the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are
-added and removed by name; rows are deleted from the grid's right-click menu. Every change is written to
-the CSV as it is made. Below the table, the Compare By choice picks the column whose values name the groups, and a preview
+the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
+renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
+made. Below the table, the Compare By choice picks the column whose values name the groups, and a preview
 lists the groups the selected sessions make.
 """
 
 import logging
-from collections.abc import Callable
 
 import pandas as pd
 import panel as pn
@@ -104,51 +103,30 @@ class GroupLabelingPage:
             The session table to show.
         """
         self.spreadsheet = Spreadsheet(
-            headers=list(table.columns),
-            rows=table.values.tolist(),
+            table={"headers": list(table.columns), "rows": table.values.tolist()},
             read_only_columns=1,
-            table_height=500,
+            table_height=480,
             sizing_mode="stretch_width",
         )
-
-        self.new_column_name = pn.widgets.TextInput(name="New Column", placeholder="e.g. subject", width=200)
         self.add_column_button = pn.widgets.Button(
-            name="Add Column", button_type="primary", icon="plus", width=200, align="end"
-        )
-        self.remove_column_select = pn.widgets.Select(name="Column", options=self.user_columns, width=200)
-        self.remove_column_button = pn.widgets.Button(
-            name="Remove Column",
+            name="Add Column",
             button_type="primary",
             button_style="outline",
-            icon="trash",
-            width=200,
-            align="end",
-            description="Removes the chosen column and everything entered in it.",
+            icon="plus",
+            width=160,
+            description="Adds a column at the end of the table; type its name into its heading.",
         )
 
         sessions_section = _section(
             title="Sessions",
             note=(
                 "One row for each session selected on the homepage, named by its path below the input root folder. "
-                "Select a cell and type to fill it, and press Enter to move down. Drag the small square at the "
-                "corner of a selection to copy its value into the cells you drag over, or paste from another "
-                "spreadsheet. Delete clears the selected cells, and right-clicking a row deletes it. Every change "
-                "is saved as you make it."
+                "Add a column for each fact you want to record, then select a cell and type to fill it; Enter moves "
+                "down. Drag the small square at the corner of a selection to copy its value into the cells you drag "
+                "over, or paste from another spreadsheet. Right-click a heading to insert, rename or delete a column, "
+                "or a row to delete it. Every change is saved as you make it."
             ),
-            contents=[self.spreadsheet],
-        )
-        columns_section = _section(
-            title="Columns",
-            note="Add a column for each fact you want to record. The session column cannot be removed.",
-            contents=[
-                pn.FlexBox(
-                    pn.Row(self.new_column_name, self.add_column_button),
-                    pn.Row(self.remove_column_select, self.remove_column_button),
-                    justify_content="flex-start",
-                    align_items="flex-end",
-                    sizing_mode="stretch_width",
-                )
-            ],
+            contents=[self.add_column_button, self.spreadsheet],
         )
         self.groups_preview = pn.pane.Markdown("", sizing_mode="stretch_width")
         groups_section = _section(
@@ -163,80 +141,28 @@ class GroupLabelingPage:
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
             sessions_section,
-            columns_section,
             groups_section,
             sizing_mode="stretch_width",
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and each button to their handlers."""
-        self.spreadsheet.param.watch(self.save, ["headers", "rows"])
-        self.add_column_button.on_click(self._notify_errors(self.add_column_from_widgets))
-        self.remove_column_button.on_click(self._notify_errors(self.remove_column_from_widgets))
+        """Wire the grid's edits and the Add Column button to their handlers."""
+        self.spreadsheet.param.watch(self.save, "table")
+        self.add_column_button.on_click(lambda event: self.spreadsheet.add_column())
         self.compare_by.param.watch(self._show_groups_preview, "value")
 
     @property
     def table(self) -> pd.DataFrame:
         """The table as currently shown."""
-        return pd.DataFrame(self.spreadsheet.rows, columns=self.spreadsheet.headers, dtype=str)
+        return pd.DataFrame(self.spreadsheet.table["rows"], columns=self.spreadsheet.table["headers"], dtype=str)
 
     @property
     def user_columns(self) -> list[str]:
         """The columns the user has defined, in order."""
         return [column for column in self.table.columns if column != SESSION_COLUMN]
 
-    def _show(self, table: pd.DataFrame) -> None:
-        # Setting the grid saves the table through the watcher on its headers and rows.
-        self.spreadsheet.param.update(headers=list(table.columns), rows=table.values.tolist())
-
-    def add_column(self, *, name: str) -> None:
-        """Add an empty column to the table.
-
-        Parameters
-        ----------
-        name : str
-            The new column's name.
-
-        Raises
-        ------
-        ValueError
-            If ``name`` is blank or the table already has that column.
-        """
-        name = name.strip()
-        if not name:
-            raise ValueError("Type a name for the new column before adding it.")
-        if name in self.table.columns:
-            raise ValueError(f"The session table already has a column named {name!r}. Pick another name.")
-        table = self.table.copy()
-        table[name] = ""
-        self._show(table)
-
-    def add_column_from_widgets(self) -> None:
-        """Add the column named in the New Column field."""
-        self.add_column(name=self.new_column_name.value)
-        self.new_column_name.value = ""
-
-    def remove_column(self, *, name: str) -> None:
-        """Remove a user column, and everything in it, from the table.
-
-        Parameters
-        ----------
-        name : str
-            The column to remove. The ``session`` column cannot be removed.
-        """
-        self._show(self.table.drop(columns=[name]))
-
-    def remove_column_from_widgets(self) -> None:
-        """Remove the column picked beside the Remove Column button."""
-        if self.remove_column_select.value is None:
-            raise ValueError("The session table has no column to remove. Only added columns can be removed.")
-        self.remove_column(name=self.remove_column_select.value)
-
     def save(self, *events: object) -> None:
         """Write the table to the project's session table file and show the groups it now makes."""
-        self.remove_column_select.options = self.user_columns
-        if self.remove_column_select.value not in self.user_columns:
-            self.remove_column_select.value = self.user_columns[0] if self.user_columns else None
         write_session_table(output_root_folder=self.output_root_folder, table=self.table)
         logger.info("Saved the session table with %s rows.", len(self.table))
         self._show_groups()
@@ -278,18 +204,6 @@ class GroupLabelingPage:
                 f"one or are deselected: {', '.join(unvalued)}",
             ]
         self.groups_preview.object = "\n".join(lines)
-
-    def _notify_errors(self, handler: Callable[[], None]) -> Callable[[object], None]:
-        # Button handlers run outside the homepage's error reporting, so a rejected edit is shown here.
-        def onclick(event: object = None) -> None:
-            try:
-                handler()
-            except ValueError as error:
-                logger.error(str(error))
-                if pn.state.notifications is not None:
-                    pn.state.notifications.error(str(error), duration=0)
-
-        return onclick
 
     def build_template(self) -> pn.template.BootstrapTemplate:
         """Return the Panel template hosting this page."""

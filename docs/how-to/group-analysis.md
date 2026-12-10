@@ -27,8 +27,10 @@ sessions that recorded it.
 1. In the Input Folder Selection card, select the sessions you want to group.
 2. Click **Label Groups** in the sidebar. The page shows a table with one row for each selected
    session, named by its path below the input root folder.
-3. Under Columns, type a name such as `treatment` into **New Column** and click **Add Column**.
-   Add a column for each fact that separates the sessions you want to compare.
+3. Click **Add Column**, type a name such as `treatment` into the new column's heading, and press
+   Enter. Add a column for each fact that separates the sessions you want to compare. You can also
+   right-click a heading to insert a column beside it, rename it, or delete it, and double-click a
+   heading to rename it.
 4. Fill in the column as you would in a spreadsheet. Select a cell and type a value, and press
    Enter to move to the cell below. To give several sessions the same value, drag the small square
    at the corner of a filled cell down over them. You can also copy cells from a spreadsheet program

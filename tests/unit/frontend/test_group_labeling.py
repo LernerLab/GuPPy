@@ -37,56 +37,64 @@ def page(input_root, output_root, session_folders, compare_by):
     )
 
 
+SESSIONS = ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
+
+
+def grid_table(**columns: list[str]) -> dict:
+    """The grid's contents with the three sessions and the given columns, as the browser sends them."""
+    headers = ["session", *columns]
+    rows = [[session, *(values[i] for values in columns.values())] for i, session in enumerate(SESSIONS)]
+    return {"headers": headers, "rows": rows}
+
+
 class TestGroupLabelingPage:
     def test_opening_creates_the_table_on_disk(self, page, output_root):
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
-        assert list(page.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
+        assert list(page.table["session"]) == SESSIONS
 
     def test_grid_shows_the_table_with_the_session_column_read_only(self, page):
-        assert page.spreadsheet.headers == ["session"]
-        assert page.spreadsheet.rows == [["mouse1/day1"], ["mouse1/day2"], ["mouse2_day1"]]
+        assert page.spreadsheet.table == {
+            "headers": ["session"],
+            "rows": [["mouse1/day1"], ["mouse1/day2"], ["mouse2_day1"]],
+        }
         assert page.spreadsheet.read_only_columns == 1
 
-    def test_add_column_saves_it_and_offers_it_for_removing(self, page, output_root):
-        page.new_column_name.value = " subject "
-
-        page.add_column_from_widgets()
+    def test_column_added_in_the_grid_is_saved(self, page, output_root):
+        page.spreadsheet.table = grid_table(subject=["", "", ""])
 
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
             "session,subject\nmouse1/day1,\nmouse1/day2,\nmouse2_day1,\n"
         )
-        assert page.remove_column_select.options == ["subject"]
-        assert page.new_column_name.value == ""
 
-    @pytest.mark.parametrize("name, message", [("", "Type a name"), ("session", "already has a column")])
-    def test_add_column_rejects_blank_and_existing_names(self, page, name, message):
-        with pytest.raises(ValueError, match=message):
-            page.add_column(name=name)
+    def test_column_renamed_in_the_grid_is_saved(self, page, output_root):
+        page.spreadsheet.table = grid_table(subject=["mouse1", "mouse1", "mouse2"])
 
-    def test_remove_column_saves_the_table_without_it(self, page, output_root):
-        page.add_column(name="subject")
-        page.add_column(name="sex")
-        page.remove_column_select.value = "subject"
+        page.spreadsheet.table = grid_table(animal=["mouse1", "mouse1", "mouse2"])
 
-        page.remove_column_from_widgets()
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
+            "session,animal\nmouse1/day1,mouse1\nmouse1/day2,mouse1\nmouse2_day1,mouse2\n"
+        )
+
+    def test_column_deleted_in_the_grid_is_saved(self, page, output_root):
+        page.spreadsheet.table = grid_table(subject=["", "", ""], sex=["", "", ""])
+
+        page.spreadsheet.table = grid_table(sex=["", "", ""])
 
         assert (
             output_root / SESSION_TABLE_FILENAME
         ).read_text() == "session,sex\nmouse1/day1,\nmouse1/day2,\nmouse2_day1,\n"
-        assert page.remove_column_select.options == ["sex"]
 
-    def test_grid_edit_is_saved(self, page, output_root):
-        page.add_column(name="sex")
+    def test_cell_edit_in_the_grid_is_saved(self, page, output_root):
+        page.spreadsheet.table = grid_table(sex=["", "", "F"])
 
-        page.spreadsheet.rows = [["mouse1/day1", ""], ["mouse1/day2", ""], ["mouse2_day1", "F"]]
-
-        expected = pd.DataFrame({"session": ["mouse1/day1", "mouse1/day2", "mouse2_day1"], "sex": ["", "", "F"]})
+        expected = pd.DataFrame({"session": SESSIONS, "sex": ["", "", "F"]})
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
 
     def test_row_deleted_in_the_grid_is_saved(self, page, output_root):
-        page.add_column(name="subject")
-
-        page.spreadsheet.rows = [["mouse1/day1", "mouse1"], ["mouse2_day1", "mouse2"]]
+        page.spreadsheet.table = {
+            "headers": ["session", "subject"],
+            "rows": [["mouse1/day1", "mouse1"], ["mouse2_day1", "mouse2"]],
+        }
 
         expected = pd.DataFrame({"session": ["mouse1/day1", "mouse2_day1"], "subject": ["mouse1", "mouse2"]})
         pd.testing.assert_frame_equal(page.table, expected)
@@ -95,7 +103,7 @@ class TestGroupLabelingPage:
     def test_reopening_keeps_saved_columns_and_adds_newly_selected_sessions(
         self, page, input_root, output_root, compare_by
     ):
-        page.add_column(name="subject")
+        page.spreadsheet.table = grid_table(subject=["", "", ""])
 
         reopened = GroupLabelingPage(
             input_root_folder=str(input_root),
@@ -104,22 +112,18 @@ class TestGroupLabelingPage:
             compare_by=compare_by,
         )
 
-        expected = pd.DataFrame(
-            {"session": ["mouse1/day1", "mouse1/day2", "mouse2_day1", "mouse3_day1"], "subject": ["", "", "", ""]}
-        )
+        expected = pd.DataFrame({"session": [*SESSIONS, "mouse3_day1"], "subject": ["", "", "", ""]})
         pd.testing.assert_frame_equal(reopened.table, expected)
 
 
 class TestGroupsSection:
     @pytest.fixture
     def page_with_treatment(self, page):
-        page.add_column(name="treatment")
-        page.spreadsheet.rows = [["mouse1/day1", "saline"], ["mouse1/day2", "drug"], ["mouse2_day1", ""]]
+        page.spreadsheet.table = grid_table(treatment=["saline", "drug", ""])
         return page
 
     def test_offers_each_added_column_to_compare_by(self, page, compare_by):
-        page.add_column(name="subject")
-        page.add_column(name="treatment")
+        page.spreadsheet.table = grid_table(subject=["", "", ""], treatment=["", "", ""])
 
         assert compare_by.options == {"None": "", "subject": "subject", "treatment": "treatment"}
 
@@ -142,20 +146,16 @@ class TestGroupsSection:
     def test_filling_a_cell_updates_the_preview(self, page_with_treatment, compare_by):
         compare_by.value = "treatment"
 
-        page_with_treatment.spreadsheet.rows = [
-            ["mouse1/day1", "saline"],
-            ["mouse1/day2", "drug"],
-            ["mouse2_day1", "saline"],
-        ]
+        page_with_treatment.spreadsheet.table = grid_table(treatment=["saline", "drug", "saline"])
 
         assert page_with_treatment.groups_preview.object == (
             "2 group(s) from the 3 selected session(s):\n\n- drug: 1 session(s)\n- saline: 2 session(s)"
         )
 
-    def test_removing_the_chosen_column_clears_the_choice(self, page_with_treatment, compare_by):
+    def test_deleting_the_chosen_column_clears_the_choice(self, page_with_treatment, compare_by):
         compare_by.value = "treatment"
 
-        page_with_treatment.remove_column(name="treatment")
+        page_with_treatment.spreadsheet.table = grid_table()
 
         assert compare_by.options == {"None": ""}
         assert compare_by.value == ""
