@@ -170,7 +170,7 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 | *optional* — Select Artifact Windows | `orchestration/select_artifact_windows.py` | `orchestrate_select_artifact_windows` |
 | *optional* — Remove Artifacts | `orchestration/preprocess.py` | `removeArtifactsFromSignal` |
 | *optional* — Tonic Analysis | `orchestration/tonic_analysis.py` | `orchestrate_tonic_analysis` |
-| *optional* — Define Groups | `orchestration/define_groups.py` | `orchestrate_define_groups_page` |
+| *optional* — Label Groups | `orchestration/group_labeling.py` | `orchestrate_group_labeling_page` |
 | *optional* — Group Analysis | `orchestration/group_analysis.py` | `orchestrate_group_analysis` |
 | *optional* — Run Steps 2–4 | `orchestration/run_through.py` | `run_steps_2_to_4` (steps 2–4 over every selected run, then Group Analysis) |
 

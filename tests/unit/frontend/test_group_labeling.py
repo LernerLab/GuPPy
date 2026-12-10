@@ -3,7 +3,7 @@ import panel as pn
 import pytest
 from panel.models.tabulator import CellClickEvent, TableEditEvent
 
-from guppy.frontend.define_groups import DefineGroupsPage
+from guppy.frontend.group_labeling import GroupLabelingPage
 from guppy.frontend.input_parameters import NO_COMPARISON_LABEL
 from guppy.utils.session_table import SESSION_TABLE_FILENAME, read_session_table
 
@@ -30,7 +30,7 @@ def compare_by(panel_extension):
 
 @pytest.fixture
 def page(input_root, output_root, session_folders, compare_by):
-    return DefineGroupsPage(
+    return GroupLabelingPage(
         input_root_folder=str(input_root),
         output_root_folder=str(output_root),
         session_folders=session_folders,
@@ -38,7 +38,7 @@ def page(input_root, output_root, session_folders, compare_by):
     )
 
 
-class TestDefineGroupsPage:
+class TestGroupLabelingPage:
     def test_opening_creates_the_table_on_disk(self, page, output_root):
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
         assert list(page.table["session"]) == ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
@@ -111,7 +111,7 @@ class TestDefineGroupsPage:
     ):
         page.add_column(name="subject")
 
-        reopened = DefineGroupsPage(
+        reopened = GroupLabelingPage(
             input_root_folder=str(input_root),
             output_root_folder=str(output_root),
             session_folders=[str(input_root / "mouse3_day1")],

@@ -9,9 +9,9 @@ import panel as pn
 
 from .artifact_view import open_artifact_view
 from .assigned_parameters import ASSIGN_MODE
-from .define_groups import orchestrate_define_groups_page
 from .export_nwb import run_export_nwb_step
 from .group_analysis import run_group_analysis_step
+from .group_labeling import orchestrate_group_labeling_page
 from .import_custom_events import orchestrate_custom_events_page
 from .metadata import orchestrate_metadata_page
 from .preprocess import run_preprocess_step, run_remove_artifacts_step
@@ -277,13 +277,13 @@ def build_homepage(
 
         poller["callback"] = pn.state.add_periodic_callback(poll, period=100)
 
-    def _open_define_groups() -> page_links.Page | None:
+    def _open_label_groups() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify()
         if inputParameters is None:
             return None
         try:
             return _collect_page(
-                lambda: orchestrate_define_groups_page(
+                lambda: orchestrate_group_labeling_page(
                     input_root_folder=inputParameters["input_root_folder"],
                     output_root_folder=inputParameters["output_root_folder"],
                     session_folders=list(inputParameters["session_folders"]),
@@ -380,7 +380,7 @@ def build_homepage(
     onclickSelectArtifactWindows = _opens_page("select_artifact_windows", _open_select_artifact_windows)
     onclickTonicAnalysis = _opens_page("tonic_analysis", _open_tonic_analysis)
     onclickMetadata = _opens_page("open_metadata", _open_metadata)
-    onclickDefineGroups = _opens_page("define_groups", _open_define_groups)
+    onclickLabelGroups = _opens_page("label_groups", _open_label_groups)
 
     def _open_results(
         *, button_name: str, open_view: Callable[[list, dict[str, object]], None]
@@ -463,7 +463,7 @@ def build_homepage(
         "remove_artifacts": onclickRemoveArtifacts,
         "tonic_analysis": onclickTonicAnalysis,
         "psth_computation": onclickpsth,
-        "define_groups": onclickDefineGroups,
+        "label_groups": onclickLabelGroups,
         "group_analysis": onclickGroupAnalysis,
         "run_steps_2_to_4": onclickRunSteps2To4,
         "open_visualization": onclickVisualization,
@@ -505,7 +505,7 @@ def build_homepage(
         "onclickRemoveArtifacts": onclickRemoveArtifacts,
         "onclickTonicAnalysis": onclickTonicAnalysis,
         "onclickpsth": onclickpsth,
-        "onclickDefineGroups": onclickDefineGroups,
+        "onclickLabelGroups": onclickLabelGroups,
         "onclickGroupAnalysis": onclickGroupAnalysis,
         "onclickRunSteps2To4": onclickRunSteps2To4,
         "getInputParameters": parameter_form.getInputParameters,

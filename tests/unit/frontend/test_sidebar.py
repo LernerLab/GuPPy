@@ -123,7 +123,7 @@ class TestSidebar:
             < sidebar_position(objects, sidebar.psth_computation)
         )
 
-    def test_define_groups_sits_between_psth_and_group_analysis(self, panel_extension):
+    def test_label_groups_sits_between_psth_and_group_analysis(self, panel_extension):
         template = pn.template.BootstrapTemplate(title="Test")
         sidebar = Sidebar(template=template)
         sidebar.add_to_template()
@@ -131,7 +131,7 @@ class TestSidebar:
         objects = template.sidebar.objects
         assert (
             sidebar_position(objects, sidebar.psth_computation)
-            < sidebar_position(objects, sidebar.define_groups)
+            < sidebar_position(objects, sidebar.label_groups)
             < sidebar_position(objects, sidebar.group_analysis)
         )
 

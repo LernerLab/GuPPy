@@ -1,4 +1,4 @@
-"""Define Groups page: record facts about each session and choose the column the groups are made by.
+"""Label Groups page: record facts about each session and choose the column the groups are made by.
 
 The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
 the user has defined. Cells are selected in ranges, typed into, cleared, copied and pasted; columns are
@@ -108,7 +108,7 @@ def _section(*, title: str, note: str, contents: list) -> pn.WidgetBox:
     return pn.WidgetBox(heading, note_pane, *contents, sizing_mode="stretch_width", styles=SECTION_STYLES)
 
 
-class DefineGroupsPage:
+class GroupLabelingPage:
     """Panel page for editing a project's session table and choosing the column groups are made by.
 
     Opening the page creates the table, or adds a row for each given session folder it does not
@@ -216,7 +216,7 @@ class DefineGroupsPage:
             contents=[self.compare_by, self.groups_preview],
         )
         self.widget = pn.Column(
-            pn.pane.Markdown("## Define Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
             sessions_section,
             columns_section,
@@ -385,6 +385,6 @@ class DefineGroupsPage:
 
     def build_template(self) -> pn.template.BootstrapTemplate:
         """Return the Panel template hosting this page."""
-        template = pn.template.BootstrapTemplate(title="GuPPy — Define Groups")
+        template = pn.template.BootstrapTemplate(title="GuPPy — Label Groups")
         template.main.append(self.widget)
         return template

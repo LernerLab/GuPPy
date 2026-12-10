@@ -1,6 +1,6 @@
 # Input parameter reference
 
-Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the four cards that hold parameters (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**) and the titled sections inside each card, followed by the **Compare By** choice on the Define Groups page. The **Session Status** card after them holds no parameters; it shows which steps each run has finished, read from [`completed_steps.json`](outputs.md#step-record-completed_stepsjson). The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
+Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the four cards that hold parameters (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**) and the titled sections inside each card, followed by the **Compare By** choice on the Label Groups page. The **Session Status** card after them holds no parameters; it shows which steps each run has finished, read from [`completed_steps.json`](outputs.md#step-record-completed_stepsjson). The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
 
 The pipeline-step numbering used in this page matches the steps in [Your First Analysis](../tutorials/first_analysis.md): Step 2 (Load the raw data), Step 3 (Preprocess the signal), Step 4 (Compute the PSTH), Step 5 (Visualize the results).
 
@@ -277,7 +277,7 @@ Both settings still appear in `GuPPyParamtersUsed.json` as a record of what was 
 
 ## Groups
 
-On the Define Groups page, opened from the sidebar. Picks the session-table column the groups are made by.
+On the Label Groups page, opened from the sidebar. Picks the session-table column the groups are made by.
 
 *Used by: the Group Analysis step, and Step 5 (Visualize the results).*
 

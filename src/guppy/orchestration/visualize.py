@@ -196,7 +196,7 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
     if not session_folders and not group_folders:
         message = (
             "Nothing is selected to visualize. Pick at least one output directory in the Output "
-            "Folder Selection panel, or a Compare By column on the Define Groups page whose groups Group "
+            "Folder Selection panel, or a Compare By column on the Label Groups page whose groups Group "
             "Analysis has written."
         )
         logger.error(message)

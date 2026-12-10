@@ -1585,7 +1585,7 @@ class ParameterForm:
         self.comparison_df_widget.value = remaining if len(remaining) else _blank_comparison_rows(1)
 
     def setup_group_parameters(self) -> None:
-        """Build the Compare By choice, shown on the Define Groups page and read by Group Analysis and Step 5."""
+        """Build the Compare By choice, shown on the Label Groups page and read by Group Analysis and Step 5."""
         self.compare_by = pn.widgets.Select(
             name="Compare By",
             options={NO_COMPARISON_LABEL: ""},

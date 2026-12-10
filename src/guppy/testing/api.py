@@ -1426,7 +1426,7 @@ def group_analysis(
     selected_runs : dict of str to list of str
         Run names per session; each grouped session needs exactly one.
     compare_by : str
-        Session-table column the sessions are grouped by. Chosen on the Define Groups page.
+        Session-table column the sessions are grouped by. Chosen on the Label Groups page.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1551,7 +1551,7 @@ def step5(
         with. One of ``'z_score'``, ``'dff'`` or ``'Both'``. Defaults to ``'z_score'``.
     compare_by : str | None
         Session-table column whose groups to visualize alongside the selected session runs,
-        chosen on the Define Groups page. Defaults to ``None`` (no groups).
+        chosen on the Label Groups page. Defaults to ``None`` (no groups).
 
     Returns
     -------

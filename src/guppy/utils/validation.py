@@ -532,7 +532,7 @@ def validate_compare_by_selected(*, compare_by: str | None) -> None:
     Parameters
     ----------
     compare_by : str or None
-        The Compare By column chosen on the Define Groups page.
+        The Compare By column chosen on the Label Groups page.
 
     Raises
     ------
@@ -542,7 +542,7 @@ def validate_compare_by_selected(*, compare_by: str | None) -> None:
     if not compare_by:
         message = (
             "No compare-by column chosen. Pick the session-table column to split the selected sessions "
-            "into groups by on the Define Groups page."
+            "into groups by on the Label Groups page."
         )
         logger.error(message)
         raise ValueError(message)
