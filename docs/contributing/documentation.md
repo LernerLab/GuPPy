@@ -1,18 +1,18 @@
 # Writing documentation
 
-The docs follow the [Diátaxis](https://diataxis.fr/) split into tutorials, how-to guides, explanation and reference. Each kind of material has one home, so a page stays focused on what its reader came for.
+The docs follow [Diátaxis](https://diataxis.fr/), which splits them into tutorials, how-to guides, explanation and reference. Use the notes below to decide where new material goes.
 
-**Tutorials** (`docs/tutorials/`) walk a new user through a complete workflow on sample data, start to finish. They cover the steps in order and leave out options the workflow does not use.
+**Tutorials** (`docs/tutorials/`) walk a new user through a complete workflow on sample data. They follow the workflow in order and skip the options it doesn't use.
 
-**How-to guides** (`docs/how-to/`) take a reader who knows what they want through the major steps of one task. Each step names the control to use and what to do with it. Everything else a page offers (every control, edge case, message, default and rule) goes in the page's reference entry, and the guide links to it once.
+**How-to guides** (`docs/how-to/`) list the main steps of one task for a reader who already knows what they want to do. Each step says which control to use. The rest of a page's controls, defaults, messages and edge cases belong in that page's reference entry, which the guide links to once.
 
-**Explanation** (`docs/explanation/`) covers the science and the reasoning behind the analysis: why a method works and when to choose it.
+**Explanation** (`docs/explanation/`) covers the science and the reasoning behind the analysis, such as why a method works and when to use it.
 
-**Reference** (`docs/reference/`) holds lookup material:
+**Reference** (`docs/reference/`) is for looking things up:
 
-- [`parameters.md`](../reference/parameters.md): every parameter on the homepage.
-- [`outputs.md`](../reference/outputs.md): every file GuPPy writes.
-- [`glossary.md`](../reference/glossary.md): the vocabulary for GuPPy's data entities.
-- [`pages/`](../reference/pages/index.md): one entry per page of the app, control by control.
+- [`parameters.md`](../reference/parameters.md): the parameters on the homepage.
+- [`outputs.md`](../reference/outputs.md): the files GuPPy writes.
+- [`glossary.md`](../reference/glossary.md): the names for GuPPy's data entities.
+- [`pages/`](../reference/pages/index.md): the controls on every other page of the app.
 
-When a change adds or alters a page, update its entry in `reference/pages/`. Touch a how-to guide or tutorial only when the steps of its task change.
+When a change adds or alters a page of the app, update that page's entry in `reference/pages/`. Edit a how-to guide or tutorial only if the steps of its task change.

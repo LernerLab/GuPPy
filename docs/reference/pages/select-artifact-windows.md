@@ -1,8 +1,8 @@
 # Select Artifact Windows
 
-Marks the periods of a recording to remove before the PSTH is computed. The page saves the periods and the removal method; the **Remove Artifacts** button in the sidebar then applies them. For the task from start to finish, see [Remove artifacts from a recording](../../how-to/artifact-removal.md).
+Use this page to mark the parts of a recording to remove before the PSTH is computed. It saves the periods you mark and the removal method, and the **Remove Artifacts** button in the sidebar applies them. [Remove artifacts from a recording](../../how-to/artifact-removal.md) walks through the whole task.
 
-The page opens as a tab beside the homepage when you click **Select Artifact Windows** in the sidebar, between **Step 3: Preprocess** and **Step 4: PSTH Computation**. It needs Step 3's outputs in each selected run.
+To open the page, click **Select Artifact Windows** in the sidebar, between **Step 3: Preprocess** and **Step 4: PSTH Computation**. It opens in a tab beside the homepage. Each selected run needs Step 3's outputs first.
 
 ```{image} ../../_static/images/select_artifact_windows.png
 :alt: The Select Artifact Windows page: Run Folder, Recording Site and Trace selectors and a Mark Artifacts / Navigate toggle above the signal trace, with a knocked-patchcord dropout shaded red; below it a row of start and end bounds for that period, the Add Period and Apply to All Recording Sites buttons, the Removal Method selector, and Save
@@ -25,13 +25,13 @@ The page opens as a tab beside the homepage when you click **Select Artifact Win
 
 ## Copy Windows from Run
 
-Shown only when another run of the same session has periods saved. Pick the run in **Copy Windows from Run** and click **Load** to fill this run's periods from it, one recording site at a time. Nothing is written until you click **Save**.
+This section appears only when another run of the same session has saved periods. Pick the run in **Copy Windows from Run** and click **Load** to fill this run's periods from it, one recording site at a time. Nothing is written until you click **Save**.
 
 Recording sites are matched by the name they were given in Label Stores. A site the other run has no periods for keeps what is currently marked, and the notification names the sites loaded and the sites left alone. When none of the names match, the page shows an error naming the sites the other run does have.
 
 ## Plot
 
-The selected trace, with each marked period shaded. A click without a drag marks nothing. A drag that runs past either end of the recording is marked up to that end, and a notification says so.
+The plot shows the selected trace with each marked period shaded. A click without a drag marks nothing. A drag that runs past either end of the recording is marked up to that end, and a notification says so.
 
 ## Period rows
 
@@ -43,7 +43,7 @@ Each marked period is a row below the plot with a **Start (s)** and **End (s)** 
 | + Add Period | Adds a blank row to the selected site, for typing both bounds. |
 | Apply to All Recording Sites | Replaces every other site's periods with the selected site's. |
 
-The trace starts where **Eliminate First Few Seconds (s)** left off, so the start of the recording is the left edge of the plot. A period that reaches the left edge removes everything before its end, and a period that reaches the right edge removes everything after its start. This trims a single session further than **Eliminate First Few Seconds (s)**, which applies the same trim to every session in the batch.
+The trace starts where **Eliminate First Few Seconds (s)** left off, so the start of the recording is the left edge of the plot. A period that reaches the left edge removes everything before its end, and a period that reaches the right edge removes everything after its start. Use this to trim one session more than the others, since **Eliminate First Few Seconds (s)** trims every session in the batch by the same amount.
 
 ## Removal Method and Save
 
