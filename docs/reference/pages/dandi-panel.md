@@ -1,8 +1,6 @@
 # DANDI source panel
 
-Finds a dandiset on the [DANDI Archive](https://dandiarchive.org) and selects the NWB files in it to stream through the pipeline. For the task from start to finish, see [Analyze data streamed from the DANDI Archive](../../how-to/analyze-dandi-data.md).
-
-The panel replaces the session folder browser in the homepage's **Input Folder Selection** card when **Data Source** is set to `DANDI Archive`. Where the selected files' session folders are created is set in the **Root Folder Selection** card; see [Input parameter reference](../parameters.md#root-folder-selection) for both cards. A public dandiset needs no DANDI API key.
+This panel finds a dandiset on the [DANDI Archive](https://dandiarchive.org) and selects NWB files in it to stream through the pipeline. It replaces the session folder browser in the homepage's **Input Folder Selection** card when **Data Source** is set to `DANDI Archive`. Where the selected files' session folders are created is set in the **Root Folder Selection** card; see [Input parameter reference](../parameters.md#root-folder-selection) for both cards. A public dandiset needs no DANDI API key.
 
 The panel has three screens: a list of dandisets, one dandiset's page, and that dandiset's files.
 
