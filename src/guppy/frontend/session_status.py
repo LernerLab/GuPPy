@@ -5,11 +5,12 @@ from pathlib import Path
 import pandas as pd
 import panel as pn
 
+from .input_parameters import SECTION_STYLES
 from .step_status import DONE_COLOR, NOT_RUN_COLOR, OUT_OF_DATE_COLOR
 from ..utils.completed_steps import read_completed_steps, summarize_step
 from ..utils.utils import parse_run_name
 
-NOT_RUN = "Not run"
+NOT_RUN = "–"
 OUT_OF_DATE = "⚠ Out of date"
 NO_RUNS = "No runs yet"
 
@@ -39,7 +40,7 @@ def build_session_status_table(
     -------
     pandas.DataFrame
         One row per run, with ``Session``, ``Run`` and ``Selected`` columns followed by a column
-        per step reading ``"Not run"``, ``"✓ <date> <time>"`` or ``"⚠ Out of date"``.
+        per step reading ``"–"`` (not run), ``"✓ Nov 30, 09:10"`` or ``"⚠ Out of date"``.
     """
     selected = {str(Path(folder)) for folder in selected_run_folders}
     rows = []
@@ -68,9 +69,19 @@ def build_session_status_table(
                 elif summary.newer_upstream_step is not None:
                     row[title] = OUT_OF_DATE
                 else:
-                    row[title] = f"✓ {summary.finished_at.astimezone():%Y-%m-%d %H:%M}"
+                    finished_at = summary.finished_at.astimezone()
+                    row[title] = f"✓ {finished_at:%b} {finished_at.day}, {finished_at:%H:%M}"
             rows.append(row)
     return pd.DataFrame(rows, columns=["Session", "Run", "Selected", *step_titles.values()])
+
+
+# Step titles wrap onto two lines so a column is as wide as its dates, not its longest title, and
+# cells get room on either side so neighboring columns do not run together.
+_TABLE_STYLESHEET = """
+.tabulator-col-title { white-space: normal !important; text-overflow: clip !important; }
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row .tabulator-cell { padding: 6px 12px !important; }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: 6px 12px !important; }
+"""
 
 
 def _cell_color(value: str) -> str:
@@ -95,24 +106,29 @@ class SessionStatusTable:
     def __init__(self, *, step_titles: dict[str, str], styles: dict[str, str]) -> None:
         self.step_titles = step_titles
         self.note = pn.pane.Markdown(
-            "Which steps each run of the selected sessions has finished, read from the "
-            "`completed_steps.json` in its run folder. A step reads out of date when a step "
-            "before it has run again since. Type in a column's header to filter it, for example "
-            "`Not run` under PSTH Computation.",
+            "Each row is one run of a selected session. Under each step is the time it last "
+            "finished in that run, or *Out of date* when a step it builds on has run again since, "
+            "so it needs running again too. Click a column heading to sort by it, for example to "
+            "bring together the runs that still need PSTH Computation.",
             sizing_mode="stretch_width",
         )
+        step_columns = list(step_titles.values())
         self.table = pn.widgets.Tabulator(
-            pd.DataFrame(columns=["Session", "Run", "Selected", *step_titles.values()]),
+            pd.DataFrame(columns=["Session", "Run", "Selected", *step_columns]),
             show_index=False,
             disabled=True,
-            header_filters=True,
+            frozen_columns=["Session", "Run"],
+            text_align={"Selected": "center", **{title: "center" for title in step_columns}},
+            header_align={"Selected": "center", **{title: "center" for title in step_columns}},
+            widths={"Session": 200, "Run": 130, "Selected": 100, **{title: 150 for title in step_columns}},
             pagination="local",
             page_size=25,
+            stylesheets=[_TABLE_STYLESHEET],
             sizing_mode="stretch_width",
         )
-        self.table.style.map(_cell_color, subset=list(step_titles.values()))
+        self.table.style.map(_cell_color, subset=step_columns)
         self.card = pn.Card(
-            pn.Column(self.note, self.table, sizing_mode="stretch_width"),
+            pn.WidgetBox(self.note, self.table, sizing_mode="stretch_width", styles=SECTION_STYLES),
             title="Session Status",
             styles=styles,
             sizing_mode="stretch_width",

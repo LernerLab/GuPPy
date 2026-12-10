@@ -65,9 +65,9 @@ def test_build_session_status_table(run_folders_by_session, input_root_folder, t
             "Session": ["mouse1/day1", "mouse2_day1", "mouse2_day1", "mouse3_day1"],
             "Run": ["1", "1", "long_drop", "No runs yet"],
             "Selected": ["", "", "✓", ""],
-            "Read Raw Data": ["✓ 2026-11-30 09:00", "Not run", "✓ 2026-11-30 09:00", "Not run"],
-            "Preprocess": ["✓ 2026-11-30 09:05", "Not run", "✓ 2026-12-01 14:30", "Not run"],
-            "PSTH Computation": ["✓ 2026-11-30 09:10", "Not run", "⚠ Out of date", "Not run"],
+            "Read Raw Data": ["✓ Nov 30, 09:00", "–", "✓ Nov 30, 09:00", "–"],
+            "Preprocess": ["✓ Nov 30, 09:05", "–", "✓ Dec 1, 14:30", "–"],
+            "PSTH Computation": ["✓ Nov 30, 09:10", "–", "⚠ Out of date", "–"],
         }
     )
     pd.testing.assert_frame_equal(table, expected)
@@ -108,8 +108,8 @@ class TestSessionStatusTable:
 
         assert session_status.table.value["Run"].tolist() == ["1", "1", "long_drop", "No runs yet"]
         assert session_status.table.value["PSTH Computation"].tolist() == [
-            "✓ 2026-11-30 09:10",
-            "Not run",
+            "✓ Nov 30, 09:10",
+            "–",
             "⚠ Out of date",
-            "Not run",
+            "–",
         ]

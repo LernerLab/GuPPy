@@ -883,8 +883,8 @@ class TestSessionStatus:
         table = homepage._widgets["session_status"].table.value
         assert table["Session"].tolist() == ["session1", "session2"]
         assert table["Run"].tolist() == ["1", "1"]
-        assert re.fullmatch(r"✓ \d{4}-\d\d-\d\d \d\d:\d\d", table["Read Raw Data"][0])
-        assert table["Read Raw Data"][1] == "Not run"
+        assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", table["Read Raw Data"][0])
+        assert table["Read Raw Data"][1] == "–"
         assert "Group Analysis" not in table.columns
 
     def test_finishing_a_step_updates_the_runs_it_worked_on(
@@ -903,8 +903,8 @@ class TestSessionStatus:
         poll_until_stopped(capture_periodic)
 
         preprocess = homepage._widgets["session_status"].table.value["Preprocess"].tolist()
-        assert preprocess[0] == "Not run"
-        assert re.fullmatch(r"✓ \d{4}-\d\d-\d\d \d\d:\d\d", preprocess[1])
+        assert preprocess[0] == "–"
+        assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", preprocess[1])
 
 
 class TestStepsOffWhileAssigning:
