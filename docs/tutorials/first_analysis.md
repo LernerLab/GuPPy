@@ -231,28 +231,24 @@ The visualization step in Step 5 reads these files; you do not need to inspect t
 
 ## Step 5: Visualize the results
 
-Click **Open Visualization** in the sidebar. A Visualization tab opens with the dashboard for this session, organized into tabs. This tutorial uses the first two, **PSTH** and **Heat Map**. With several runs selected, an **Output Folder** dropdown at the start of each tab's toolbar picks which run's dashboard is shown, and an **Across Runs** tab draws one event's mean PSTH from every run on one plot.
-
-A **Metric** selector sits in the *Display Settings* card at the top of both tabs. It lists the metrics Step 4 actually computed for this run, so here it offers only `Z-Score`; had you run Step 4 with `Both`, you could switch both tabs between the two without re-running the step. Whichever metric is selected also labels the y axis of every PSTH plot.
+Click **Open Visualization** in the sidebar. A Visualization tab opens with the dashboard for this run, organized into tabs. This tutorial uses the first two, **PSTH** and **Heat Map**. Every control on the page is described in the [Visualization](../reference/pages/visualization.md) reference.
 
 ```{image} ../_static/images/03_visualization.png
 :alt: GuPPy's Visualization page showing the PSTH tab with the RewardPort event selected
 :align: center
 ```
 
-The **PSTH** tab is the default view. A *Display Settings* card at the top holds what every plot on the tab shares: the *Metric*, the *Saved Width* that a figure saved with *Save As…* is rendered at, the plot *Height*, and a *Hide Minor Ticks* checkbox under *Style*. On screen, each plot spans the full width of the window.
+The **PSTH** tab is the default view. A *Display Settings* card at the top holds the settings every plot on the tab shares, including the **Metric**, which here offers only `Z-Score`, the metric Step 4 computed. Below it, three cards each hold one plot:
 
-Below it, three cards each hold one plot, with a row of labeled fields above it:
+- *Single-Event PSTH*: **Event** picks which TTL channel to align to (here `RewardPort`), and **View** shows the trial average (`mean`) or all trials at once (`All`).
+- *Multi-Event Comparison*: overlays the mean traces of the events you move into the right-hand list of the *Events* panel beside the plot.
+- *Selected Trials*: overlays the trials of the *Single-Event PSTH* event that you move into the right-hand list of the *Trials* panel beside the plot.
 
-- *Single-Event PSTH*: *Event* picks which TTL channel to align to (here `RewardPort`), and *View* shows the trial average (`mean`) or all trials at once (`All`).
-- *Multi-Event Comparison*: overlays the mean traces of the events you move into the right-hand list of the *Events* panel beside the plot. *Palette* sets their colours, and the *Colors* button beside it opens a colour picker for each event.
-- *Selected Trials*: overlays the trials of the *Single-Event PSTH* event that you move into the right-hand list of the *Trials* panel beside the plot. *Show* draws their *Mean*, the trials themselves (*Just Trials*), or both. Each trial reads as its number and event time, such as `3 · 113.40 s`.
+With a TTL file containing only a handful of timestamps, the average will be noisy; this is expected for the minimal sample dataset. To keep a figure, click **Save As…** in the card's *Save Plot* field, and the file arrives through your browser's downloads.
 
-Each card also has its own *X Range* and *Y Range* fields and a *Save Plot* field, which holds a format menu and a *Save As…* button. Each side panel can be dragged wider by the handle between it and the plot, or hidden with the button on that handle. With a TTL file containing only a handful of timestamps, the average will be noisy; this is expected for the minimal sample dataset.
+The **Heat Map** tab shows trials stacked vertically with color encoding the metric, which is the better view for inspecting trial-to-trial variability.
 
-The **Heat Map** tab shows trials stacked vertically with colour encoding the metric, which is the better view for inspecting trial-to-trial variability. Its own *Display Settings* card holds the *Metric*, *Saved Width*, *Height* and *Style* checkboxes, and the *Trial Heat Map* card below it has *Event*, *Color Map* (`plasma`, `viridis`, …), *X Range*, *Color Scale* and *Save Plot* fields, with a *Trials* panel beside the plot.
-
-For this tutorial, the goal is just to reach a rendered PSTH; feel free to play with the controls. A deeper walkthrough of the visualization options will live in an upcoming how-to guide.
+For this tutorial, the goal is just to reach a rendered PSTH; feel free to play with the controls.
 
 ## Next steps
 
