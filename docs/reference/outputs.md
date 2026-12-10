@@ -310,25 +310,27 @@ A group directory is named `<value>_group` after a value of the session-table co
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
 | `completed_steps.json` | When Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
-| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
+| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run, or per unit when the group averages within units |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
 | `freqAndAmp_<metric>.h5` and `.csv` | One row per member run |
-| `cross_correlation_output/corr_<event>_<metric-prefix>_<siteA>_<siteB>.h5` | One column per member run |
-| `psth_significance_output/significance_<comparison>.h5` and `.csv` | Significance over the group, resampling member sessions |
+| `cross_correlation_output/corr_<event>_<metric-prefix>_<siteA>_<siteB>.h5` | One column per member run, or per unit |
+| `psth_significance_output/significance_<comparison>.h5` and `.csv` | Significance over the group, resampling the group PSTH's columns |
 | `group_tonic_<site>.h5` and `.csv` | Every member's tonic epoch means |
-| `group_tonic_summary_<site>.h5` and `.csv` | Tonic epoch means summarized across members |
+| `group_tonic_summary_<site>.h5` and `.csv` | Tonic epoch means summarized across members or units |
 | `group_covariate_correlations_<site>.h5` and `.csv` | Every member's covariate correlations |
-| `group_covariate_correlations_summary_<site>.h5` and `.csv` | Covariate correlations summarized across members |
+| `group_covariate_correlations_summary_<site>.h5` and `.csv` | Covariate correlations summarized across members or units |
 
 The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member run, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
 
-`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs.
+When the group averages within units, the member columns are replaced by one column per unit, labeled by the unit's value (for example `m1`) in the order the units first appear among the members. Each unit column is the average of that unit's member runs, taken level by level as described below. The binned-trial columns `bin_(<a>-<b>)` and `bin_err_(<a>-<b>)` hold each bin's mean and standard error across the same columns.
+
+`group_members.json` holds `member_run_folders`, the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs. When **Average Within** columns are chosen on the Label Groups page, it also holds `average_within`, those columns in order, and `member_attributes`, which maps each member run folder to its session's value in every one of them. The first `average_within` column names the unit the group's statistics treat as independent, usually the subject, and each later column names a level nested inside the ones before it, such as the day within the subject. Group Analysis averages the members from the innermost level outward: runs sharing every value first, then each level into the one above it, until one value per unit remains. A unit's sessions are averaged with equal weight, and so are its days.
 
 Because the step averages what its members already hold, `storesList.csv` lists only the events a PSTH was actually written for. An event that no member recorded is dropped rather than listed.
 
 **`group_tonic_<site>`** stacks each member's `tonic_<site>.h5`, indexed by `member` (the member's path below the output root folder) and `epoch`, with columns `mean_zscore` and `mean_dff`. **`group_covariate_correlations_<site>`** stacks each member's `covariate_correlations_<site>.h5`, indexed by `member`, `metric` and `covariate`, with columns `pearson_r`, `spearman_rho` and `n_bins`. These per-member tables are the input for statistics across sessions.
 
-Each **`_summary_`** table has one row per epoch, or per metric and covariate pair, and three columns for each value: `<value>_mean`, `<value>_sem` (sample standard deviation over the square root of the count) and `<value>_n` (the number of members with a finite value). Members whose value is NaN, such as a correlation over a constant series, are left out of that row's mean, standard error and count.
+Each **`_summary_`** table has one row per epoch, or per metric and covariate pair, and three columns for each value: `<value>_mean`, `<value>_sem` (sample standard deviation over the square root of the count) and `<value>_n` (the number of members, or units when the group averages within units, with a finite value). Members whose value is NaN, such as a correlation over a constant series, are left out of that row's mean, standard error and count, and out of their unit's average.
 
 A group gets these tables only when its members hold the matching results, and Group Analysis refuses a group where some members hold them for a recording site and others do not. It also refuses members whose tonic epoch labels differ at a recording site, or whose covariate correlations used different `binnedMetricsWidth` values or different metric and covariate pairs. Binned metrics and binned covariates are not combined across members.
 

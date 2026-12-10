@@ -78,5 +78,11 @@ group_folder
 member_run
   One {term}`run` belonging to a group. Each member contributes a single column
   to the group's averaged outputs, so the number of members is the group's
+  statistical *n*, unless the group averages within units.
+
+average_within
+  The ordered columns a group's members are averaged within before the group's
+  mean and error, such as `subject` or `subject` then `day`. The first column
+  names the independent unit, and the number of units becomes the group's
   statistical *n*.
 ```

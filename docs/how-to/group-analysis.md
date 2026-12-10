@@ -106,6 +106,40 @@ To compare two analyses of the same sessions, such as two parameter sets, click 
 **Output Folder Selection** card, written to `groups/run name/<run name>_group/`. Grouping by any
 other column takes one run from each session, so select only one run per session for it.
 
+## Count each animal once
+
+Group Analysis treats each column of a group's PSTH as an independent sample. That holds when every
+session comes from a different animal, but an animal's sessions resemble each other more than they
+resemble another animal's. When one animal contributes several sessions to a group, averaging them as
+separate samples overstates the group's *n*, narrows its error band, and makes the significance test
+report effects more often than it should. This is pseudoreplication: the replicates are sessions,
+while the question is about animals.
+
+To count each animal once, choose `subject` in the **Average Within** box above the table on the
+Label Groups page. Group Analysis then averages each subject's sessions into one response per
+subject, and computes the group mean, standard error and significance test across subjects. A group
+of five animals with ten sessions each has an *n* of five. The group's PSTH has one column per
+subject, labeled by its value, and the tonic and covariate-correlation summaries count subjects.
+
+Further columns nest inside the first. With `subject` then `day`, sessions recorded on the same day
+are averaged first, then each subject's days, then the subjects. Each level counts equally in the
+level above it, so a day with three sessions weighs the same as a day with one. Every selected
+session needs a value in each Average Within column, and its empty cells are flagged in the table
+like those of a column you group by. A column you group by cannot also be averaged within, since each
+of its groups holds a single value of it.
+
+In this guide's experiment each mouse has one saline and one drug session, so every group already
+holds one session per mouse and averaging within `subject` changes nothing. It matters when a group
+holds several sessions of the same mouse, such as a group made by genotype over many days.
+
+Averaging has costs. The spread between a subject's sessions is discarded, and every subject counts
+equally whether it contributed one session or ten. Lazic (2010) lists averaging as a remedy for
+pseudoreplication and names both drawbacks. McNabb and Murayama (2021) found in simulation that a
+test on subject averages controls false positives for two-level data, and that it stays close to a
+mixed-effects model when the number of sessions per subject varies moderately. When it varies
+substantially they suggest weighting each subject's average by its inverse variance, which GuPPy
+does not do. Their results cover two levels only.
+
 ## Re-running
 
 Group Analysis rebuilds each group from the current selection and the sessions' current results
@@ -115,3 +149,12 @@ a value in the table, click **Group Analysis** again.
 Each group folder holds the same kinds of results as a run folder, plus `group_members.json`, which
 lists the run folders the group averaged. See
 [Output data model](../reference/outputs.md#group-analysis-group-directories) for the file layout.
+
+## Further reading
+
+Lazic SE (2010). The problem of pseudoreplication in neuroscientific studies: is it affecting your
+analysis? *BMC Neuroscience* 11:5. [doi:10.1186/1471-2202-11-5](https://doi.org/10.1186/1471-2202-11-5)
+
+McNabb CB, Murayama K (2021). Unnecessary reliance on multilevel modelling to analyse nested data
+in neuroscience: When a traditional summary-statistics approach suffices. *Current Research in
+Neurobiology* 2:100024. [doi:10.1016/j.crneur.2021.100024](https://doi.org/10.1016/j.crneur.2021.100024)
