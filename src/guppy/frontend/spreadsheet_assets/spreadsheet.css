@@ -19,10 +19,9 @@
   padding-right: 0;
 }
 
-/* The grid is as wide as its columns, up to the width of the page, where it scrolls sideways. */
+/* The grid fills the page's width; columns share any spare width and scroll sideways when they need more. */
 .guppy-spreadsheet .jss_content {
-  width: fit-content;
-  max-width: 100%;
+  width: 100%;
   border: 1px solid var(--guppy-rule);
   border-radius: 6px;
   box-shadow: none;
@@ -38,6 +37,7 @@
 }
 
 .guppy-spreadsheet .jss_worksheet {
+  width: 100%;
   border: 0;
   font-variant-numeric: tabular-nums;
 }
