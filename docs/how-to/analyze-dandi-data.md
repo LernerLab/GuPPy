@@ -7,15 +7,14 @@ photometry data, or to check your own dataset after uploading it. If your data i
 already on disk, follow [Your First Analysis](../tutorials/first_analysis.md)
 instead.
 
-Streaming a public dandiset needs no DANDI API key. GuPPy reads the dandiset's
-`draft` version.
+Every control on the DANDI panel is described in the
+[DANDI source panel](../reference/pages/dandi-panel.md) reference.
 
 ## Choosing a dandiset and assets
 
 In the **Input Folder Selection** card, click the **DANDI Archive** tile at its top.
 The local file browser is replaced by the DANDI panel, which walks you through three
-screens: a list of dandisets, one dandiset's page,
-and that dandiset's files.
+screens: a list of dandisets, one dandiset's page, and that dandiset's files.
 
 ```{image} ../_static/images/dandi_source_selection.png
 :alt: The Input Folder Selection card with its DANDI Archive tile selected and the DANDI source panel below it with its search box holding the word photometry, the filter checkbox beneath it, and a table of matching dandisets
@@ -24,64 +23,32 @@ and that dandiset's files.
 
 ### Finding a dandiset
 
-1. Start from the list already on screen. The panel opens having searched the
-   archive for `photometry`, so you have candidates without typing anything.
-
-   To look for something else, replace the term and search again, or type a
-   six-digit Dandiset ID to go straight to one dandiset. Click a column header to
-   sort the table.
+1. Start from the list already on screen, which the panel fills by searching the
+   archive for `photometry`. To look for something else, replace the term and
+   search again, or type a six-digit Dandiset ID to go straight to one dandiset.
 
    ```{image} ../_static/images/dandi_catalog_search.png
    :alt: The DANDI panel's list screen, with photometry in the search box, the "Filter dandisets for GuPPy-readable fiber photometry (slow)" checkbox below it, and a sortable table of dandisets giving each one's identifier, name, species, subject count, file count and size
    :width: 100%
    ```
 
-2. Tick **Filter dandisets for GuPPy-readable fiber photometry (slow)** to find out
-   which of the listed dandisets GuPPy can actually read. The search matches only
-   what a dataset's authors wrote about it — its title, abstract and keywords —
-   so mentioning photometry is not the same as holding it; the filter settles the
-   question by reading the listed dandisets' NWB files and dropping the ones
-   GuPPy cannot use.
-
-   Expect minutes where the search took seconds, which is why it starts off.
-   Watch the progress bar, and click **Stop** to end it early. Filter a narrow
-   search rather than a broad one: filtering one result is seconds where
-   filtering twenty is minutes. Verdicts are remembered between sessions, so
-   filtering the same datasets again is immediate, and unticking the box brings
-   the unread dandisets back with the verdicts still in hand.
-
-   Treat what survives as a floor rather than the whole truth. A dataset can
-   record real fiber photometry and still be dropped, if it stores its traces as
-   a type GuPPy does not read.
+2. To keep only the dandisets GuPPy can read, tick **Filter dandisets for
+   GuPPy-readable fiber photometry (slow)**. It reads the listed dandisets' files,
+   so it can take minutes; narrow the search first.
 
 ### Reading a dandiset's page
 
-Click a row to open that dandiset's page, and read it to decide whether the
-dataset is the one you want: its citation details, license, species, subject and
-file counts, size, keywords and abstract, with a link to its page on
-dandiarchive.org. Click **← Back to Results** to return to the list with your
-search intact.
-
-When you have found the dandiset you want, click **Analyze This Dandiset** to
-open its files.
+Click a row to open that dandiset's page and decide whether the dataset is the one
+you want. Click **← Back to Results** to return to the list, or **Analyze This
+Dandiset** to open its files.
 
 ### Selecting the NWB files
 
-1. Click **Scan for Fiber Photometry** before you go hunting. A dandiset usually
-   holds far more assets than recordings, and the folder names give no sign of
-   which is which — in `000971`, 63 of 4139 assets carry traces, spread across 40
-   of its 168 subject folders.
+1. Click **Scan for Fiber Photometry**. When it finishes, the tree shows only the
+   files GuPPy can read.
 
-   The scan reads every listed file's header straight from the archive, then
-   ticks **Show only files GuPPy can read** so the tree holds just those. Expect
-   a couple of seconds for a typical dandiset and well under a minute for one the
-   size of `000971`. Untick the box to bring the whole listing back. Its verdicts
-   are remembered alongside the dandiset filter's, so scanning the same files
-   again is immediate.
-
-2. Browse the subject folders and select one or more NWB files. Navigation works
-   as in local mode — click a folder to descend, Ctrl/Cmd-click to multi-select.
-   Only `.nwb` assets are listed.
+2. Browse the subject folders and move one or more NWB files into **Selected
+   files**. Each file you select becomes one session.
 
    ```{image} ../_static/images/dandi_asset_browser.png
    :alt: The DANDI panel's files screen for Dandiset 000971 after a scan, with a Back to dandisets link, the "Show only files GuPPy can read" checkbox ticked, a status line reading "Showing 63 of 4139 NWB asset(s) in the tree below. Scanned 4139 file(s): 63 hold fiber photometry", the surviving subject folders listed in the File Browser pane, and sub-112-283/sub-112-283_ses-FP-PS-2019-06-20T09-32-04_behavior.nwb moved into the Selected files pane
@@ -90,57 +57,25 @@ open its files.
 
 ### Checking what is inside a file
 
-1. Click **Preview Selected File** to stream a file's header and see what it
-   holds, none of which is on the dandiset's page on dandiarchive.org.
-
-   A preview is of one file, while the pipeline runs on every file you selected.
-   Choose which of your selected files to read with **File to Preview** beside
-   the button; picking a different one leaves your selection alone, so you can
-   look through a batch before analyzing it.
+1. Pick one of your selected files in **File to Preview** and click **Preview
+   Selected File**.
 
    ```{image} ../_static/images/dandi_dataset_preview.png
    :alt: The preview of sub-112-283_ses-FP-PS-2019-06-20T09-32-04_behavior.nwb, listing one response series of 4 channels at 1017.25 Hz over 61.6 minutes, the session's event objects and subject, a table of four channels giving their brain regions, indicator and wavelengths, and an overlay plotting the first 60 seconds of all four channels
    :width: 100%
    ```
 
-2. Read the three parts of the preview to decide whether the file is worth
-   analyzing:
-
-   - **The response series** gives its channel count, sampling rate and duration,
-     plus the event objects GuPPy can align a PSTH to and the subject the session
-     came from.
-   - **The channel table** gives each channel's recording site, indicator and
-     excitation and emission wavelengths. Read its **Store name** column as the
-     store id **Step 1: Label Stores** will offer you for that channel, and
-     **Suggested label** as the GuPPy label its wavelength and site imply —
-     405–420 nm is isosbestic, so `control_<site>`, and anything longer is
-     `signal_<site>`. Where a file stores derived traces as their own series a
-     site repeats across them, so pick the pair you want to analyze.
-   - **The first 60 seconds of every channel** let you see the traces before
-     committing to a full streaming run. Switch between series with **Traces from
-     Series** when the file holds more than one. The window starts at the
-     recording's first sample, so a session that begins with the LED turning on
-     opens on that transient — pan and zoom past it, and set **Eliminate First
-     Few Seconds (s)** when you run the pipeline.
-
-   If the file holds no `FiberPhotometryResponseSeries`, the preview says so and
-   lists whatever event objects it does hold; pick a different file.
+2. Check the summary, the channel table and the traces to decide whether the file
+   is worth analyzing. Note each channel's **Store name** and **Suggested label**;
+   you will need them in Step 1.
 
 3. Click **Hide Preview** when you are done with it.
 
 ### Choosing the output root folder
 
 Set the **Output Root Folder** in the **Root Folder Selection** card, if you have
-not already. GuPPy creates one session folder per selected asset inside it, named
-after the asset filename minus `.nwb`, and writes that session's runs there. The
-recording itself is streamed and never downloaded, so the session folder holds only
-what the analysis writes into it.
-
-DANDI mode does not use the input root folder: a streamed session has no local raw
-data to sit under. This is why the assets land in the output root, which keeps GuPPy
-from creating folders inside whatever you use for your own recordings. The exception is
-**Output root folder is the same as the input root folder**: with it ticked, the two
-roots are one folder, and the session folders are created there.
+not already. GuPPy creates one session folder per selected asset inside it; see
+[Root Folder Selection](../reference/parameters.md#root-folder-selection).
 
 ## Labeling the streamed stores
 
@@ -148,13 +83,8 @@ Run **Step 1: Label Stores** as you would for local data; the page behaves
 exactly as in
 [Step 1 of the tutorial](../tutorials/first_analysis.md#step-1-label-your-channels).
 
-The store names you are labeling come from inside the NWB file rather than from
-filenames. A 2-D `FiberPhotometryResponseSeries` contributes one store per
-column, named `<series name>_<column index>`; 1-D series and event objects keep
-their own names.
-
-Column order is not self-describing, so map each store onto its site and
-wavelength using the channel table from the preview. For
+The store names come from inside the NWB file. Map each one onto its label using
+the channel table from the preview. For
 `sub-112-283_ses-FP-PS-2019-06-20T09-32-04_behavior.nwb` in dandiset `000971`, a
 two-site recording, that gives:
 
@@ -168,43 +98,10 @@ two-site recording, that gives:
 
 ## Running the rest of the pipeline
 
-Run Steps 2–5 as in local mode. **Step 2: Read Raw Data** is the only one that
-touches the network, writing each store into the run folder as it streams — the
-62-minute, four-channel recording above took about 20 seconds.
+Run Steps 2 to 5 as in local mode. **Step 2: Read Raw Data** is the only one that
+touches the network, writing each store into the run folder as it streams. Steps 3
+to 5 read the local files Step 2 wrote, so they run offline.
 
-Once Step 2 finishes you can re-run preprocessing, PSTH and visualization offline
-and without a key, since Steps 3–5 read the local files Step 2 wrote.
-
-## What lands on disk
-
-No recording data from the archive is cached. What GuPPy does keep is the dandiset filter's and
-the file scan's verdicts on which files hold fiber photometry, in its user cache directory;
-`guppy --clear-dandi-cache` deletes them. GuPPy also ships with the dandiset filter's verdicts
-for the whole archive, refreshed each month, so the filter reads only the dandisets that have
-changed since. `guppy --no-bundled-dandi-cache` launches without those, so that together with
-clearing the user cache, the next filter or scan reads every file again.
-Assets materialize as session folders inside the output root folder, and each session's runs are
-written in it:
-
-| Path | Contents |
-|------|----------|
-| `<output root folder>/<asset name>/` | Session folder, one per selected asset |
-| `<output root folder>/<asset name>/output_1/` | Run folder |
-| `.../storesList.csv` | Store-to-label mapping from Step 1 |
-| `.../<store id>.hdf5` | One raw stream per store from Step 2, named by store id (e.g. `fiber_photometry_response_series_0.hdf5`) |
-
-Step 3 onward writes the usual per-site files (`signal_DMS.hdf5`,
-`z_score_DMS.hdf5`, and so on). See
-[Output data model](../reference/outputs.md) for the full layout.
-
-## Notes
-
-- Select several assets to queue them as separate sessions, streamed one after
-  another.
-- Re-select an asset to reuse its existing session folder; Step 1 then creates an
-  `output_2` run alongside the first.
-- The asset browser lists zero-byte placeholders standing in for the dandiset's
-  real files, so you can navigate it without downloading anything. They live
-  under your system temp directory.
-- After Step 2 the sessions are ordinary local folders, so group analysis and
-  **Combine Data?** apply normally.
+After Step 2 the sessions are ordinary local folders, so group analysis and
+**Combine Data?** apply normally. See [Output data model](../reference/outputs.md)
+for the files each step writes.
