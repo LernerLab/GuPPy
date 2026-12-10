@@ -352,7 +352,7 @@ The parameters assigned to one run folder, with the same keys as `GuPPyParamters
 
 A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `label_groups` and `group_analysis` in a group directory.
 
-The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs.
+The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
 
 ---
 
