@@ -1,8 +1,8 @@
 # Tonic Analysis
 
-Names epoch windows in a recording and averages the z-score and ΔF/F over each one. **Save** writes the windows and the means in one go, with no further step to run. The results appear on the **Tonic** tab of **Step 5: Visualization**. For the task from start to finish, see [Measure tonic signal levels across a session](../../how-to/tonic-analysis.md).
+Use this page to name epoch windows in a recording and average the z-score and ΔF/F over each one. **Save** writes the windows and the means, and the results appear on the **Tonic** tab of the visualization dashboard.
 
-The page opens as a tab beside the homepage when you click **Tonic Analysis** in the sidebar, between **Remove Artifacts** and **Step 4: PSTH Computation**. It needs Step 3's outputs in each selected run; if a run has none, the page does not open and an error names that run.
+To open it, click **Tonic Analysis** in the sidebar. Each selected run needs Step 3's outputs. If one has none, the page doesn't open and an error names that run.
 
 ```{image} ../../_static/images/tonic_analysis.png
 :alt: The Tonic Analysis page: Run Folder and Recording Site selectors above the Z-Score and delta F over F traces of a bolus-injection recording, with the baseline, drug, and washout windows shaded in their own colors; below them one row per epoch giving its label, start, and end, the Add Epoch and Apply to All Recording Sites buttons, and Save
