@@ -12,7 +12,7 @@ import logging
 import pandas as pd
 import panel as pn
 
-from .input_parameters import CARD_STYLES, _titled_box, offer_compare_by_columns
+from .input_parameters import _titled_box, offer_compare_by_columns
 from .spreadsheet import Spreadsheet
 from ..utils.group_definitions import session_values
 from ..utils.session_table import (
@@ -84,25 +84,17 @@ class GroupLabelingPage:
             read_only_columns=1,
             table_height=480,
             sizing_mode="stretch_width",
-        )
-        sessions_section = _titled_box(
-            title="Sessions", read_by="Group Analysis and Step 5", contents=[self.spreadsheet]
+            margin=(5, 10, 12, 10),
         )
         self.groups_preview = pn.pane.Markdown("", sizing_mode="stretch_width")
         groups_section = _titled_box(
             title="Groups", read_by="Group Analysis and Step 5", contents=[self.compare_by, self.groups_preview]
         )
-        session_table_card = pn.Card(
-            sessions_section,
-            groups_section,
-            title="Session Table",
-            styles=CARD_STYLES,
-            sizing_mode="stretch_width",
-        )
         self.widget = pn.Column(
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
-            session_table_card,
+            self.spreadsheet,
+            groups_section,
             sizing_mode="stretch_width",
         )
 
