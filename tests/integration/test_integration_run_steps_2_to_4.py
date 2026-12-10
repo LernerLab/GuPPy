@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from guppy.orchestration.run_through import RunStepsFailureError
 from guppy.testing.api import (
     assign_parameters,
     label_groups,
@@ -92,3 +93,48 @@ class TestRunSteps2To4:
         group_finished = read_group_completed_steps(group_folder=group_folder)["group_analysis"]
         last_psth = max(read_completed_steps(folder=folder)["psth"] for folder in experiment["run_folders"])
         assert group_finished > last_psth
+
+
+class TestRunSteps2To4AfterASessionFails:
+    @pytest.fixture
+    def labelled_sessions(self, tmp_path):
+        """Two copies of the stubbed CSV session labelled under run "default"; session_a's control channel is gone."""
+        config = REPRESENTATIVE_SESSIONS["csv"]
+        sessions = []
+        for session_name in ("session_a", "session_b"):
+            session = tmp_path / session_name
+            shutil.copytree(Path(str(STUBBED_TESTING_DATA)) / config["session_subdir"], session)
+            sessions.append(str(session))
+        step1(
+            base_dir=str(tmp_path),
+            selected_folders=sessions,
+            store_id_to_store_label=config["store_id_to_store_label"],
+            run_name="default",
+        )
+        (tmp_path / "session_a" / "Sample_Control_Channel.csv").unlink()
+        return {"base_dir": str(tmp_path), "sessions": sessions}
+
+    def test_the_other_sessions_finish_every_step(self, labelled_sessions, tmp_path):
+        session_a, session_b = labelled_sessions["sessions"]
+
+        with pytest.raises(RunStepsFailureError) as exception_info:
+            run_steps_2_to_4(
+                base_dir=labelled_sessions["base_dir"],
+                selected_folders=labelled_sessions["sessions"],
+                selected_runs={session_a: ["default"], session_b: ["default"]},
+                selected_group_folders=[str(tmp_path / "all_group")],
+            )
+
+        assert str(exception_info.value).startswith(
+            "Run Steps 2–4: 1 of 2 session(s) failed a step. Group Analysis was skipped.\n"
+            "Read Raw Data failed for 1 of 2 session(s). The other 1 finished.\n"
+            "[session_a] "
+        )
+        completed_a = read_completed_steps(folder=locate_run_folder(session=session_a))
+        completed_b = read_completed_steps(folder=locate_run_folder(session=session_b))
+        assert sorted(set(completed_a) & {"read_raw_data", "preprocess", "psth"}) == []
+        assert sorted(set(completed_b) & {"read_raw_data", "preprocess", "psth"}) == [
+            "preprocess",
+            "psth",
+            "read_raw_data",
+        ]

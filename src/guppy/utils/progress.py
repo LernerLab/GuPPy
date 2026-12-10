@@ -91,8 +91,8 @@ def start(total: int) -> None:
         step.start(total)
 
 
-def set_stage(name: str) -> None:
-    """Name the part of a multi-step run that is starting."""
+def set_stage(name: str | None) -> None:
+    """Name the part of a multi-step run that is starting, or None once no single part is running."""
     step = _current_step.get()
     if step is not None:
         step.stage = name

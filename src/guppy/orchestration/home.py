@@ -229,7 +229,7 @@ def build_homepage(
         def poll() -> None:
             status.progress.max = max(step.total, 1)
             status.progress.value = min(step.value, status.progress.max)
-            if step.stage != shown_stage["stage"]:
+            if step.stage is not None and step.stage != shown_stage["stage"]:
                 shown_stage["stage"] = step.stage
                 status.show_stage(stage=step.stage)
             # Completion is the worker thread finishing, never the counter reaching its

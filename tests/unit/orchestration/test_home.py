@@ -920,6 +920,27 @@ class TestRunSteps2To4:
 
         assert captured == ["PSTH Computation (4 of 4): boom"]
 
+    def test_summary_of_failures_is_not_named_after_the_last_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.set_stage(None)
+            progress.fail("Run Steps 2–4: 1 of 2 session(s) failed a step.")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Run Steps 2–4: 1 of 2 session(s) failed a step."]
+
     def test_success_notifies_completion(self, homepage, selected_session, monkeypatch, capture_periodic):
         finished = threading.Event()
         monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", lambda params: finished.set())

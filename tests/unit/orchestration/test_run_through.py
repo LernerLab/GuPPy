@@ -2,6 +2,7 @@ import pytest
 
 from guppy.orchestration.assigned_parameters import ASSIGNED_MODE
 from guppy.orchestration.run_through import (
+    RunStepsFailureError,
     artifact_removal_parameters,
     run_steps_2_to_4,
 )
@@ -10,6 +11,7 @@ from guppy.orchestration.save_parameters import (
     write_analysis_parameters,
 )
 from guppy.utils.completed_steps import read_completed_steps
+from guppy.utils.session_failures import SessionFailureError
 
 
 @pytest.fixture
@@ -65,3 +67,67 @@ class TestRunSteps2To4:
             run_steps_2_to_4({**input_parameters, "parameter_mode": ASSIGNED_MODE})
 
         assert read_completed_steps(folder=str(tmp_path / "session_a" / "output_default")) == {}
+
+
+class TestRunSteps2To4AfterFailures:
+    """The steps themselves are replaced, since what is under test is how the run reacts to their failures."""
+
+    @pytest.fixture
+    def calls(self, monkeypatch, tmp_path):
+        session_a = str(tmp_path / "session_a")
+        calls = []
+
+        def read_raw_data(params):
+            calls.append(("Read Raw Data", params["session_folders"]))
+            raise SessionFailureError(
+                step_name="Read Raw Data",
+                session_count=2,
+                failures={"session_a": FileNotFoundError("Sample_Control_Channel.csv")},
+                failed_session_folders=[session_a],
+            )
+
+        def preprocess(params):
+            calls.append(("Preprocess", params["session_folders"]))
+            raise ValueError("timeForLightsTurnOn=500 is past the end of the signal")
+
+        def psth(params):
+            calls.append(("PSTH Computation", params["session_folders"]))
+
+        def group_analysis(params):
+            calls.append(("Group Analysis", params["session_folders"]))
+
+        monkeypatch.setattr("guppy.orchestration.run_through.run_read_raw_data_step", read_raw_data)
+        monkeypatch.setattr("guppy.orchestration.run_through.run_preprocess_step", preprocess)
+        monkeypatch.setattr("guppy.orchestration.run_through.run_psth_step", psth)
+        monkeypatch.setattr("guppy.orchestration.run_through.run_group_analysis_step", group_analysis)
+        return calls
+
+    @pytest.fixture
+    def two_sessions(self, input_parameters, tmp_path):
+        session_a = str(tmp_path / "session_a")
+        session_b = str(tmp_path / "session_b")
+        return {
+            **input_parameters,
+            "selected_runs": {session_a: ["default"], session_b: ["default"]},
+            "selected_group_folders": [str(tmp_path / "all_group")],
+        }
+
+    def test_failed_sessions_are_left_out_of_later_steps(self, two_sessions, calls, tmp_path):
+        with pytest.raises(RunStepsFailureError):
+            run_steps_2_to_4(two_sessions)
+
+        session_a = str(tmp_path / "session_a")
+        session_b = str(tmp_path / "session_b")
+        # session_b alone reaches Preprocess, fails there, and leaves nothing for PSTH or Group Analysis.
+        assert calls == [("Read Raw Data", [session_a, session_b]), ("Preprocess", [session_b])]
+
+    def test_error_names_every_step_that_failed(self, two_sessions, calls):
+        with pytest.raises(RunStepsFailureError) as exception_info:
+            run_steps_2_to_4(two_sessions)
+
+        assert str(exception_info.value) == (
+            "Run Steps 2–4: 2 of 2 session(s) failed a step. Group Analysis was skipped.\n"
+            "Read Raw Data failed for 1 of 2 session(s). The other 1 finished.\n"
+            "[session_a] FileNotFoundError: Sample_Control_Channel.csv\n"
+            "Preprocess failed for [session_b]: ValueError: timeForLightsTurnOn=500 is past the end of the signal"
+        )

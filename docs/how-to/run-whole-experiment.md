@@ -43,6 +43,8 @@ artifacts removed skip that step.
 The status under the button names the step in progress, for example `Preprocess (2 of 4)`.
 Each step runs on every selected run before the next one starts.
 
-If any step fails, the run stops there and the error message names the step that failed. The
-steps before it keep their results. When everything finishes, each step's status and **View
+A session that fails a step is left out of the steps after it, and the other sessions carry on
+to the end. When the run finishes, one error message lists every step that had failures and, for
+each, the sessions that failed and why. Group Analysis is skipped when any session failed, since
+its groups would average results that are missing or out of date. Each step's status and **View
 Results** button in the sidebar show the outcome across the selected runs.
