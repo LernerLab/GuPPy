@@ -88,27 +88,25 @@ There is no separate "save parameters" action. Each pipeline step records the pa
 
 ## Step 1: Label your channels
 
-A **store** is the human-readable label GuPPy uses for one of your data channels. Raw acquisition files come with cryptic, format-specific names (here, the CSV filenames `Sample_Control_Channel`, `Sample_Signal_Channel`, `Sample_TTL`); GuPPy needs you to map each one to a meaningful name like `control_A`, `signal_A`, or `RewardPort`. Those mapped names are what every downstream step (preprocessing, PSTH, plots, group analysis) refers to. The mapping is saved as `storesList.csv` inside a run folder created in the output root folder.
+Each of your data channels is a **store**. Raw acquisition files name the stores with format-specific ids (here, the CSV filenames `Sample_Control_Channel`, `Sample_Signal_Channel` and `Sample_TTL`), and GuPPy needs you to give each one a store label such as `control_A`, `signal_A` or `RewardPort`. Every downstream step (preprocessing, PSTH, plots, group analysis) refers to the stores by these labels. The mapping is saved as `storesList.csv` inside a run folder created in the output root folder. Every control on the page is described in the [Label Stores](../reference/pages/label-stores.md) reference.
 
-Click **Label Stores** in the sidebar. A Label Stores tab opens beside the form, with the Label Stores panel for the selected folder. With several folders selected, the panel has one tab for each set of sessions that share the same stores, as described at the end of this step.
+Click **Label Stores** in the sidebar. A Label Stores tab opens beside the form.
 
 ```{image} ../_static/images/02_label_stores.png
 :alt: The Label Stores page with the three sample CSV channels listed as available options
 :align: center
 ```
 
-The three CSV filenames appear in the left list (**Filter available options**) of the **Store Selection** widget. Walk through these substeps:
+1. **Move all three channels to the right list.** In the **Store Selection** widget, click each of `Sample_Control_Channel`, `Sample_Signal_Channel` and `Sample_TTL` in the left list and use the `>>` button to move it to the right. (Or shift-click to select all three at once before clicking `>>`.)
 
-1. **Move all three channels to the right list.** Click each of `Sample_Control_Channel`, `Sample_Signal_Channel`, `Sample_TTL` in the left list and use the `>>` button to move it to the right. (Or shift-click to select all three at once before clicking `>>`.)
-
-2. **Click "Select Stores".** A *Label Stores* section appears below, with one row per channel under the headings **Store**, **Type** and **Name or Signal**. Each row has a **Type** dropdown, and beside it either a text box or, for a control row, a picker of the signal rows.
+2. **Click "Select Stores".** A *Label Stores* section appears below, with one row per channel under the headings **Store**, **Type** and **Name or Signal**.
 
    ```{image} ../_static/images/02b_label_stores_configured.png
    :alt: The Label Stores page after clicking Select Stores, showing the Label Stores section with Store, Type and Name or Signal columns for each of the three channels
    :align: center
    ```
 
-3. **Fill out one row per channel.** For a signal row, the **Name or Signal** text box takes a *recording-site identifier*, not a description of the channel's role. For the control row, pick the signal it belongs to: GuPPy uses that pairing to match the isosbestic (405 nm) control trace with the calcium-dependent (470 nm) signal trace from the same fiber, then fits and subtracts one from the other during preprocessing to remove motion artifacts and photobleaching. In a multi-fiber recording, each fiber gets its own identifier (e.g. `DMS`, `DLS`) so each control is paired with its own signal. In this single-fiber tutorial we use `A`. The event TTL row uses a free-form event name instead.
+3. **Fill out one row per channel.** For a signal row, the **Name or Signal** text box takes a *recording-site identifier*, not a description of the channel's role. For the control row, pick the signal it belongs to: GuPPy uses that pairing to match the isosbestic (405 nm) control trace with the calcium-dependent (470 nm) signal trace from the same fiber, then fits and subtracts one from the other during preprocessing to remove motion artifacts and photobleaching. In a multi-fiber recording, each fiber gets its own identifier (e.g. `DMS`, `DLS`) so each control is paired with its own signal. In this single-fiber tutorial we use `A`. The event TTL row takes a free-form event name instead.
 
    <!-- TODO: link to docs/explanation/fiber_photometry.md (signal vs. isosbestic, z-score methods) once that page exists, for the deeper "why" of pairing. -->
 
@@ -119,31 +117,30 @@ The three CSV filenames appear in the left list (**Filter available options**) o
    | `Sample_Signal_Channel` | `Signal` | `A` |
    | `Sample_TTL` | `Event TTLs` | `RewardPort` |
 
-   GuPPy combines each row's type and name into the final store: `Signal` + `A` becomes `signal_A`, the control paired with it becomes `control_A`, and the event TTL keeps the name as-is (`RewardPort`). If a control row is left on `— select signal —`, GuPPy rejects the configuration with an alert asking you to select the signal each control belongs to.
+   GuPPy combines each row's type and name into the store label: `Signal` + `A` becomes `signal_A`, the control paired with it becomes `control_A`, and the event TTL keeps the name as-is (`RewardPort`).
 
-4. **Click "Show Selected Configuration".** This applies your row entries to the JSON editor below, which should now read something like:
+4. **Click "Show Selected Configuration".** This writes your row entries into the JSON editor below, which should now read:
 
    ```json
    {
-     "Sample_Control_Channel": ["control_A"],
-     "Sample_Signal_Channel": ["signal_A"],
-     "Sample_TTL": ["RewardPort"]
+     "store_ids": [
+       "Sample_Control_Channel",
+       "Sample_Signal_Channel",
+       "Sample_TTL"
+     ],
+     "store_labels": [
+       "control_A",
+       "signal_A",
+       "RewardPort"
+     ]
    }
    ```
 
 5. **Choose where to save the store labels.** Leave **Create New Run** selected, and leave the **Run Name** GuPPy fills in, `1`.
 
-   This choice picks the **run folder** for the entire analysis pipeline. From this point on, every downstream step (Read Raw Data, Preprocess, PSTH Computation, Visualization) writes its outputs (HDF5 files, PSTH results, plots) into that directory and reads `storesList.csv` from it to know which raw channel maps to which store. **Create New Run** makes a fresh directory named `output_<run name>/` inside the session's mirror in the output root folder — for this tutorial, `<output root folder>/sample_data_csv_1/`. The run name GuPPy fills in is the next free integer, so the first run gets `output_1`, the second `output_2`, and so on. Your raw session folder is left exactly as it was.
+   This choice picks the **run folder** for the entire analysis pipeline. From this point on, every downstream step (Read Raw Data, Preprocess, PSTH Computation, Visualization) writes its outputs into that folder and reads `storesList.csv` from it. **Create New Run** makes a new folder named `output_<run name>/` inside the session's mirror in the output root folder, here `<output root folder>/sample_data_csv_1/`. Your raw session folder is left exactly as it was.
 
-   :::{note}
-   The other option, **Overwrite Existing Run**, is for re-running on a session that already has a run folder. It lets you pick an existing `output_<run name>/` under **Run to Overwrite**, deletes everything inside it (the previous `storesList.csv` plus any HDF5 and PSTH results from the previous run), and starts that directory over fresh. Pick it only when you genuinely want that destructive behavior. For the tutorial, ignore it.
-   :::
-
-6. **Click Save.** GuPPy creates the run folder (`<output root folder>/sample_data_csv_1/output_1/`) and writes `storesList.csv` into it. The downstream steps will read and write inside this folder.
-
-   :::{note}
-   With several sessions selected, GuPPy groups the sessions whose recordings have the same stores and gives each group one tab, so a lab that records every session on the same rig labels its stores once. Saving a tab writes the same `storesList.csv`, under the same run name, into every session in it. **Create New Run** starts from the lowest run name that no session in the tab uses yet, adds the run to each session without one by that name, and leaves alone any session that already has it, listing those in the alert. **Overwrite Existing Run** offers every run found in the tab's sessions with a count of how many have it, replaces that run where it exists, and creates it where it does not. For Neurophotometrics sessions, sessions share a tab when their files have the same layout and their TTL files hold the same codes, and the NPM configuration is confirmed once for the whole tab. Sessions recorded from different sites under the same stores still share a tab, so select those separately on the homepage and label them in separate passes.
-   :::
+6. **Click Save.** GuPPy creates the run folder (`<output root folder>/sample_data_csv_1/output_1/`) and writes `storesList.csv` into it.
 
 You can close this Label Stores tab and return to the original homepage tab. Open **Output Folder Selection** and, under **Existing Runs (Steps 2–5)**, select `output_1` under `sample_data_csv_1`. Every step from here on acts on the runs selected there.
 
