@@ -170,6 +170,10 @@
   text-overflow: ellipsis;
 }
 
+.guppy-spreadsheet .jss_worksheet > thead > tr > td.guppy-plain {
+  padding-right: 8px;
+}
+
 .guppy-spreadsheet .guppy-group-toggle {
   position: absolute;
   top: 50%;

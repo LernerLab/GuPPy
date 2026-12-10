@@ -5,17 +5,21 @@ the user has defined. Cells are typed into, filled by dragging, cleared, copied 
 renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
 made. The Group by pill in a column's heading adds it to the Compare By columns, each of which makes its own
 groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
-value in it.
+value in it. Each session's selected run names and recording sites are shown read-only beside it, and the
+recording sites of a group whose members record from different sites are flagged.
 """
 
 import logging
+from pathlib import Path
 
 import pandas as pd
 import panel as pn
 
 from .input_parameters import offer_compare_by_columns
 from .spreadsheet import Spreadsheet
+from ..analysis.io_utils import read_fiber_stores, recording_site_from_channel_label
 from ..utils.session_table import (
+    RECORDING_SITES_COLUMN,
     RUN_NAME_COLUMN,
     SESSION_COLUMN,
     SESSION_TABLE_FILENAME,
@@ -23,6 +27,8 @@ from ..utils.session_table import (
     update_session_table,
     write_session_table,
 )
+from ..utils.stores_list import STORES_LIST_FILENAME
+from ..utils.utils import run_folder_for_run
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +37,12 @@ _INTRODUCTION = (
     "treatment, then click Group by in the heading of each column to make groups by. Group Analysis "
     "makes one group for each value in each chosen column; grouping by run name makes one group for each run "
     f"name selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
-    "where a spreadsheet program can also edit it while this page is closed."
+    "where a spreadsheet program can also edit it while this page is closed. A group whose sessions record "
+    "from different sites cannot be averaged, so its recording sites are highlighted."
+)
+
+_MIXED_SITES_NOTE = (
+    "This session's group has members with different recording sites, which Group Analysis cannot average"
 )
 
 
@@ -51,7 +62,8 @@ class GroupLabelingPage:
         The session folders selected on the homepage.
     selected_runs : dict of str to list of str
         The run names selected on the homepage for each session folder, shown read-only beside the
-        sessions and offered for grouping by run name.
+        sessions and offered for grouping by run name. The recording sites of the runs Step 1 has labeled
+        are shown beside them.
     compare_by : panel.widgets.MultiChoice
         The Compare By choice the homepage's input parameters read. The page offers the table's
         columns in it.
@@ -73,6 +85,19 @@ class GroupLabelingPage:
             session_key(session_path=session, input_root_folder=input_root_folder): run_names
             for session, run_names in selected_runs.items()
         }
+        # The control and signal store labels of each selected run Step 1 has labeled, by session and run name.
+        self.fiber_stores_by_session = {}
+        for session, run_names in selected_runs.items():
+            fiber_stores_by_run = {}
+            for run_name in run_names:
+                run_folder = run_folder_for_run(
+                    session, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+                )
+                if (Path(run_folder) / STORES_LIST_FILENAME).exists():
+                    fiber_stores_by_run[run_name] = read_fiber_stores(run_folder=run_folder)
+            self.fiber_stores_by_session[session_key(session_path=session, input_root_folder=input_root_folder)] = (
+                fiber_stores_by_run
+            )
         self.compare_by = compare_by
         table = update_session_table(
             input_root_folder=input_root_folder, output_root_folder=output_root_folder, session_folders=session_folders
@@ -91,10 +116,12 @@ class GroupLabelingPage:
         """
         run_names = [", ".join(self.run_names_by_session.get(session, [])) for session in table[SESSION_COLUMN]]
         table.insert(1, RUN_NAME_COLUMN, run_names)
+        table.insert(2, RECORDING_SITES_COLUMN, [self._recording_sites(session) for session in table[SESSION_COLUMN]])
         self.spreadsheet = Spreadsheet(
             table={"headers": list(table.columns), "rows": table.values.tolist()},
             chosen_columns=list(self.compare_by.value),
-            read_only_columns=2,
+            plain_columns=[RECORDING_SITES_COLUMN],
+            read_only_columns=3,
             sizing_mode="stretch_width",
             margin=(5, 10, 12, 10),
         )
@@ -113,9 +140,9 @@ class GroupLabelingPage:
 
     @property
     def table(self) -> pd.DataFrame:
-        """The session table as currently shown, without the run names shown beside it."""
+        """The session table as currently shown, without the run names and recording sites shown beside it."""
         shown = pd.DataFrame(self.spreadsheet.table["rows"], columns=self.spreadsheet.table["headers"], dtype=str)
-        return shown.drop(columns=RUN_NAME_COLUMN)
+        return shown.drop(columns=[RUN_NAME_COLUMN, RECORDING_SITES_COLUMN])
 
     @property
     def user_columns(self) -> list[str]:
@@ -133,13 +160,19 @@ class GroupLabelingPage:
         offer_compare_by_columns(compare_by=self.compare_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
         self._mark_chosen_columns()
 
+    def _recording_sites(self, session: str) -> str:
+        """Return the recording sites of a session's labeled runs, as the grid shows them."""
+        fiber_stores = {label for stores in self.fiber_stores_by_session.get(session, {}).values() for label in stores}
+        return ", ".join(sorted({recording_site_from_channel_label(label) for label in fiber_stores}))
+
     def _on_columns_chosen(self, event: object) -> None:
         self.compare_by.value = list(self.spreadsheet.chosen_columns)
 
     def _mark_chosen_columns(self, event: object = None) -> None:
         """Show each Compare By column in the grid with its number of groups, flagging its empty cells.
 
-        The groups and the flagged cells count only the sessions selected on the homepage.
+        The recording sites of the members of any group whose members disagree on their control and signal
+        stores are flagged too. The groups and the flagged cells count only the sessions selected on the homepage.
         """
         table = self.table
         selected_sessions = {
@@ -149,18 +182,39 @@ class GroupLabelingPage:
         is_selected = table[SESSION_COLUMN].isin(selected_sessions)
         notes = {}
         flagged_cells = {}
+        flag_notes = {}
+        mixed_site_rows = set()
         for compare_by in self.compare_by.value:
+            # Each group's members, as (row, control and signal stores) for each labeled run.
+            members_by_group: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
+            for row, session in table.loc[is_selected, SESSION_COLUMN].items():
+                fiber_stores_by_run = self.fiber_stores_by_session.get(session, {})
+                if compare_by == RUN_NAME_COLUMN:
+                    for run_name in self.run_names_by_session.get(session, []):
+                        members = members_by_group.setdefault(run_name, [])
+                        if run_name in fiber_stores_by_run:
+                            members.append((int(row), fiber_stores_by_run[run_name]))
+                elif table.at[row, compare_by] != "":
+                    members = members_by_group.setdefault(table.at[row, compare_by], [])
+                    members.extend((int(row), stores) for stores in fiber_stores_by_run.values())
             if compare_by == RUN_NAME_COLUMN:
-                run_names = table[SESSION_COLUMN].map(lambda session: self.run_names_by_session.get(session, []))
-                is_empty = run_names.map(len) == 0
-                group_count = len({run_name for names in run_names[is_selected] for run_name in names})
+                is_empty = table[SESSION_COLUMN].map(lambda session: not self.run_names_by_session.get(session))
             else:
                 is_empty = table[compare_by] == ""
-                group_count = table.loc[is_selected & ~is_empty, compare_by].nunique()
+            group_count = len(members_by_group)
             notes[compare_by] = f"{group_count} group" if group_count == 1 else f"{group_count} groups"
             flagged_cells[compare_by] = [int(row) for row in table.index[is_selected & is_empty]]
+            flag_notes[compare_by] = "Group Analysis needs a value here"
+            for members in members_by_group.values():
+                if len({stores for _, stores in members}) > 1:
+                    mixed_site_rows.update(row for row, _ in members)
+        flagged_cells[RECORDING_SITES_COLUMN] = sorted(mixed_site_rows)
+        flag_notes[RECORDING_SITES_COLUMN] = _MIXED_SITES_NOTE
         self.spreadsheet.param.update(
-            chosen_columns=list(self.compare_by.value), column_notes=notes, flagged_cells=flagged_cells
+            chosen_columns=list(self.compare_by.value),
+            column_notes=notes,
+            flagged_cells=flagged_cells,
+            flag_notes=flag_notes,
         )
 
     def build_template(self) -> pn.template.BootstrapTemplate:

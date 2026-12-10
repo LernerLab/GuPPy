@@ -47,9 +47,15 @@ export function render({ model, el }) {
       return
     }
     const headers = worksheet.getHeaders(true)
-    // The first column names the rows, so it is the one column the table cannot be grouped by.
+    // The first column names the rows, so the table cannot be grouped by it, nor by a plain column.
     worksheet.headers.forEach((heading, index) => {
       if (index === 0) {
+        return
+      }
+      const isPlain = model.plain_columns.includes(headers[index])
+      heading.classList.toggle("guppy-plain", isPlain)
+      if (isPlain) {
+        heading.querySelector(".guppy-group-toggle")?.remove()
         return
       }
       let toggle = heading.querySelector(".guppy-group-toggle")
@@ -77,10 +83,11 @@ export function render({ model, el }) {
         : "Group by this column: Group Analysis makes one group for each value in it."
     })
     container.querySelectorAll("tbody td[data-x]").forEach((cell) => {
-      const flagged = model.flagged_cells[headers[Number(cell.dataset.x)]] || []
+      const header = headers[Number(cell.dataset.x)]
+      const flagged = model.flagged_cells[header] || []
       const isFlagged = flagged.includes(Number(cell.dataset.y))
       cell.classList.toggle("guppy-flagged", isFlagged)
-      cell.title = isFlagged ? "Group Analysis needs a value here" : ""
+      cell.title = isFlagged ? model.flag_notes[header] : ""
     })
   }
 
@@ -348,5 +355,5 @@ export function render({ model, el }) {
   build()
     }
   })
-  model.on(["chosen_columns", "column_notes", "flagged_cells"], decorate)
+  model.on(["chosen_columns", "plain_columns", "column_notes", "flagged_cells", "flag_notes"], decorate)
 }

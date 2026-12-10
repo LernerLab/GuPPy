@@ -22,7 +22,7 @@ import numpy as np
 from .psth_significance import execute_compute_psth_significance
 from .save_parameters import build_analysis_parameters, write_analysis_parameters
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
-from ..analysis.io_utils import is_channel_label, is_continuous_label
+from ..analysis.io_utils import is_continuous_label, read_fiber_stores
 from ..analysis.psth_average import average_psth_for_group
 from ..analysis.standard_io import (
     read_covariate_correlations_from_hdf5,
@@ -121,15 +121,9 @@ def _validate_fiber_recording_sites_consistent_for_group(*, group_name: str, mem
     ValueError
         When the members disagree on the set of fiber (control/signal) store_ids.
     """
-    per_member_fibers = {}
-    for run_folder in member_run_folders:
-        member_stores_list = read_stores_list(run_folder=run_folder)
-        fiber_stores = tuple(sorted(name for name in set(member_stores_list[1, :]) if is_channel_label(name)))
-        per_member_fibers[run_folder] = fiber_stores
-
     members_by_fibers: dict[tuple[str, ...], list[str]] = {}
-    for run_folder, fiber_stores in per_member_fibers.items():
-        members_by_fibers.setdefault(fiber_stores, []).append(run_folder)
+    for run_folder in member_run_folders:
+        members_by_fibers.setdefault(read_fiber_stores(run_folder=run_folder), []).append(run_folder)
     if len(members_by_fibers) <= 1:
         return
 

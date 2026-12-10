@@ -153,11 +153,12 @@ class TestWriteSessionTable:
             write_session_table(output_root_folder=str(output_root), table=table)
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\na\n"
 
-    def test_refuses_a_run_name_column(self, output_root):
+    @pytest.mark.parametrize("reserved", ["run name", "recording sites"])
+    def test_refuses_a_column_guppy_fills_in(self, output_root, reserved):
         output_root.mkdir()
-        table = pd.DataFrame({"session": ["a"], "run name": ["1"]})
+        table = pd.DataFrame({"session": ["a"], reserved: ["1"]})
 
-        with pytest.raises(ValueError, match="has a 'run name' column, a name GuPPy keeps for grouping by run name"):
+        with pytest.raises(ValueError, match=f"has a '{reserved}' column, a name GuPPy keeps for a column it fills in"):
             write_session_table(output_root_folder=str(output_root), table=table)
 
 

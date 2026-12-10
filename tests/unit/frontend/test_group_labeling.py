@@ -1,9 +1,11 @@
+import numpy as np
 import pandas as pd
 import panel as pn
 import pytest
 
 from guppy.frontend.group_labeling import GroupLabelingPage
 from guppy.utils.session_table import SESSION_TABLE_FILENAME, read_session_table
+from guppy.utils.stores_list import write_stores_list
 
 
 @pytest.fixture
@@ -47,10 +49,16 @@ SESSIONS = ["mouse1/day1", "mouse1/day2", "mouse2_day1"]
 RUN_NAMES = ["1", "1, 2", ""]
 
 
-def grid_table(**columns: list[str]) -> dict:
-    """The grid's contents with the three sessions, their run names and the given columns, as the browser sends them."""
-    headers = ["session", "run name", *columns]
-    rows = [[session, RUN_NAMES[i], *(values[i] for values in columns.values())] for i, session in enumerate(SESSIONS)]
+def grid_table(*, recording_sites: tuple[str, ...] = ("", "", ""), **columns: list[str]) -> dict:
+    """The grid's contents with the three sessions, their run names, recording sites and the given columns.
+
+    This is what the browser sends; no run is labeled unless ``recording_sites`` says otherwise.
+    """
+    headers = ["session", "run name", "recording sites", *columns]
+    rows = [
+        [session, RUN_NAMES[i], recording_sites[i], *(values[i] for values in columns.values())]
+        for i, session in enumerate(SESSIONS)
+    ]
     return {"headers": headers, "rows": rows}
 
 
@@ -59,12 +67,13 @@ class TestGroupLabelingPage:
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
         assert list(page.table["session"]) == SESSIONS
 
-    def test_grid_shows_the_sessions_and_their_selected_run_names_read_only(self, page):
+    def test_grid_shows_the_sessions_their_run_names_and_recording_sites_read_only(self, page):
         assert page.spreadsheet.table == {
-            "headers": ["session", "run name"],
-            "rows": [["mouse1/day1", "1"], ["mouse1/day2", "1, 2"], ["mouse2_day1", ""]],
+            "headers": ["session", "run name", "recording sites"],
+            "rows": [["mouse1/day1", "1", ""], ["mouse1/day2", "1, 2", ""], ["mouse2_day1", "", ""]],
         }
-        assert page.spreadsheet.read_only_columns == 2
+        assert page.spreadsheet.read_only_columns == 3
+        assert page.spreadsheet.plain_columns == ["recording sites"]
 
     def test_column_added_in_the_grid_is_saved(self, page, output_root):
         page.spreadsheet.table = grid_table(subject=["", "", ""])
@@ -99,8 +108,8 @@ class TestGroupLabelingPage:
 
     def test_row_deleted_in_the_grid_is_saved(self, page, output_root):
         page.spreadsheet.table = {
-            "headers": ["session", "run name", "subject"],
-            "rows": [["mouse1/day1", "1", "mouse1"], ["mouse2_day1", "", "mouse2"]],
+            "headers": ["session", "run name", "recording sites", "subject"],
+            "rows": [["mouse1/day1", "1", "", "mouse1"], ["mouse2_day1", "", "", "mouse2"]],
         }
 
         expected = pd.DataFrame({"session": ["mouse1/day1", "mouse2_day1"], "subject": ["mouse1", "mouse2"]})
@@ -138,7 +147,7 @@ class TestChosenColumns:
     def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_facts):
         assert page_with_facts.spreadsheet.chosen_columns == []
         assert page_with_facts.spreadsheet.column_notes == {}
-        assert page_with_facts.spreadsheet.flagged_cells == {}
+        assert page_with_facts.spreadsheet.flagged_cells == {"recording sites": []}
 
     def test_choosing_columns_in_the_grid_sets_compare_by(self, page_with_facts, compare_by):
         page_with_facts.spreadsheet.chosen_columns = ["sex", "treatment"]
@@ -150,7 +159,8 @@ class TestChosenColumns:
 
         assert page_with_facts.spreadsheet.chosen_columns == ["treatment", "sex"]
         assert page_with_facts.spreadsheet.column_notes == {"treatment": "2 groups", "sex": "2 groups"}
-        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [2], "sex": [1]}
+        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [2], "sex": [1], "recording sites": []}
+        assert page_with_facts.spreadsheet.flag_notes["treatment"] == "Group Analysis needs a value here"
 
     def test_filling_a_cell_updates_the_marks(self, page_with_facts, compare_by):
         compare_by.value = ["treatment"]
@@ -158,7 +168,7 @@ class TestChosenColumns:
         page_with_facts.spreadsheet.table = grid_table(treatment=["saline", "drug", "vehicle"], sex=["F", "", "M"])
 
         assert page_with_facts.spreadsheet.column_notes == {"treatment": "3 groups"}
-        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": []}
+        assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
     def test_unselected_sessions_are_neither_counted_nor_flagged(self, page, input_root, output_root, compare_by):
         page.spreadsheet.table = grid_table(treatment=["saline", "", "drug"])
@@ -173,7 +183,7 @@ class TestChosenColumns:
         )
 
         assert one_session.spreadsheet.column_notes == {"treatment": "1 group"}
-        assert one_session.spreadsheet.flagged_cells == {"treatment": []}
+        assert one_session.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
     def test_deleting_a_chosen_column_drops_only_it_from_the_choice(self, page_with_facts, compare_by):
         compare_by.value = ["treatment", "sex"]
@@ -188,10 +198,60 @@ class TestChosenColumns:
 
         assert compare_by.value == ["run name"]
         assert page.spreadsheet.column_notes == {"run name": "2 groups"}
-        assert page.spreadsheet.flagged_cells == {"run name": [2]}
+        assert page.spreadsheet.flagged_cells == {"run name": [2], "recording sites": []}
 
     def test_run_names_are_not_saved_in_the_table(self, page, output_root):
         page.spreadsheet.table = grid_table(subject=["mouse1", "mouse1", "mouse2"])
+
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
+            "session,subject\nmouse1/day1,mouse1\nmouse1/day2,mouse1\nmouse2_day1,mouse2\n"
+        )
+
+
+class TestRecordingSites:
+    @pytest.fixture
+    def labeled_page(self, input_root, output_root, session_folders, selected_runs, compare_by):
+        """The page once Step 1 has labeled day 1's run at dms and day 2's runs at dms, then at dls and dms."""
+        labels = {
+            "mouse1/day1/output_1": ["control_dms", "signal_dms", "rewarded"],
+            "mouse1/day2/output_1": ["control_dms", "signal_dms", "rewarded"],
+            "mouse1/day2/output_2": ["control_dls", "signal_dls", "control_dms", "signal_dms", "rewarded"],
+        }
+        for run_folder, store_labels in labels.items():
+            (output_root / run_folder).mkdir(parents=True)
+            write_stores_list(run_folder=output_root / run_folder, store_array=np.array([store_labels, store_labels]))
+        return GroupLabelingPage(
+            input_root_folder=str(input_root),
+            output_root_folder=str(output_root),
+            session_folders=session_folders,
+            selected_runs=selected_runs,
+            compare_by=compare_by,
+        )
+
+    def test_shows_the_sites_of_each_sessions_labeled_runs(self, labeled_page):
+        assert [row[2] for row in labeled_page.spreadsheet.table["rows"]] == ["dms", "dls, dms", ""]
+
+    def test_flags_the_sites_of_a_group_whose_members_record_from_different_sites(self, labeled_page, compare_by):
+        labeled_page.spreadsheet.table = grid_table(
+            recording_sites=("dms", "dls, dms", ""), treatment=["saline", "saline", ""]
+        )
+
+        compare_by.value = ["treatment"]
+
+        assert labeled_page.spreadsheet.flagged_cells["recording sites"] == [0, 1]
+        assert labeled_page.spreadsheet.flag_notes["recording sites"] == (
+            "This session's group has members with different recording sites, which Group Analysis cannot average"
+        )
+
+    def test_flags_nothing_when_each_groups_members_share_their_sites(self, labeled_page, compare_by):
+        compare_by.value = ["run name"]
+
+        assert labeled_page.spreadsheet.flagged_cells["recording sites"] == []
+
+    def test_recording_sites_are_not_saved_in_the_table(self, labeled_page, output_root):
+        labeled_page.spreadsheet.table = grid_table(
+            recording_sites=("dms", "dls, dms", ""), subject=["mouse1", "mouse1", "mouse2"]
+        )
 
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
             "session,subject\nmouse1/day1,mouse1\nmouse1/day2,mouse1\nmouse2_day1,mouse2\n"

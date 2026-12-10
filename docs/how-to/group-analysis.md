@@ -19,14 +19,15 @@ session's PSTH output, so a run can join a group once Step 4 has finished for it
 
 Every session in a group needs the same recording-site labels, the names you gave the channels on
 Step 1's Label Stores page, such as `DMS` or `DLS`. Group Analysis stops with an error naming the
-run whose sites disagree. Event labels may differ between sessions: each event is averaged over the
+group whose sites disagree. Event labels may differ between sessions: each event is averaged over the
 sessions that recorded it.
 
 ## Record facts about each session
 
 1. In the Input Folder Selection card, select the sessions you want to group.
 2. Click **Label Groups** in the sidebar. The page shows a table with one row for each selected
-   session, named by its path below the input root folder.
+   session, named by its path below the input root folder, beside its selected run names and the
+   recording sites Step 1 labeled in them.
 3. Add a column for each fact that separates the sessions you want to compare, such as `treatment`,
    by right-clicking a heading.
 4. Fill in each session's value. Each change is saved as you make it.
@@ -39,7 +40,9 @@ page is closed.
 
 5. Click **Group by** in the heading of each column to compare by. It changes to show how many
    groups the selected sessions make, and any selected session with no value in that column is
-   highlighted. Click it again to stop grouping by that column.
+   highlighted. Click it again to stop grouping by that column. The recording sites of every
+   session in a group whose sessions record from different sites are highlighted too, so you can
+   fix the labels or the grouping before running Group Analysis.
 
 Each chosen column makes its own groups: choosing `subject` and `sex` makes one group per subject
 and one per sex. Every selected session needs a value in each chosen column. A value names its group's folder, so it may not contain path

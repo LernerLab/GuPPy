@@ -27,20 +27,26 @@ class Spreadsheet(JSComponent):
     first_column_width : int
         Width of the first column, in pixels.
     chosen_columns : list of str
-        The columns chosen with the Group by pill in their headings. Every column but the first has the
-        pill; clicking it adds its column, and clicking it again removes it.
+        The columns chosen with the Group by pill in their headings. Every column but the first and the
+        plain columns has the pill; clicking it adds its column, and clicking it again removes it.
+    plain_columns : list of str
+        Columns whose heading has no Group by pill.
     column_notes : dict of str to str
         Short text each chosen column's pill shows in place of "Group by".
     flagged_cells : dict of str to list of int
-        For each chosen column, the positions of the rows whose cell in it is marked as needing a value.
+        For each column, the positions of the rows whose cell in it is marked.
+    flag_notes : dict of str to str
+        For each column in ``flagged_cells``, the text shown on hovering one of its marked cells.
     """
 
     table = param.Dict(default={"headers": [], "rows": []})
     read_only_columns = param.Integer(default=0, bounds=(0, None))
     first_column_width = param.Integer(default=280, bounds=(1, None))
     chosen_columns = param.List(default=[], item_type=str)
+    plain_columns = param.List(default=[], item_type=str)
     column_notes = param.Dict(default={})
     flagged_cells = param.Dict(default={})
+    flag_notes = param.Dict(default={})
 
     _esm = "spreadsheet_assets/spreadsheet.js"
     _bundle = "spreadsheet_assets/spreadsheet.bundle.js"

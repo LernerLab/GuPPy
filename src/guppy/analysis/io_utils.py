@@ -84,6 +84,24 @@ def is_continuous_label(label: str) -> bool:
     return is_channel_label(label) or is_covariate_label(label)
 
 
+def read_fiber_stores(*, run_folder: str) -> tuple[str, ...]:
+    """
+    Return the control and signal store labels of a run, sorted.
+
+    Parameters
+    ----------
+    run_folder : str
+        Output (run) directory holding a ``storesList.csv``.
+
+    Returns
+    -------
+    tuple of str
+        The run's distinct channel labels, such as ``("control_dms", "signal_dms")``.
+    """
+    store_labels = read_stores_list(run_folder=run_folder)[1, :]
+    return tuple(sorted(label for label in set(store_labels) if is_channel_label(label)))
+
+
 def recording_site_from_channel_label(label: str) -> str:
     """
     Return the recording-site name of a control or signal channel label.
