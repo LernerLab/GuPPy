@@ -10,6 +10,7 @@ from collections.abc import Callable
 import pandas as pd
 import panel as pn
 
+from .input_parameters import SECTION_STYLES
 from ..utils.session_table import (
     SESSION_COLUMN,
     SESSION_TABLE_FILENAME,
@@ -19,16 +20,33 @@ from ..utils.session_table import (
 
 logger = logging.getLogger(__name__)
 
-_INSTRUCTIONS = f"""
-### Session Table
+_INTRODUCTION = (
+    "Record the facts about each session that you will compare or average by, such as the subject, its "
+    f"sex, or the condition. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root "
+    "folder, where a spreadsheet program can also edit it; reopen this page after editing it there."
+)
 
-One row for each session folder selected on the homepage when this table was opened, now or
-before, named by its path below the input root folder. Add a column for each fact you want to compare or average by, such as `subject`, `sex`, or
-`condition`, and fill it in. Check rows to fill a column for all of them at once, or to delete them.
 
-The table is saved as `{SESSION_TABLE_FILENAME}` in the output root folder and can also be edited in
-a spreadsheet program. Reopen this page after editing it elsewhere.
-"""
+def _section(*, title: str, note: str, contents: list) -> pn.WidgetBox:
+    """Build one white section of the page, headed by its title and a one-line note.
+
+    Parameters
+    ----------
+    title : str
+        Heading for the section.
+    note : str
+        What the section is for, set small under the heading.
+    contents : list
+        Panel objects laid out under the note, in order.
+
+    Returns
+    -------
+    panel.WidgetBox
+        The section, stretched to the width of the page.
+    """
+    heading = pn.pane.Markdown(f"### {title}", sizing_mode="stretch_width", styles={"margin-bottom": "0"})
+    note_pane = pn.pane.Markdown(note, sizing_mode="stretch_width", styles={"margin-top": "0"}, css_classes=["small"])
+    return pn.WidgetBox(heading, note_pane, *contents, sizing_mode="stretch_width", styles=SECTION_STYLES)
 
 
 class SessionTablePage:
@@ -73,7 +91,6 @@ class SessionTablePage:
         table : pandas.DataFrame
             The session table to show.
         """
-        self.instructions = pn.pane.Markdown(_INSTRUCTIONS, sizing_mode="stretch_width")
         self.table_widget = pn.widgets.Tabulator(
             table,
             show_index=False,
@@ -84,25 +101,90 @@ class SessionTablePage:
             sizing_mode="stretch_width",
             max_height=600,
         )
+        self.fill_column_select = pn.widgets.Select(name="Column", options=self.user_columns, width=200)
+        self.fill_value = pn.widgets.TextInput(name="Value", placeholder="e.g. mouse1", width=200)
+        self.fill_button = pn.widgets.Button(
+            name="Fill Checked Rows",
+            button_type="primary",
+            icon="pencil",
+            width=200,
+            align="end",
+            description="Writes Value into the chosen column of every checked row.",
+        )
+        self.delete_rows_button = pn.widgets.Button(
+            name="Delete Checked Rows",
+            button_type="primary",
+            button_style="outline",
+            icon="trash",
+            width=200,
+            align="end",
+            description="Removes every checked row and everything entered in it.",
+        )
 
         self.new_column_name = pn.widgets.TextInput(name="New Column", placeholder="e.g. subject", width=200)
-        self.add_column_button = pn.widgets.Button(name="+ Add Column", width=140, align="end")
+        self.add_column_button = pn.widgets.Button(
+            name="Add Column", button_type="primary", icon="plus", width=200, align="end"
+        )
         self.remove_column_select = pn.widgets.Select(name="Column", options=self.user_columns, width=200)
-        self.remove_column_button = pn.widgets.Button(name="Remove Column", width=140, align="end")
+        self.remove_column_button = pn.widgets.Button(
+            name="Remove Column",
+            button_type="primary",
+            button_style="outline",
+            icon="trash",
+            width=200,
+            align="end",
+            description="Removes the chosen column and everything entered in it.",
+        )
 
-        self.fill_column_select = pn.widgets.Select(name="Column", options=self.user_columns, width=200)
-        self.fill_value = pn.widgets.TextInput(name="Value", width=200)
-        self.fill_button = pn.widgets.Button(name="Fill Checked Rows", width=160, align="end")
-        self.delete_rows_button = pn.widgets.Button(name="Delete Checked Rows", width=160, align="end")
+        self.save_button = pn.widgets.Button(
+            name="Save",
+            button_type="primary",
+            icon="device-floppy",
+            width=200,
+            description=f"Writes the table to {SESSION_TABLE_FILENAME} in the output root folder.",
+        )
 
-        self.save_button = pn.widgets.Button(name="Save", button_type="primary", width=160, align="end")
-
+        sessions_section = _section(
+            title="Sessions",
+            note=(
+                "One row for each session selected on the homepage when this page was opened, named by its path "
+                "below the input root folder. Click a cell to edit it, or check rows to fill or delete them together."
+            ),
+            contents=[
+                self.table_widget,
+                pn.FlexBox(
+                    pn.Row(self.fill_column_select, self.fill_value, self.fill_button),
+                    pn.Row(self.delete_rows_button),
+                    justify_content="flex-start",
+                    align_items="flex-end",
+                    sizing_mode="stretch_width",
+                ),
+            ],
+        )
+        columns_section = _section(
+            title="Columns",
+            note="Add a column for each fact you want to record. The session column cannot be removed.",
+            contents=[
+                pn.FlexBox(
+                    pn.Row(self.new_column_name, self.add_column_button),
+                    pn.Row(self.remove_column_select, self.remove_column_button),
+                    justify_content="flex-start",
+                    align_items="flex-end",
+                    sizing_mode="stretch_width",
+                )
+            ],
+        )
+        save_section = _section(
+            title="Save",
+            note="Nothing changed on this page reaches the file until you save.",
+            contents=[self.save_button],
+        )
         self.widget = pn.Column(
-            self.instructions,
-            pn.Row(self.new_column_name, self.add_column_button, self.remove_column_select, self.remove_column_button),
-            pn.Row(self.fill_column_select, self.fill_value, self.fill_button, self.delete_rows_button),
-            self.table_widget,
-            self.save_button,
+            pn.pane.Markdown("## Session Table", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
+            pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
+            sessions_section,
+            columns_section,
+            save_section,
             sizing_mode="stretch_width",
         )
 
