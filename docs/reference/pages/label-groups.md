@@ -1,8 +1,8 @@
 # Label Groups
 
-Defines a group: a name, the directory it is written to, and the output runs it averages. The page computes nothing; the **Group Analysis** button in the sidebar does the averaging. For the task from start to finish, see [Average results across sessions](../../how-to/group-analysis.md).
+Use this page to define a group: its name, the directory it is written to, and the runs it averages. The averaging happens when you click **Group Analysis** in the sidebar.
 
-The page opens as a tab beside the homepage when you click **Label Groups** in the sidebar, after **Step 4: PSTH Computation**. It needs no runs or groups selected on the homepage. Its file browsers start in the output root folder, or in the input root folder when no output root is set.
+To open it, click **Label Groups** in the sidebar. It doesn't need any runs or groups selected on the homepage. Its file browsers start in the output root folder, or in the input root folder when no output root is set.
 
 ```{image} ../../_static/images/label_groups_page.png
 :alt: The Label Groups page: the mode menu at the top, the Member Runs to Average browser on the left, the Group Name field and destination browser on the right, and the Save Group Definition button with the Group Directory field below
