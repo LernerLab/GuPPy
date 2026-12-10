@@ -1,6 +1,6 @@
 # Reference
 
-The reference section is for lookup material rather than narrative reading. It covers every input parameter the GuPPy GUI exposes, every file GuPPy writes to disk, and the canonical vocabulary GuPPy uses for its data entities.
+These pages document GuPPy in detail.
 
 ```{toctree}
 :maxdepth: 1
@@ -8,4 +8,5 @@ The reference section is for lookup material rather than narrative reading. It c
 parameters
 outputs
 glossary
+App pages <pages/index>
 ```
