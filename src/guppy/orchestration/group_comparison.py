@@ -243,7 +243,7 @@ def compare_two_groups(*, group_folder_a: str, group_folder_b: str, inputParamet
 
 
 def group_pairs(group_folders: list[str]) -> list[tuple[str, str]]:
-    """Return every pair of groups made by the same compare-by column.
+    """Return every pair of groups made by the same group-by column.
 
     Parameters
     ----------

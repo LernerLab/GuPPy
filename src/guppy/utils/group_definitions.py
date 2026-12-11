@@ -1,6 +1,6 @@
 """Groups defined by a column of the project's session table, or by run name.
 
-Each chosen "compare by" column splits the selected sessions by their value in that column: the
+Each chosen "group by" column splits the selected sessions by their value in that column: the
 sessions sharing a value form one group, named after the value. Each group's members are the
 selected runs of its sessions. Comparing by run name instead makes one group per selected run name,
 holding each selected session's run of that name. The groups of one column are written side by side under
@@ -28,7 +28,7 @@ from .utils import (
 GROUPS_FOLDER_NAME = "groups"
 
 
-def compare_by_columns(*, output_root_folder: str) -> list[str]:
+def group_by_columns(*, output_root_folder: str) -> list[str]:
     """Return what a group comparison can be made by: run name, then the session table's columns.
 
     Parameters
@@ -48,26 +48,26 @@ def compare_by_columns(*, output_root_folder: str) -> list[str]:
     return [RUN_NAME_COLUMN] + [column for column in table.columns if column != SESSION_COLUMN]
 
 
-def compare_by_folder(*, output_root_folder: str, compare_by: str) -> str:
-    """Return the directory the groups of one compare-by column are written into.
+def group_by_folder(*, output_root_folder: str, group_by: str) -> str:
+    """Return the directory the groups of one group-by column are written into.
 
     Parameters
     ----------
     output_root_folder : str
         The project's output root folder.
-    compare_by : str
+    group_by : str
         Session-table column the groups are made by.
 
     Returns
     -------
     str
-        ``<output root>/groups/<compare_by>``.
+        ``<output root>/groups/<group_by>``.
     """
-    return str(Path(output_root_folder) / GROUPS_FOLDER_NAME / compare_by)
+    return str(Path(output_root_folder) / GROUPS_FOLDER_NAME / group_by)
 
 
 def session_values(
-    *, session_folders: list[str], compare_by: str, input_root_folder: str, output_root_folder: str
+    *, session_folders: list[str], group_by: str, input_root_folder: str, output_root_folder: str
 ) -> dict[str, str | None]:
     """Return each session's value in a session-table column.
 
@@ -75,7 +75,7 @@ def session_values(
     ----------
     session_folders : list of str
         Paths of the session folders to look up.
-    compare_by : str
+    group_by : str
         Session-table column to read.
     input_root_folder : str
         The project's input root folder.
@@ -91,17 +91,17 @@ def session_values(
     Raises
     ------
     ValueError
-        If ``compare_by`` is not one of the table's user columns.
+        If ``group_by`` is not one of the table's user columns.
     """
     table = read_session_table(output_root_folder=output_root_folder)
     user_columns = [column for column in table.columns if column != SESSION_COLUMN]
-    if compare_by not in user_columns:
+    if group_by not in user_columns:
         raise ValueError(
-            f"compare_by={compare_by!r} is not a column of the session table "
+            f"group_by={group_by!r} is not a column of the session table "
             f"{session_table_path(output_root_folder=output_root_folder)!r}; its columns are {user_columns}. "
             "Pick one of these columns, or add the column to the session table."
         )
-    value_by_session = dict(zip(table[SESSION_COLUMN], table[compare_by], strict=True))
+    value_by_session = dict(zip(table[SESSION_COLUMN], table[group_by], strict=True))
     return {
         session_folder: value_by_session.get(
             session_key(session_path=session_folder, input_root_folder=input_root_folder)
@@ -111,20 +111,20 @@ def session_values(
 
 
 def define_groups(*, inputParameters: dict[str, object]) -> dict[str, list[str]]:
-    """Split the selected runs into groups by each compare-by column, or by run name.
+    """Split the selected runs into groups by each group-by column, or by run name.
 
     Each column makes its own groups, written side by side under that column's groups directory.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``compare_by`` (the list of columns), ``session_folders``,
+        Full pipeline input parameters; uses ``group_by`` (the list of columns), ``session_folders``,
         ``selected_runs``, ``input_root_folder`` and ``output_root_folder``.
 
     Returns
     -------
     dict of str to list of str
-        Member run folders for each group folder, column by column in the order of ``compare_by`` and
+        Member run folders for each group folder, column by column in the order of ``group_by`` and
         by group name (ignoring case) within a column. Members keep the order of ``session_folders``.
 
     Raises
@@ -135,18 +135,18 @@ def define_groups(*, inputParameters: dict[str, object]) -> dict[str, list[str]]
         by a column, if a session does not have exactly one selected run.
     """
     groups: dict[str, list[str]] = {}
-    for compare_by in inputParameters["compare_by"]:
-        groups.update(_groups_for_column(compare_by=compare_by, inputParameters=inputParameters))
+    for group_by in inputParameters["group_by"]:
+        groups.update(_groups_for_column(group_by=group_by, inputParameters=inputParameters))
     return groups
 
 
-def _groups_for_column(*, compare_by: str, inputParameters: dict[str, object]) -> dict[str, list[str]]:
+def _groups_for_column(*, group_by: str, inputParameters: dict[str, object]) -> dict[str, list[str]]:
     session_folders = list(inputParameters["session_folders"])
-    if compare_by == RUN_NAME_COLUMN:
+    if group_by == RUN_NAME_COLUMN:
         members_by_value = _members_by_run_name(session_folders=session_folders, inputParameters=inputParameters)
     else:
         members_by_value = _members_by_column_value(
-            compare_by=compare_by, session_folders=session_folders, inputParameters=inputParameters
+            group_by=group_by, session_folders=session_folders, inputParameters=inputParameters
         )
 
     for value in sorted(members_by_value):
@@ -155,13 +155,11 @@ def _groups_for_column(*, compare_by: str, inputParameters: dict[str, object]) -
             validate_group_name(value)
         except ValueError as error:
             raise ValueError(
-                f"The {compare_by!r} value {value!r} cannot name a group folder: {error} "
-                "Change the value in the session table, or compare by another column."
+                f"The {group_by!r} value {value!r} cannot name a group folder: {error} "
+                "Change the value in the session table, or group by another column."
             ) from error
 
-    destination_directory = compare_by_folder(
-        output_root_folder=inputParameters["output_root_folder"], compare_by=compare_by
-    )
+    destination_directory = group_by_folder(output_root_folder=inputParameters["output_root_folder"], group_by=group_by)
     return {
         group_folder_for_group(destination_directory=destination_directory, group_name=value): members_by_value[value]
         for value in sorted(members_by_value, key=str.casefold)
@@ -182,7 +180,7 @@ def _filled_session_values(
     """Return each session's value in a session-table column, requiring every session to have one."""
     values = session_values(
         session_folders=session_folders,
-        compare_by=column,
+        group_by=column,
         input_root_folder=inputParameters["input_root_folder"],
         output_root_folder=inputParameters["output_root_folder"],
     )
@@ -208,7 +206,7 @@ def member_attributes(*, inputParameters: dict[str, object]) -> dict[str, dict[s
     ----------
     inputParameters : dict
         Full pipeline input parameters; uses ``average_within`` (the session-table columns, outermost
-        first), ``compare_by``, ``session_folders``, ``selected_runs``, ``input_root_folder`` and
+        first), ``group_by``, ``session_folders``, ``selected_runs``, ``input_root_folder`` and
         ``output_root_folder``.
 
     Returns
@@ -220,14 +218,14 @@ def member_attributes(*, inputParameters: dict[str, object]) -> dict[str, dict[s
     Raises
     ------
     ValueError
-        If a column is chosen both to compare by and to average within, if a column is not a column of
+        If a column is chosen both to group by and to average within, if a column is not a column of
         the session table, or if a selected session is missing from the table or has no value in a column.
     """
     average_within = list(inputParameters["average_within"])
-    both = [column for column in average_within if column in inputParameters["compare_by"]]
+    both = [column for column in average_within if column in inputParameters["group_by"]]
     if both:
         raise ValueError(
-            f"{both} are chosen both to compare by and to average within. Each group holds a single value of a "
+            f"{both} are chosen both to group by and to average within. Each group holds a single value of a "
             "column it is compared by, so averaging within that column leaves one sample per group. Choose each "
             "column for one or the other."
         )
@@ -244,9 +242,9 @@ def member_attributes(*, inputParameters: dict[str, object]) -> dict[str, dict[s
 
 
 def _members_by_column_value(
-    *, compare_by: str, session_folders: list[str], inputParameters: dict[str, object]
+    *, group_by: str, session_folders: list[str], inputParameters: dict[str, object]
 ) -> dict[str, list[str]]:
-    values = _filled_session_values(column=compare_by, session_folders=session_folders, inputParameters=inputParameters)
+    values = _filled_session_values(column=group_by, session_folders=session_folders, inputParameters=inputParameters)
     members_by_value: dict[str, list[str]] = {}
     for session_folder, value in values.items():
         run_folders = select_run_folders(session_folder, inputParameters=inputParameters)
@@ -254,18 +252,18 @@ def _members_by_column_value(
             raise ValueError(
                 f"Session {session_folder!r} has {len(run_folders)} selected runs, but a group made by a session-table "
                 "column takes one run from each session. Select a single run for this session in the Output Folder "
-                "Selection card, or compare by run name."
+                "Selection card, or group by run name."
             )
         members_by_value.setdefault(value, []).append(run_folders[0])
     return members_by_value
 
 
-def compared_group_folders(*, compare_by: list[str], output_root_folder: str) -> list[str]:
-    """Return the group folders already written for the compare-by columns.
+def existing_group_folders(*, group_by: list[str], output_root_folder: str) -> list[str]:
+    """Return the group folders already written for the group-by columns.
 
     Parameters
     ----------
-    compare_by : list of str
+    group_by : list of str
         Session-table columns the groups were made by; empty when none is chosen.
     output_root_folder : str
         The project's output root folder.
@@ -277,8 +275,8 @@ def compared_group_folders(*, compare_by: list[str], output_root_folder: str) ->
         sorted by group name within a column; a column Group Analysis has not run for adds none.
     """
     group_folders = []
-    for column in compare_by:
-        destination_directory = compare_by_folder(output_root_folder=output_root_folder, compare_by=column)
+    for column in group_by:
+        destination_directory = group_by_folder(output_root_folder=output_root_folder, group_by=column)
         if Path(destination_directory).is_dir():
             group_folders += discover_group_folders(destination_directory)
     return group_folders

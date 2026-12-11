@@ -62,11 +62,11 @@ session_table
 group
   A set of runs whose results are averaged together, giving a cohort- or
   animal-level view of an event's response. The selected sessions sharing a
-  value in the {term}`session_table` column chosen in Compare By form one group,
+  value in the {term}`session_table` column chosen with Group by form one group,
   which the Group Analysis step averages.
 
 group_name
-  The value a group's sessions share in the Compare By column (e.g. `saline`).
+  The value a group's sessions share in the column they are grouped by (e.g. `saline`).
   It names the group's directory, `<group_name>_group`.
 
 group_folder

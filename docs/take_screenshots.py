@@ -650,7 +650,7 @@ def _group_experiment(tmp_path: Path) -> tuple[str, list[str]]:
     step4(**common_kwargs, selected_runs=selected_runs)
     for column, values in facts.items():
         set_session_table_column(base_dir=str(input_root), column=column, values=values)
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["treatment"])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
     return str(input_root), sessions
 
 
@@ -661,7 +661,7 @@ def _group_labeling_template(*, input_root: str, sessions: list[str]) -> BasicTe
         output_root_folder=default_output_root_folder(base_dir=input_root),
         session_folders=sessions,
         selected_runs={session: ["1"] for session in sessions},
-        compare_by=pn.widgets.MultiChoice(name="Compare By", options=[], value=["treatment"]),
+        group_by=pn.widgets.MultiChoice(name="Group By", options=[], value=["treatment"]),
     ).build_template()
 
 

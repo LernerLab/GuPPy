@@ -1,7 +1,7 @@
 """Group Analysis step: average an event's results across the runs of each group.
 
 The groups come from the session table: the selected sessions are split by their value in the
-chosen compare-by column, and each value becomes a group directory,
+chosen group-by column, and each value becomes a group directory,
 ``<output root>/groups/<column>/<value>_group``. A group directory holds the same filename
 patterns as a run folder with one column per member run in place of one column per trial. It is produced from run folders that already carry Step-4 results — the
 step averages what its members have and computes nothing from raw traces.
@@ -47,7 +47,7 @@ from ..utils.utils import (
     write_group_members,
 )
 from ..utils.validation import (
-    validate_compare_by_selected,
+    validate_group_by_selected,
     validate_group_member_run_folders,
 )
 
@@ -559,24 +559,24 @@ def save_group_definition(
 
 
 def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
-    """Average the selected sessions' runs into one group per value of the compare-by column.
+    """Average the selected sessions' runs into one group per value of the group-by column.
 
     With two or more groups, every pair of them is then compared.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``compare_by``, ``average_within`` and the session and run
+        Full pipeline input parameters; uses ``group_by``, ``average_within`` and the session and run
         selection.
 
     Raises
     ------
     ValueError
-        When no compare-by column is chosen, when a column is chosen both to compare by and to
+        When no group-by column is chosen, when a column is chosen both to group by and to
         average within, when the session table cannot place every selected session in a group or
         give it a value in every average-within column, or when a group's members are unusable.
     """
-    validate_compare_by_selected(compare_by=inputParameters["compare_by"])
+    validate_group_by_selected(group_by=inputParameters["group_by"])
     groups = define_groups(inputParameters=inputParameters)
     attributes = member_attributes(inputParameters=inputParameters)
     clear_step_completion(folders=list(groups), step="group_analysis")
@@ -601,7 +601,7 @@ def run_group_analysis_step(input_parameters: dict[str, object]) -> None:
     input_parameters : dict
         Full pipeline input parameters.
     """
-    validate_compare_by_selected(compare_by=input_parameters["compare_by"])
+    validate_group_by_selected(group_by=input_parameters["group_by"])
     groups = define_groups(inputParameters=input_parameters)
     member_attributes(inputParameters=input_parameters)
 

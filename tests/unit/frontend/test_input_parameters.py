@@ -1401,21 +1401,21 @@ def grouped_sessions(tmp_path, output_root_folder):
     return sessions
 
 
-class TestCompareBy:
+class TestGroupBy:
     def test_offers_the_session_table_columns(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
 
-        assert bare_parameter_form.compare_by.options == ["run name", "sex", "drug"]
-        assert bare_parameter_form.compare_by.value == []
+        assert bare_parameter_form.group_by.options == ["run name", "sex", "drug"]
+        assert bare_parameter_form.group_by.value == []
 
     def test_offers_only_run_name_without_a_session_table(self, parameter_form):
-        assert parameter_form.compare_by.options == ["run name"]
+        assert parameter_form.group_by.options == ["run name"]
 
     def test_changing_the_selected_sessions_rereads_the_session_table(
         self, bare_parameter_form, grouped_sessions, output_root_folder
     ):
         bare_parameter_form.files_1.value = grouped_sessions
-        bare_parameter_form.compare_by.value = ["sex", "drug"]
+        bare_parameter_form.group_by.value = ["sex", "drug"]
         write_session_table(
             output_root_folder=str(output_root_folder),
             table=pd.DataFrame({"session": ["session1", "session2", "session3"], "drug": ["saline"] * 3}),
@@ -1423,17 +1423,17 @@ class TestCompareBy:
 
         bare_parameter_form.files_1.value = grouped_sessions[:2]
 
-        assert bare_parameter_form.compare_by.options == ["run name", "drug"]
-        assert bare_parameter_form.compare_by.value == ["drug"]
+        assert bare_parameter_form.group_by.options == ["run name", "drug"]
+        assert bare_parameter_form.group_by.value == ["drug"]
 
     def test_the_chosen_columns_are_an_input_parameter(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
-        bare_parameter_form.compare_by.value = ["drug", "sex"]
+        bare_parameter_form.group_by.value = ["drug", "sex"]
 
-        assert bare_parameter_form.getInputParameters()["compare_by"] == ["drug", "sex"]
+        assert bare_parameter_form.getInputParameters()["group_by"] == ["drug", "sex"]
 
     def test_no_chosen_column_is_an_empty_list(self, parameter_form):
-        assert parameter_form.getInputParameters()["compare_by"] == []
+        assert parameter_form.getInputParameters()["group_by"] == []
 
     def test_offers_the_session_table_columns_to_average_within(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
@@ -1448,7 +1448,7 @@ class TestCompareBy:
 
     def test_a_chosen_column_stands_in_for_selected_sessions(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
-        bare_parameter_form.compare_by.value = ["drug"]
+        bare_parameter_form.group_by.value = ["drug"]
         bare_parameter_form.files_1.value = []
 
         assert bare_parameter_form.getInputParameters()["session_folders"] == []

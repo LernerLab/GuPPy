@@ -33,7 +33,7 @@ from ..orchestration.assigned_parameters import (
 from ..orchestration.save_parameters import build_analysis_parameters
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
-from ..utils.group_definitions import compare_by_columns
+from ..utils.group_definitions import group_by_columns
 from ..utils.input_folder_selections import (
     input_folder_selection_names,
     load_input_folder_selection,
@@ -74,7 +74,7 @@ def offer_columns(*, choice: pn.widgets.MultiChoice, columns: list[str]) -> None
     Parameters
     ----------
     choice : panel.widgets.MultiChoice
-        The Compare By or Average Within choice.
+        The Group By or Average Within choice.
     columns : list of str
         The columns to offer, in order.
     """
@@ -1585,16 +1585,16 @@ class ParameterForm:
     def setup_group_parameters(self) -> None:
         """Build the group choices made on the Label Groups page.
 
-        Compare By is read by Group Analysis and Step 5, Average Within by Group Analysis.
+        Group By is read by Group Analysis and Step 5, Average Within by Group Analysis.
         """
-        self.compare_by = pn.widgets.MultiChoice(name="Compare By", options=[], value=[])
+        self.group_by = pn.widgets.MultiChoice(name="Group By", options=[], value=[])
         self.average_within = pn.widgets.MultiChoice(name="Average Within", options=[], value=[])
 
     def refresh_groups(self, event: object = None) -> None:
-        """Offer the current project's session-table columns as Compare By and Average Within choices."""
+        """Offer the current project's session-table columns as Group By and Average Within choices."""
         output_root_folder = self.output_root_folder
-        columns = compare_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
-        offer_columns(choice=self.compare_by, columns=columns)
+        columns = group_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
+        offer_columns(choice=self.group_by, columns=columns)
         offer_columns(choice=self.average_within, columns=[column for column in columns if column != RUN_NAME_COLUMN])
 
     def add_to_template(self) -> None:
@@ -1665,9 +1665,9 @@ class ParameterForm:
             folder_names, abspath_value, dandi_uri_map = self._resolve_dandi_sessions()
             mode = "dandi"
         else:
-            # Local mode requires a selection somewhere: individual sessions, or a compare-by
+            # Local mode requires a selection somewhere: individual sessions, or a group-by
             # column whose groups Step 5 can open on their own.
-            if not self.compare_by.value:
+            if not self.group_by.value:
                 validate_required_folder_selection(file_selectors=[self.files_1])
             folder_names = self.files_1.value
             abspath_value = common_parent_directory(paths=list(folder_names)) if folder_names else None
@@ -1754,7 +1754,7 @@ class ParameterForm:
             "transient_minimum_rise": self.transient_minimum_rise.value,
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
-            "compare_by": list(self.compare_by.value),
+            "group_by": list(self.group_by.value),
             "average_within": list(self.average_within.value),
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,

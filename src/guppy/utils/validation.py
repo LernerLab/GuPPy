@@ -526,22 +526,22 @@ def validate_group_definitions(*, group_folders: Sequence[str]) -> None:
         raise ValueError(message)
 
 
-def validate_compare_by_selected(*, compare_by: list[str]) -> None:
+def validate_group_by_selected(*, group_by: list[str]) -> None:
     """Validate that at least one session-table column is chosen to make the groups by.
 
     Parameters
     ----------
-    compare_by : list of str
-        The Compare By columns chosen on the Label Groups page.
+    group_by : list of str
+        The Group By columns chosen on the Label Groups page.
 
     Raises
     ------
     ValueError
         If no column is chosen.
     """
-    if not compare_by:
+    if not group_by:
         message = (
-            "No compare-by column chosen. On the Label Groups page, click Group by in the heading of each "
+            "No group-by column chosen. On the Label Groups page, click Group by in the heading of each "
             "session-table column to split the selected sessions into groups by."
         )
         logger.error(message)

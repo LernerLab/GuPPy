@@ -263,7 +263,7 @@ class TestGroupScopeSignificance:
                 session: [parse_run_name(run_folder)]
                 for session, run_folder in zip(sessions, member_run_folders, strict=True)
             },
-            compare_by=["treatment"],
+            group_by=["treatment"],
             compute_psth_significance=True,
             psth_comparisons=[COMPARISON],
             psth_bootstrap_resamples=BOOTSTRAP_RESAMPLES,

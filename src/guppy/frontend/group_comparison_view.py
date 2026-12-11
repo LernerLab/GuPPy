@@ -68,7 +68,7 @@ def describe_group_comparison(*, name_a: str, name_b: str, paired: bool, n: int,
 
 
 def comparison_label(comparison_folder: str) -> str:
-    """Name a comparison by its compare-by column and its two groups, e.g. ``treatment: drug vs saline``.
+    """Name a comparison by its group-by column and its two groups, e.g. ``treatment: drug vs saline``.
 
     Parameters
     ----------

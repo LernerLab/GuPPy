@@ -868,7 +868,7 @@ class TestLabelGroupsHandler:
             "session\nmouse1/day1\nmouse2_day1\n"
         )
 
-    def test_opening_the_page_offers_the_table_columns_to_compare_by(self, homepage, tmp_path):
+    def test_opening_the_page_offers_the_table_columns_to_group_by(self, homepage, tmp_path):
         session = tmp_path / "mouse1" / "day1"
         session.mkdir(parents=True)
         homepage._widgets["files_1"].value = [str(session)]
@@ -877,9 +877,9 @@ class TestLabelGroupsHandler:
 
         homepage._hooks["onclickLabelGroups"]()
 
-        assert homepage._widgets["compare_by"].options == ["run name", "sex"]
+        assert homepage._widgets["group_by"].options == ["run name", "sex"]
 
-    def test_compare_by_chosen_on_the_page_reaches_the_input_parameters(self, homepage, tmp_path):
+    def test_group_by_chosen_on_the_page_reaches_the_input_parameters(self, homepage, tmp_path):
         session = tmp_path / "mouse1" / "day1"
         session.mkdir(parents=True)
         homepage._widgets["files_1"].value = [str(session)]
@@ -887,9 +887,9 @@ class TestLabelGroupsHandler:
         (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
         homepage._hooks["onclickLabelGroups"]()
 
-        homepage._widgets["compare_by"].value = ["sex"]
+        homepage._widgets["group_by"].value = ["sex"]
 
-        assert homepage._hooks["getInputParameters"]()["compare_by"] == ["sex"]
+        assert homepage._hooks["getInputParameters"]()["group_by"] == ["sex"]
 
     def test_average_within_chosen_on_the_page_reaches_the_input_parameters(self, homepage, page_area, tmp_path):
         session = tmp_path / "mouse1" / "day1"

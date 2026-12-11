@@ -24,8 +24,8 @@ def output_root(tmp_path):
 
 
 @pytest.fixture
-def compare_by(panel_extension):
-    return pn.widgets.MultiChoice(name="Compare By", options=[], value=[])
+def group_by(panel_extension):
+    return pn.widgets.MultiChoice(name="Group By", options=[], value=[])
 
 
 @pytest.fixture
@@ -40,13 +40,13 @@ def selected_runs(session_folders):
 
 
 @pytest.fixture
-def page(input_root, output_root, session_folders, selected_runs, compare_by, average_within):
+def page(input_root, output_root, session_folders, selected_runs, group_by, average_within):
     return GroupLabelingPage(
         input_root_folder=str(input_root),
         output_root_folder=str(output_root),
         session_folders=session_folders,
         selected_runs=selected_runs,
-        compare_by=compare_by,
+        group_by=group_by,
         average_within=average_within,
     )
 
@@ -123,7 +123,7 @@ class TestGroupLabelingPage:
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
 
     def test_reopening_keeps_saved_columns_and_adds_newly_selected_sessions(
-        self, page, input_root, output_root, compare_by, average_within
+        self, page, input_root, output_root, group_by, average_within
     ):
         page.spreadsheet.table = grid_table(subject=["", "", ""])
 
@@ -132,7 +132,7 @@ class TestGroupLabelingPage:
             output_root_folder=str(output_root),
             session_folders=[str(input_root / "mouse3_day1")],
             selected_runs={},
-            compare_by=compare_by,
+            group_by=group_by,
             average_within=average_within,
         )
 
@@ -146,23 +146,23 @@ class TestChosenColumns:
         page.spreadsheet.table = grid_table(treatment=["saline", "drug", ""], sex=["F", "", "M"])
         return page
 
-    def test_offers_run_name_and_each_added_column_to_compare_by(self, page, compare_by):
+    def test_offers_run_name_and_each_added_column_to_group_by(self, page, group_by):
         page.spreadsheet.table = grid_table(subject=["", "", ""], treatment=["", "", ""])
 
-        assert compare_by.options == ["run name", "subject", "treatment"]
+        assert group_by.options == ["run name", "subject", "treatment"]
 
     def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_facts):
         assert page_with_facts.spreadsheet.chosen_columns == []
         assert page_with_facts.spreadsheet.column_notes == {}
         assert page_with_facts.spreadsheet.flagged_cells == {"recording sites": []}
 
-    def test_choosing_columns_in_the_grid_sets_compare_by(self, page_with_facts, compare_by):
+    def test_choosing_columns_in_the_grid_sets_group_by(self, page_with_facts, group_by):
         page_with_facts.spreadsheet.chosen_columns = ["sex", "treatment"]
 
-        assert compare_by.value == ["sex", "treatment"]
+        assert group_by.value == ["sex", "treatment"]
 
-    def test_marks_the_groups_and_flags_empty_cells_of_each_chosen_column(self, page_with_facts, compare_by):
-        compare_by.value = ["treatment", "sex"]
+    def test_marks_the_groups_and_flags_empty_cells_of_each_chosen_column(self, page_with_facts, group_by):
+        group_by.value = ["treatment", "sex"]
 
         assert page_with_facts.spreadsheet.chosen_columns == ["treatment", "sex"]
         assert page_with_facts.spreadsheet.column_notes == {"treatment": "2 groups", "sex": "2 groups"}
@@ -173,21 +173,21 @@ class TestChosenColumns:
             "recording sites": "mixed sites",
         }
 
-    def test_legend_counts_the_sessions_missing_a_value(self, page_with_facts, compare_by):
-        compare_by.value = ["treatment", "sex"]
+    def test_legend_counts_the_sessions_missing_a_value(self, page_with_facts, group_by):
+        group_by.value = ["treatment", "sex"]
 
         assert page_with_facts.legend.visible
         assert "2 sessions need a value for Group Analysis" in page_with_facts.legend.object
         assert "mix recording sites" not in page_with_facts.legend.object
 
-    def test_legend_is_hidden_with_nothing_flagged(self, page_with_facts, compare_by):
-        compare_by.value = ["treatment"]
+    def test_legend_is_hidden_with_nothing_flagged(self, page_with_facts, group_by):
+        group_by.value = ["treatment"]
         page_with_facts.spreadsheet.table = grid_table(treatment=["saline", "drug", "vehicle"], sex=["F", "", "M"])
 
         assert not page_with_facts.legend.visible
 
-    def test_filling_a_cell_updates_the_marks(self, page_with_facts, compare_by):
-        compare_by.value = ["treatment"]
+    def test_filling_a_cell_updates_the_marks(self, page_with_facts, group_by):
+        group_by.value = ["treatment"]
 
         page_with_facts.spreadsheet.table = grid_table(treatment=["saline", "drug", "vehicle"], sex=["F", "", "M"])
 
@@ -195,35 +195,35 @@ class TestChosenColumns:
         assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
     def test_unselected_sessions_are_neither_counted_nor_flagged(
-        self, page, input_root, output_root, compare_by, average_within
+        self, page, input_root, output_root, group_by, average_within
     ):
         page.spreadsheet.table = grid_table(treatment=["saline", "", "drug"])
-        compare_by.value = ["treatment"]
+        group_by.value = ["treatment"]
 
         one_session = GroupLabelingPage(
             input_root_folder=str(input_root),
             output_root_folder=str(output_root),
             session_folders=[str(input_root / "mouse1" / "day1")],
             selected_runs={},
-            compare_by=compare_by,
+            group_by=group_by,
             average_within=average_within,
         )
 
         assert one_session.spreadsheet.column_notes == {"treatment": "1 group"}
         assert one_session.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
-    def test_deleting_a_chosen_column_drops_only_it_from_the_choice(self, page_with_facts, compare_by):
-        compare_by.value = ["treatment", "sex"]
+    def test_deleting_a_chosen_column_drops_only_it_from_the_choice(self, page_with_facts, group_by):
+        group_by.value = ["treatment", "sex"]
 
         page_with_facts.spreadsheet.table = grid_table(sex=["F", "", "M"])
 
-        assert compare_by.value == ["sex"]
+        assert group_by.value == ["sex"]
         assert page_with_facts.spreadsheet.chosen_columns == ["sex"]
 
-    def test_grouping_by_run_name_counts_selected_run_names_and_flags_sessions_without_one(self, page, compare_by):
+    def test_grouping_by_run_name_counts_selected_run_names_and_flags_sessions_without_one(self, page, group_by):
         page.spreadsheet.chosen_columns = ["run name"]
 
-        assert compare_by.value == ["run name"]
+        assert group_by.value == ["run name"]
         assert page.spreadsheet.column_notes == {"run name": "2 groups"}
         assert page.spreadsheet.flagged_cells == {"run name": [2], "recording sites": []}
 
@@ -241,8 +241,8 @@ class TestAverageWithin:
         page.spreadsheet.table = grid_table(subject=["m1", "m1", ""], treatment=["saline", "saline", "drug"])
         return page
 
-    def test_offers_the_columns_not_compared_by(self, page_with_facts, compare_by, average_within):
-        compare_by.value = ["treatment"]
+    def test_offers_the_columns_not_compared_by(self, page_with_facts, group_by, average_within):
+        group_by.value = ["treatment"]
 
         assert average_within.options == ["subject"]
         assert page_with_facts.average_within_choice.options == ["subject"]
@@ -252,16 +252,16 @@ class TestAverageWithin:
 
         assert average_within.value == ["subject", "treatment"]
 
-    def test_comparing_by_a_chosen_column_drops_it(self, page_with_facts, compare_by, average_within):
+    def test_comparing_by_a_chosen_column_drops_it(self, page_with_facts, group_by, average_within):
         page_with_facts.average_within_choice.value = ["subject", "treatment"]
 
-        compare_by.value = ["treatment"]
+        group_by.value = ["treatment"]
 
         assert average_within.value == ["subject"]
         assert page_with_facts.average_within_choice.value == ["subject"]
 
-    def test_flags_empty_cells_of_each_chosen_column(self, page_with_facts, compare_by):
-        compare_by.value = ["treatment"]
+    def test_flags_empty_cells_of_each_chosen_column(self, page_with_facts, group_by):
+        group_by.value = ["treatment"]
 
         page_with_facts.average_within_choice.value = ["subject"]
 
@@ -271,7 +271,7 @@ class TestAverageWithin:
 
 class TestRecordingSites:
     @pytest.fixture
-    def labeled_page(self, input_root, output_root, session_folders, selected_runs, compare_by, average_within):
+    def labeled_page(self, input_root, output_root, session_folders, selected_runs, group_by, average_within):
         """The page once Step 1 has labeled day 1's run at dms and day 2's runs at dms, then at dls and dms."""
         labels = {
             "mouse1/day1/output_1": ["control_dms", "signal_dms", "rewarded"],
@@ -286,27 +286,27 @@ class TestRecordingSites:
             output_root_folder=str(output_root),
             session_folders=session_folders,
             selected_runs=selected_runs,
-            compare_by=compare_by,
+            group_by=group_by,
             average_within=average_within,
         )
 
     def test_shows_the_sites_of_each_sessions_labeled_runs(self, labeled_page):
         assert [row[2] for row in labeled_page.spreadsheet.table["rows"]] == ["dms", "dls, dms", ""]
 
-    def test_flags_the_sites_of_a_group_whose_members_record_from_different_sites(self, labeled_page, compare_by):
+    def test_flags_the_sites_of_a_group_whose_members_record_from_different_sites(self, labeled_page, group_by):
         labeled_page.spreadsheet.table = grid_table(
             recording_sites=("dms", "dls, dms", ""), treatment=["saline", "saline", ""]
         )
 
-        compare_by.value = ["treatment"]
+        group_by.value = ["treatment"]
 
         assert labeled_page.spreadsheet.flagged_cells["recording sites"] == [0, 1]
         assert (
             "2 sessions are in groups that mix recording sites, which cannot be averaged" in labeled_page.legend.object
         )
 
-    def test_flags_nothing_when_each_groups_members_share_their_sites(self, labeled_page, compare_by):
-        compare_by.value = ["run name"]
+    def test_flags_nothing_when_each_groups_members_share_their_sites(self, labeled_page, group_by):
+        group_by.value = ["run name"]
 
         assert labeled_page.spreadsheet.flagged_cells["recording sites"] == []
 

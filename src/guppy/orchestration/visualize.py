@@ -13,7 +13,7 @@ from ..frontend.visualization_dashboard import whole_session_result_tabs
 from ..frontend.visualization_page import VisualizationPage
 from ..utils import page_links
 from ..utils.group_comparisons import comparison_folder_for
-from ..utils.group_definitions import compared_group_folders
+from ..utils.group_definitions import existing_group_folders
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
@@ -77,7 +77,7 @@ def _output_folder(*, filepath: str, events: list[str], label: str) -> OutputFol
 def _output_directories(inputParameters: dict[str, object]) -> list[str]:
     """Return every output directory step 5 offers.
 
-    The selected session runs plus the groups of the chosen compare-by column, which are
+    The selected session runs plus the groups of the chosen group-by column, which are
     visualized the same way.
 
     Parameters
@@ -90,8 +90,8 @@ def _output_directories(inputParameters: dict[str, object]) -> list[str]:
     list of str
         Paths to the run folders and group folders being visualized.
     """
-    run_folders = compared_group_folders(
-        compare_by=inputParameters["compare_by"], output_root_folder=inputParameters["output_root_folder"]
+    run_folders = existing_group_folders(
+        group_by=inputParameters["group_by"], output_root_folder=inputParameters["output_root_folder"]
     )
     selected_runs = inputParameters.get("selected_runs") or {}
     for filepath in inputParameters["session_folders"]:
@@ -206,8 +206,8 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
     """
 
     _validate_results_exist(inputParameters)
-    group_folders = compared_group_folders(
-        compare_by=inputParameters["compare_by"], output_root_folder=inputParameters["output_root_folder"]
+    group_folders = existing_group_folders(
+        group_by=inputParameters["group_by"], output_root_folder=inputParameters["output_root_folder"]
     )
     validate_group_definitions(group_folders=group_folders)
 
@@ -220,7 +220,7 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
     if not session_folders and not group_folders:
         message = (
             "Nothing is selected to visualize. Pick at least one output directory in the Output "
-            "Folder Selection panel, or a Compare By column on the Label Groups page whose groups Group "
+            "Folder Selection panel, or on the Label Groups page click Group by on a column whose groups Group "
             "Analysis has written."
         )
         logger.error(message)

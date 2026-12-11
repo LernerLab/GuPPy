@@ -80,7 +80,7 @@ def test_consistency_group_analysis(tmp_path):
     set_session_table_column(
         base_dir=str(tmp_base), column="cohort", values={folder: "consistency" for folder in selected_folders}
     )
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["cohort"])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["cohort"])
 
     actual_output_dir = str(
         Path(default_output_root_folder(base_dir=str(tmp_base))) / "groups" / "cohort" / "consistency_group"

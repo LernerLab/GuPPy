@@ -29,9 +29,9 @@ Three further directories can appear:
 | `cross_correlation_output/` | inside a run folder | Step 4, when **Compute Cross-Correlation?** is enabled |
 | `psth_significance_output/` | inside a run or group folder | Step 4 and Group Analysis, when **Compute PSTH Significance?** is enabled |
 | `<value>_group/` | in `groups/<column>/` under the output root folder | the Group Analysis step |
-| `<valueA>_vs_<valueB>_comparison/` | beside the groups, in `groups/<column>/` | the Group Analysis step, when the compare-by column has two or more values |
+| `<valueA>_vs_<valueB>_comparison/` | beside the groups, in `groups/<column>/` | the Group Analysis step, when the group-by column has two or more values |
 
-A group directory is not inside any session folder. Group Analysis creates one for each value of each session-table column chosen in **Compare By**, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
+A group directory is not inside any session folder. Group Analysis creates one for each value of each session-table column chosen with **Group by** on the Label Groups page, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
 
 One file sits directly in the `output_root_folder`:
 
@@ -339,7 +339,7 @@ A group gets these tables only when its members hold the matching results, and G
 
 ## Group analysis: comparison directories
 
-*Written by: the Group Analysis step, for every pair of values of the compare-by column.*
+*Written by: the Group Analysis step, for every pair of values of the group-by column.*
 
 A comparison directory is named `<valueA>_vs_<valueB>_comparison`, after the two groups' values in alphabetical order, and sits beside the groups in `groups/<column>/`. Differences are taken as A minus B.
 

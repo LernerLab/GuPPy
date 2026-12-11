@@ -4,10 +4,10 @@ import pandas as pd
 import pytest
 
 from guppy.utils.group_definitions import (
-    compare_by_columns,
-    compare_by_folder,
-    compared_group_folders,
     define_groups,
+    existing_group_folders,
+    group_by_columns,
+    group_by_folder,
     member_attributes,
     session_values,
 )
@@ -45,7 +45,7 @@ def input_parameters(project):
     input_root_folder, output_root_folder = project
     session_folders = [str(input_root_folder / session) for session in SESSIONS]
     return {
-        "compare_by": ["drug"],
+        "group_by": ["drug"],
         "average_within": [],
         "session_folders": session_folders,
         "selected_runs": {session_folder: ["1"] for session_folder in session_folders},
@@ -54,13 +54,13 @@ def input_parameters(project):
     }
 
 
-class TestCompareByColumns:
+class TestGroupByColumns:
     def test_lists_user_columns(self, project):
         _, output_root_folder = project
-        assert compare_by_columns(output_root_folder=str(output_root_folder)) == ["run name", "subject", "sex", "drug"]
+        assert group_by_columns(output_root_folder=str(output_root_folder)) == ["run name", "subject", "sex", "drug"]
 
     def test_no_table(self, tmp_path):
-        assert compare_by_columns(output_root_folder=str(tmp_path)) == ["run name"]
+        assert group_by_columns(output_root_folder=str(tmp_path)) == ["run name"]
 
 
 class TestSessionValues:
@@ -69,7 +69,7 @@ class TestSessionValues:
         session_folders = [str(input_root_folder / "mouse2/day1"), str(input_root_folder / "mouse3/day1")]
         values = session_values(
             session_folders=session_folders,
-            compare_by="sex",
+            group_by="sex",
             input_root_folder=str(input_root_folder),
             output_root_folder=str(output_root_folder),
         )
@@ -80,7 +80,7 @@ class TestSessionValues:
         with pytest.raises(ValueError, match="'age' is not a column of the session table"):
             session_values(
                 session_folders=[],
-                compare_by="age",
+                group_by="age",
                 input_root_folder=str(input_root_folder),
                 output_root_folder=str(output_root_folder),
             )
@@ -99,7 +99,7 @@ class TestDefineGroups:
         }
 
     def test_groups_only_selected_sessions(self, input_parameters, tmp_path):
-        input_parameters["compare_by"] = ["sex"]
+        input_parameters["group_by"] = ["sex"]
         input_parameters["session_folders"] = input_parameters["session_folders"][1:]
         groups = define_groups(inputParameters=input_parameters)
         output = tmp_path / "output"
@@ -144,7 +144,7 @@ class TestDefineGroups:
             define_groups(inputParameters=input_parameters)
 
     def test_each_column_makes_its_own_groups(self, input_parameters, tmp_path):
-        input_parameters["compare_by"] = ["sex", "drug"]
+        input_parameters["group_by"] = ["sex", "drug"]
         groups = define_groups(inputParameters=input_parameters)
         output = tmp_path / "output"
         assert groups == {
@@ -181,7 +181,7 @@ class TestMemberAttributes:
 
     def test_column_also_compared_by(self, input_parameters):
         input_parameters["average_within"] = ["subject", "drug"]
-        with pytest.raises(ValueError, match=r"\['drug'\] are chosen both to compare by and to average within"):
+        with pytest.raises(ValueError, match=r"\['drug'\] are chosen both to group by and to average within"):
             member_attributes(inputParameters=input_parameters)
 
     def test_session_without_value(self, input_parameters, project):
@@ -204,7 +204,7 @@ class TestDefineGroupsByRunName:
             run_folder.mkdir()
             (run_folder / "storesList.csv").touch()
         session_folders = input_parameters["session_folders"]
-        input_parameters["compare_by"] = ["run name"]
+        input_parameters["group_by"] = ["run name"]
         input_parameters["selected_runs"] = {
             session_folders[0]: ["1"],
             session_folders[1]: ["1", "2"],
@@ -238,27 +238,27 @@ class TestDefineGroupsByRunName:
 
 class TestComparedGroupFolders:
     def test_no_column(self, tmp_path):
-        assert compared_group_folders(compare_by=[], output_root_folder=str(tmp_path)) == []
+        assert existing_group_folders(group_by=[], output_root_folder=str(tmp_path)) == []
 
     def test_not_analyzed_yet(self, tmp_path):
-        assert compared_group_folders(compare_by=["sex"], output_root_folder=str(tmp_path)) == []
+        assert existing_group_folders(group_by=["sex"], output_root_folder=str(tmp_path)) == []
 
     def test_lists_written_groups(self, tmp_path):
-        destination = Path(compare_by_folder(output_root_folder=str(tmp_path), compare_by="sex"))
+        destination = Path(group_by_folder(output_root_folder=str(tmp_path), group_by="sex"))
         (destination / "M_group").mkdir(parents=True)
         (destination / "F_group").mkdir()
-        assert compared_group_folders(compare_by=["sex"], output_root_folder=str(tmp_path)) == [
+        assert existing_group_folders(group_by=["sex"], output_root_folder=str(tmp_path)) == [
             str(destination / "F_group"),
             str(destination / "M_group"),
         ]
 
     def test_lists_each_columns_groups_in_order(self, tmp_path):
-        sex = Path(compare_by_folder(output_root_folder=str(tmp_path), compare_by="sex"))
-        drug = Path(compare_by_folder(output_root_folder=str(tmp_path), compare_by="drug"))
+        sex = Path(group_by_folder(output_root_folder=str(tmp_path), group_by="sex"))
+        drug = Path(group_by_folder(output_root_folder=str(tmp_path), group_by="drug"))
         (sex / "M_group").mkdir(parents=True)
         (drug / "saline_group").mkdir(parents=True)
         (drug / "cocaine_group").mkdir()
-        assert compared_group_folders(compare_by=["sex", "drug", "subject"], output_root_folder=str(tmp_path)) == [
+        assert existing_group_folders(group_by=["sex", "drug", "subject"], output_root_folder=str(tmp_path)) == [
             str(sex / "M_group"),
             str(drug / "cocaine_group"),
             str(drug / "saline_group"),

@@ -32,7 +32,7 @@ def input_parameters(base_input_parameters, tmp_path):
         **base_input_parameters,
         "session_folders": [session_a, session_b],
         "selected_runs": {session_a: ["default"], session_b: ["default", "long_drop"]},
-        "compare_by": [],
+        "group_by": [],
         # The form's PSTH window starts before the event; the shared fixture's does not.
         "nSecPrev": -5.0,
     }
@@ -84,7 +84,7 @@ class TestRunSteps2To4WithAColumnChosen:
                 lambda params, step_title=step_title: calls.append(step_title),
             )
 
-        run_steps_2_to_4({**input_parameters, "compare_by": ["treatment"]})
+        run_steps_2_to_4({**input_parameters, "group_by": ["treatment"]})
 
         assert calls == ["Read Raw Data", "Preprocess", "PSTH Computation"]
 

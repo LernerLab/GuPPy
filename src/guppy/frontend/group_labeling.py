@@ -3,7 +3,7 @@
 The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
 the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
 renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
-made. The Group by pill in a column's heading adds it to the Compare By columns, each of which makes its own
+made. The Group by pill in a column's heading adds it to the Group By columns, each of which makes its own
 groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
 value in it. The Average Within choice above the grid names the columns, outermost first, that each group's
 runs are averaged within before the group mean and error, and their empty cells are flagged too. Each session's
@@ -36,7 +36,7 @@ from ..utils.utils import run_folder_for_run
 logger = logging.getLogger(__name__)
 
 _INTRODUCTION = (
-    "Record the facts about each session that you will compare by, such as the subject, its sex, or the "
+    "Record the facts about each session that you will group by, such as the subject, its sex, or the "
     "treatment, then click Group by in the heading of each column to make groups by. Group Analysis "
     "makes one group for each value in each chosen column; grouping by run name makes one group for each run "
     f"name selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
@@ -77,12 +77,12 @@ class GroupLabelingPage:
         The run names selected on the homepage for each session folder, shown read-only beside the
         sessions and offered for grouping by run name. The recording sites of the runs Step 1 has labeled
         are shown beside them.
-    compare_by : panel.widgets.MultiChoice
-        The Compare By choice the homepage's input parameters read. The page offers the table's
+    group_by : panel.widgets.MultiChoice
+        The Group By choice the homepage's input parameters read. The page offers the table's
         columns in it.
     average_within : panel.widgets.MultiChoice
         The Average Within choice the homepage's input parameters read. The page offers in it the
-        table's columns that are not chosen in Compare By.
+        table's columns that are not chosen in Group By.
     """
 
     def __init__(
@@ -92,7 +92,7 @@ class GroupLabelingPage:
         output_root_folder: str,
         session_folders: list[str],
         selected_runs: dict[str, list[str]],
-        compare_by: pn.widgets.MultiChoice,
+        group_by: pn.widgets.MultiChoice,
         average_within: pn.widgets.MultiChoice,
     ) -> None:
         self.input_root_folder = input_root_folder
@@ -115,7 +115,7 @@ class GroupLabelingPage:
             self.fiber_stores_by_session[session_key(session_path=session, input_root_folder=input_root_folder)] = (
                 fiber_stores_by_run
             )
-        self.compare_by = compare_by
+        self.group_by = group_by
         self.average_within = average_within
         table = update_session_table(
             input_root_folder=input_root_folder, output_root_folder=output_root_folder, session_folders=session_folders
@@ -137,7 +137,7 @@ class GroupLabelingPage:
         table.insert(2, RECORDING_SITES_COLUMN, [self._recording_sites(session) for session in table[SESSION_COLUMN]])
         self.spreadsheet = Spreadsheet(
             table={"headers": list(table.columns), "rows": table.values.tolist()},
-            chosen_columns=list(self.compare_by.value),
+            chosen_columns=list(self.group_by.value),
             plain_columns=[RECORDING_SITES_COLUMN],
             read_only_columns=3,
             sizing_mode="stretch_width",
@@ -172,10 +172,10 @@ class GroupLabelingPage:
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and its chosen columns to the table file and the Compare By and Average Within choices."""
+        """Wire the grid's edits and its chosen columns to the table file and the Group By and Average Within choices."""
         self.spreadsheet.param.watch(self.save, "table")
         self.spreadsheet.param.watch(self._on_columns_chosen, "chosen_columns")
-        self.compare_by.param.watch(self._show_groups, "value")
+        self.group_by.param.watch(self._show_groups, "value")
         self.average_within_choice.param.watch(self._on_average_within_chosen, "value")
 
     @property
@@ -196,11 +196,11 @@ class GroupLabelingPage:
         self._show_groups()
 
     def _show_groups(self, event: object = None) -> None:
-        """Offer the table's columns in Compare By and Average Within and mark the chosen ones in the grid."""
-        offer_columns(choice=self.compare_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
+        """Offer the table's columns in Group By and Average Within and mark the chosen ones in the grid."""
+        offer_columns(choice=self.group_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
         offer_columns(
             choice=self.average_within,
-            columns=[column for column in self.user_columns if column not in self.compare_by.value],
+            columns=[column for column in self.user_columns if column not in self.group_by.value],
         )
         self.average_within_choice.param.update(
             options=list(self.average_within.options), value=list(self.average_within.value)
@@ -217,10 +217,10 @@ class GroupLabelingPage:
         return ", ".join(sorted({recording_site_from_channel_label(label) for label in fiber_stores}))
 
     def _on_columns_chosen(self, event: object) -> None:
-        self.compare_by.value = list(self.spreadsheet.chosen_columns)
+        self.group_by.value = list(self.spreadsheet.chosen_columns)
 
     def _mark_chosen_columns(self, event: object = None) -> None:
-        """Show each Compare By column in the grid with its number of groups, flagging its empty cells.
+        """Show each Group By column in the grid with its number of groups, flagging its empty cells.
 
         The recording sites of the members of any group whose members disagree on their control and signal
         stores are flagged too. The groups and the flagged cells count only the sessions selected on the homepage.
@@ -236,28 +236,28 @@ class GroupLabelingPage:
         flag_kinds = {}
         missing_rows = set()
         mixed_site_rows = set()
-        for compare_by in self.compare_by.value:
+        for group_by in self.group_by.value:
             # Each group's members, as (row, control and signal stores) for each labeled run.
             members_by_group: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
             for row, session in table.loc[is_selected, SESSION_COLUMN].items():
                 fiber_stores_by_run = self.fiber_stores_by_session.get(session, {})
-                if compare_by == RUN_NAME_COLUMN:
+                if group_by == RUN_NAME_COLUMN:
                     for run_name in self.run_names_by_session.get(session, []):
                         members = members_by_group.setdefault(run_name, [])
                         if run_name in fiber_stores_by_run:
                             members.append((int(row), fiber_stores_by_run[run_name]))
-                elif table.at[row, compare_by] != "":
-                    members = members_by_group.setdefault(table.at[row, compare_by], [])
+                elif table.at[row, group_by] != "":
+                    members = members_by_group.setdefault(table.at[row, group_by], [])
                     members.extend((int(row), stores) for stores in fiber_stores_by_run.values())
-            if compare_by == RUN_NAME_COLUMN:
+            if group_by == RUN_NAME_COLUMN:
                 is_empty = table[SESSION_COLUMN].map(lambda session: not self.run_names_by_session.get(session))
             else:
-                is_empty = table[compare_by] == ""
+                is_empty = table[group_by] == ""
             group_count = len(members_by_group)
-            notes[compare_by] = f"{group_count} group" if group_count == 1 else f"{group_count} groups"
-            flagged_cells[compare_by] = [int(row) for row in table.index[is_selected & is_empty]]
-            flag_kinds[compare_by] = "missing"
-            missing_rows.update(flagged_cells[compare_by])
+            notes[group_by] = f"{group_count} group" if group_count == 1 else f"{group_count} groups"
+            flagged_cells[group_by] = [int(row) for row in table.index[is_selected & is_empty]]
+            flag_kinds[group_by] = "missing"
+            missing_rows.update(flagged_cells[group_by])
             for members in members_by_group.values():
                 if len({stores for _, stores in members}) > 1:
                     mixed_site_rows.update(row for row, _ in members)
@@ -268,7 +268,7 @@ class GroupLabelingPage:
         flagged_cells[RECORDING_SITES_COLUMN] = sorted(mixed_site_rows)
         flag_kinds[RECORDING_SITES_COLUMN] = "mixed sites"
         self.spreadsheet.param.update(
-            chosen_columns=list(self.compare_by.value),
+            chosen_columns=list(self.group_by.value),
             column_notes=notes,
             flagged_cells=flagged_cells,
             flag_kinds=flag_kinds,
