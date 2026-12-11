@@ -1,161 +1,153 @@
-"""The PSTH Comparisons tab: every comparison of PSTHs, each at a chosen unit of analysis.
+"""The PSTH Comparisons tab: every PSTH comparison Step 4 and Group Analysis computed.
 
-Three cards share one metric. The first tests an event against baseline, the second compares two
-events over the same sessions, and the third compares one event between two groups of sessions that a
-session-table column separates. Each card names its unit of analysis, how many units entered, whether
-the comparison is paired; its plots' titles and legends say what the lines and bands are. Comparisons are computed when shown, from
-the selected runs' trials, and kept for the life of the page.
+Three cards share one metric. The first shows an event tested against baseline and the second two events
+compared, both within one output folder, from the folder's ``psth_significance_output``. The third shows
+one event compared between two groups, from the comparison folders Group Analysis writes. Each card shows
+its unit of analysis, locked to the one the results were computed at: a session run's trials, or a group's
+unit chosen on the Home tab. Its facts say what is compared, how many units entered and whether the
+comparison is paired.
 """
 
-from dataclasses import dataclass
+import json
+from itertools import permutations
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 import panel as pn
 
 from .parameterized_plotter import METRIC_LABELS, PSTH_METRICS
-from .plot_card import CONTROL_MARGIN, plot_card, toolbar_field
+from .plot_card import CONTROL_MARGIN, plot_card, run_folder_width, toolbar_field
 from .typography import BODY_SIZE, INK, SECONDARY_INK, SEMIBOLD, SMALL_SIZE
-from ..analysis.io_utils import recording_sites_for_output_directory
-from ..analysis.psth_comparison import compare_sides, compare_to_baseline, side_units
-from ..analysis.psth_significance import (
-    BOOTSTRAP_SEED,
-    MINIMUM_SAMPLES,
-    minimum_consecutive_samples_for,
+from ..analysis.io_utils import (
+    PSTH_SIGNIFICANCE_DIRNAME,
+    PSTH_SIGNIFICANCE_PREFIX,
+    recording_sites_for_output_directory,
 )
-from ..orchestration.psth_significance import psth_sample_columns
-from ..utils.session_table import RUN_NAME_COLUMN
+from ..analysis.standard_io import read_psth_significance_from_hdf5
+from ..orchestration.psth_significance import comparison_name
+from ..utils.group_comparisons import read_comparison_manifest
+from ..utils.session_table import SESSION_UNIT
+from ..utils.utils import (
+    GROUP_MEMBERS_FILENAME,
+    is_group_folder,
+    parse_group_name,
+    read_Df,
+)
 from ..visualization.group_comparison import build_group_overlay
 from ..visualization.psth_significance import build_significance_panel
 
+if TYPE_CHECKING:
+    from .visualization_page import OutputFolder
+
 TRIAL_UNIT = "Trial"
-SESSION_UNIT = "Session"
 
 _FACT_LABEL_STYLE = f"font-size: {SMALL_SIZE}; font-weight: {SEMIBOLD}; color: {SECONDARY_INK}; white-space: nowrap;"
 _FACT_VALUE_STYLE = f"font-size: {BODY_SIZE}; color: {INK}; margin-top: 2px;"
-_WARNING_STYLE = f"font-size: {SMALL_SIZE}; color: {SECONDARY_INK}; margin-top: 8px;"
 
 UNIT_OF_ANALYSIS_HELP = (
-    "What counts as one independent sample. A session's trials are averaged into one trace per session, and "
-    "sessions into one trace per unit, such as per subject. When both sides hold the same units, each unit's "
-    "difference is compared (paired)."
+    "What counts as one independent sample. A session run's samples are its trials. A group's are set by the "
+    "Unit of Analysis in the Home tab's Significance Testing section, where its sessions are averaged into one "
+    "trace per unit, such as per subject."
 )
 
 
-@dataclass(frozen=True)
-class ComparisonRun:
-    """One selected session run the comparisons can draw trials from.
+def folder_unit(path: str) -> str:
+    """Return the unit of analysis an output folder's results were computed at.
 
     Parameters
     ----------
     path : str
-        The run folder.
-    session : str
-        Its session, as the session table names it.
-    attributes : dict of str to str
-        Its session's value in each session-table column, and its run name under ``"run name"``.
-        An empty value means the session has none.
+        A session run folder or a group folder.
+
+    Returns
+    -------
+    str
+        ``"Trial"`` for a run folder; for a group, the outermost column its members were averaged within, or
+        ``"Session"`` when they were not.
+    """
+    if not is_group_folder(path):
+        return TRIAL_UNIT
+    with (Path(path) / GROUP_MEMBERS_FILENAME).open() as file:
+        average_within = json.load(file).get("average_within", [])
+    return average_within[0] if average_within else SESSION_UNIT
+
+
+def folder_comparisons(*, path: str, events: list[str], metrics: list[str]) -> dict[tuple, str]:
+    """Find the significance results Step 4 or Group Analysis wrote into an output folder.
+
+    Parameters
+    ----------
+    path : str
+        The output folder.
     events : list of str
-        Its event labels.
-    available_metrics : list of str
+        Its event labels, without the recording site.
+    metrics : list of str
         The metrics it holds PSTH results for.
-    """
-
-    path: str
-    session: str
-    attributes: dict[str, str]
-    events: list[str]
-    available_metrics: list[str]
-
-
-@dataclass(frozen=True)
-class ComparisonSettings:
-    """How the comparisons' confidence intervals are computed.
-
-    Parameters
-    ----------
-    significance_level : float
-        Two-sided alpha.
-    num_resamples : int
-        Bootstrap resamples per interval.
-    filter_window : int
-        Preprocessing moving-average window, in samples, which sets the shortest significant stretch kept.
-    """
-
-    significance_level: float
-    num_resamples: int
-    filter_window: int
-
-
-def unit_options(*, runs: list[ComparisonRun], excluded: str | None = None) -> list[str]:
-    """Return the units of analysis the runs can be compared at.
-
-    Parameters
-    ----------
-    runs : list of ComparisonRun
-        The runs a comparison draws from.
-    excluded : str, optional
-        A column that may not be the unit, such as the one separating the two sides.
 
     Returns
     -------
-    list of str
-        ``"Trial"``, then ``"Session"`` when the runs come from more than one session, then every
-        session-table column each run has a value in.
+    dict
+        For each result, ``(metric, event_a, event_b)``, where the events carry their recording site and
+        ``event_b`` is None for a test against baseline, mapped to the result's name.
     """
-    options = [TRIAL_UNIT]
-    if len({run.session for run in runs}) > 1:
-        options.append(SESSION_UNIT)
-        columns = [column for column in runs[0].attributes if column not in (RUN_NAME_COLUMN, excluded)]
-        options.extend(column for column in columns if all(run.attributes.get(column) for run in runs))
-    return options
+    results_folder = Path(path) / PSTH_SIGNIFICANCE_DIRNAME
+    if not results_folder.is_dir():
+        return {}
+    pairs = [(event, None) for event in events] + list(permutations(events, 2))
+    found = {}
+    for metric in metrics:
+        for site in recording_sites_for_output_directory(path):
+            for event_a, event_b in pairs:
+                name = comparison_name(
+                    event_a=event_a, event_b=event_b, recording_site=site, basename=f"{metric}_{site}"
+                )
+                if (results_folder / f"{PSTH_SIGNIFICANCE_PREFIX}{name}.h5").exists():
+                    found[(metric, f"{event_a}_{site}", None if event_b is None else f"{event_b}_{site}")] = name
+    return found
 
 
-def default_unit(options: list[str]) -> str:
-    """Return the unit a card starts on: the session when offered, else the trial."""
-    return SESSION_UNIT if SESSION_UNIT in options else TRIAL_UNIT
-
-
-def split_columns(runs: list[ComparisonRun]) -> list[str]:
-    """Return the columns that separate the runs into at least two sets.
+def group_comparison_results(comparison_folder: str) -> dict[tuple[str, str], str]:
+    """Find the results a group comparison folder holds.
 
     Parameters
     ----------
-    runs : list of ComparisonRun
-        The selected runs.
+    comparison_folder : str
+        A group comparison folder, ``groups/<column>/<a>_vs_<b>_comparison``.
 
     Returns
     -------
-    list of str
-        Session-table columns, and ``"run name"``, holding at least two different values among the runs,
-        those with the fewest values first.
+    dict
+        ``(metric, event)``, the event carrying its recording site, mapped to the result's name.
     """
-    columns = list(runs[0].attributes) if runs else []
-    counts = {column: len({run.attributes[column] for run in runs} - {""}) for column in columns}
-    return sorted((column for column in columns if counts[column] >= 2), key=lambda column: counts[column])
+    found = {}
+    for path in sorted(Path(comparison_folder).glob(f"{PSTH_SIGNIFICANCE_PREFIX}*.h5")):
+        name = path.name[len(PSTH_SIGNIFICANCE_PREFIX) : -len(".h5")]
+        site = name.rsplit("_", 1)[-1]
+        for metric in PSTH_METRICS:
+            suffix = f"_{metric}_{site}"
+            if name.endswith(suffix):
+                found[(metric, name[: -len(suffix)])] = name
+    return found
 
 
-def comparison_facts(*, comparison: str, unit: str, n: str, design: str | None, sessions: int) -> str:
+def comparison_facts(*, comparison: str, n: str, design: str | None) -> str:
     """Lay out what a comparison compares, how many units entered and its design, side by side.
 
     Parameters
     ----------
     comparison : str
         What is compared, such as ``drug − saline``.
-    unit : str
-        The unit of analysis, which decides whether the warning line shows.
     n : str
         How many units entered, such as ``10`` or ``50 and 40``.
     design : str or None
-        ``"Paired"`` or ``"Unpaired"``, or None for a single side.
-    sessions : int
-        Sessions the units come from. Trial units from more than one session add a warning line.
+        How the two sides were compared, such as ``"Paired"``, or None for a single side.
 
     Returns
     -------
     str
-        HTML: one labeled value per fact, then the warning when there is one.
+        HTML: one labeled value per fact.
     """
     facts = [("Comparison", comparison), ("n", n)]
     if design is not None:
@@ -164,112 +156,51 @@ def comparison_facts(*, comparison: str, unit: str, n: str, design: str | None, 
         f"<div><div style='{_FACT_LABEL_STYLE}'>{label}</div><div style='{_FACT_VALUE_STYLE}'>{value}</div></div>"
         for label, value in facts
     )
-    warning = ""
-    if unit == TRIAL_UNIT and sessions > 1:
-        warning = (
-            f"<div style='{_WARNING_STYLE}'>Trials from {sessions} sessions are pooled as independent samples, "
-            "though trials from the same session are not independent.</div>"
-        )
-    return f"<div style='display: flex; gap: 32px; flex-wrap: wrap;'>{cells}</div>{warning}"
-
-
-class PsthTrials:
-    """The selected runs' PSTH trials, read from disk once each.
-
-    Parameters
-    ----------
-    runs : list of ComparisonRun
-        The selected runs holding PSTH results.
-    """
-
-    def __init__(self, runs: list[ComparisonRun]) -> None:
-        self.runs = runs
-        self._paths: dict[str, dict[str, dict[str, Path]]] = {}
-        for metric in PSTH_METRICS:
-            paths: dict[str, dict[str, Path]] = {}
-            for run in runs:
-                if metric not in run.available_metrics:
-                    continue
-                for event in run.events:
-                    for site in recording_sites_for_output_directory(run.path):
-                        path = Path(run.path) / f"{event}_{site}_{metric}_{site}.h5"
-                        if path.exists():
-                            paths.setdefault(f"{event}_{site}", {})[run.path] = path
-            if paths:
-                self._paths[metric] = paths
-        self._trials: dict[Path, pd.DataFrame] = {}
-        self._timestamps: dict[Path, np.ndarray] = {}
-
-    @property
-    def metrics(self) -> list[str]:
-        """The metrics some run holds PSTH results for."""
-        return list(self._paths)
-
-    def events(self, metric: str) -> list[str]:
-        """The ``<event>_<recording site>`` labels some run holds a PSTH of, in the order first found."""
-        return list(self._paths[metric])
-
-    def runs_with(self, *, metric: str, event: str) -> list[ComparisonRun]:
-        """The runs holding a PSTH of ``event``."""
-        paths = self._paths[metric].get(event, {})
-        return [run for run in self.runs if run.path in paths]
-
-    def trials(self, *, metric: str, event: str, run: ComparisonRun) -> pd.DataFrame:
-        """One run's trials of an event, one column per trial, one row per timepoint."""
-        path = self._paths[metric][event][run.path]
-        if path not in self._trials:
-            psth = pd.read_hdf(path, key="df", mode="r")
-            self._trials[path] = psth[psth_sample_columns(psth)].astype(float)
-            self._timestamps[path] = psth["timestamps"].to_numpy(dtype=float)
-        return self._trials[path]
-
-    def timestamps(self, *, metric: str, event: str, run: ComparisonRun) -> np.ndarray:
-        """The PSTH time axis of one run's event."""
-        self.trials(metric=metric, event=event, run=run)
-        return self._timestamps[self._paths[metric][event][run.path]]
-
-    def units(self, *, metric: str, event: str, runs: list[ComparisonRun], unit: str) -> pd.DataFrame:
-        """One side's units: ``runs``' trials of ``event`` collapsed to one column per unit."""
-        if unit == TRIAL_UNIT:
-            unit_by_run = None
-        elif unit == SESSION_UNIT:
-            unit_by_run = {run.path: run.session for run in runs}
-        else:
-            unit_by_run = {run.path: run.attributes[unit] for run in runs}
-        return side_units(
-            trials_by_run={run.path: self.trials(metric=metric, event=event, run=run) for run in runs},
-            session_by_run={run.path: run.session for run in runs},
-            unit_by_run=unit_by_run,
-            event=event,
-        )
+    return f"<div style='display: flex; gap: 32px; flex-wrap: wrap;'>{cells}</div>"
 
 
 class PsthComparisonsView:
-    """The PSTH Comparisons tab over the selected runs.
+    """The PSTH Comparisons tab over the computed comparisons.
 
     Parameters
     ----------
-    runs : list of ComparisonRun
-        The selected session runs holding PSTH results.
-    settings : ComparisonSettings
-        How the confidence intervals are computed.
+    output_folders : list of OutputFolder
+        The selected session runs and groups. Those holding significance results feed the first two cards.
+    comparison_folders : list of str
+        The group comparison folders Group Analysis wrote, which feed the third card.
     """
 
-    def __init__(self, *, runs: list[ComparisonRun], settings: ComparisonSettings) -> None:
-        self.data = PsthTrials(runs)
-        self.settings = settings
-        self._results: dict[tuple, pd.DataFrame] = {}
-        metrics = self.data.metrics
-        self.metric_select = pn.widgets.Select(
-            options={METRIC_LABELS[metric]: metric for metric in metrics},
-            value=metrics[0],
-            width=140,
-            margin=CONTROL_MARGIN,
-        )
+    def __init__(self, *, output_folders: list["OutputFolder"], comparison_folders: list[str]) -> None:
+        self.folders: dict[str, tuple[str, dict[tuple, str]]] = {}
+        for output_folder in output_folders:
+            results = folder_comparisons(
+                path=output_folder.path, events=output_folder.events, metrics=output_folder.available_metrics
+            )
+            if results:
+                self.folders[output_folder.path] = (output_folder.label, results)
+        self.group_comparisons = {}
+        for comparison_folder in comparison_folders:
+            results = group_comparison_results(comparison_folder)
+            if results:
+                self.group_comparisons[comparison_folder] = results
+        self.metric_select = pn.widgets.Select(width=140, margin=CONTROL_MARGIN)
+        if self.is_empty:
+            return
+
+        found = {key[0] for _, results in self.folders.values() for key in results}
+        found |= {key[0] for results in self.group_comparisons.values() for key in results}
+        metrics = [metric for metric in PSTH_METRICS if metric in found]
+        self.metric_select.options = {METRIC_LABELS[metric]: metric for metric in metrics}
+        self.metric_select.value = metrics[0]
         self.baseline_card = _BaselineCard(view=self)
         self.events_card = _EventsCard(view=self)
-        self.sets_card = _SessionSetsCard(view=self)
+        self.groups_card = _GroupsCard(view=self)
         self.metric_select.param.watch(lambda event: self._on_metric_change(), "value")
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether no comparison was computed, so there is nothing to show."""
+        return not self.folders and not self.group_comparisons
 
     @property
     def metric(self) -> str:
@@ -277,62 +208,9 @@ class PsthComparisonsView:
         return self.metric_select.value
 
     def _on_metric_change(self) -> None:
-        for card in (self.baseline_card, self.events_card, self.sets_card):
-            card.refresh_events()
-
-    def _bootstrap_arguments(self) -> dict[str, object]:
-        return {
-            "minimum_consecutive_samples": minimum_consecutive_samples_for(filter_window=self.settings.filter_window),
-            "significance_level": self.settings.significance_level,
-            "num_resamples": self.settings.num_resamples,
-            "rng": np.random.default_rng(BOOTSTRAP_SEED),
-        }
-
-    def against_baseline(self, *, event: str, runs: list[ComparisonRun], unit: str) -> pd.DataFrame | int:
-        """Test an event against baseline, or return the number of units when there are too few."""
-        key = ("baseline", self.metric, event, tuple(run.path for run in runs), unit)
-        if key not in self._results:
-            units = self.data.units(metric=self.metric, event=event, runs=runs, unit=unit)
-            if units.shape[1] < MINIMUM_SAMPLES:
-                return units.shape[1]
-            self._results[key] = compare_to_baseline(
-                units=units,
-                timestamps=self.data.timestamps(metric=self.metric, event=event, run=runs[0]),
-                **self._bootstrap_arguments(),
-            )
-        return self._results[key]
-
-    def difference(
-        self,
-        *,
-        event_a: str,
-        runs_a: list[ComparisonRun],
-        event_b: str,
-        runs_b: list[ComparisonRun],
-        unit: str,
-    ) -> pd.DataFrame | tuple[int, int]:
-        """Compare two sides, or return each side's number of units when either has too few."""
-        key = (
-            "difference",
-            self.metric,
-            event_a,
-            tuple(run.path for run in runs_a),
-            event_b,
-            tuple(run.path for run in runs_b),
-            unit,
-        )
-        if key not in self._results:
-            units_a = self.data.units(metric=self.metric, event=event_a, runs=runs_a, unit=unit)
-            units_b = self.data.units(metric=self.metric, event=event_b, runs=runs_b, unit=unit)
-            if min(units_a.shape[1], units_b.shape[1]) < MINIMUM_SAMPLES:
-                return units_a.shape[1], units_b.shape[1]
-            self._results[key] = compare_sides(
-                units_a=units_a,
-                units_b=units_b,
-                timestamps=self.data.timestamps(metric=self.metric, event=event_a, run=runs_a[0]),
-                **self._bootstrap_arguments(),
-            )
-        return self._results[key]
+        for card in (self.baseline_card, self.events_card, self.groups_card):
+            if card.card.visible:
+                card.update()
 
     @property
     def widget(self) -> pn.Column:
@@ -345,18 +223,13 @@ class PsthComparisonsView:
             ),
             self.baseline_card.card,
             self.events_card.card,
-            self.sets_card.card,
+            self.groups_card.card,
             sizing_mode="stretch_width",
         )
 
 
-def _too_few(counts: tuple[int, ...]) -> str:
-    found = " and ".join(str(count) for count in counts)
-    return f"<i>A comparison needs at least {MINIMUM_SAMPLES} units on each side; found {found}.</i>"
-
-
 class _Card:
-    """The parts every comparison card has: a caption, its plots, and recomputing when a control changes."""
+    """The parts every comparison card has: a caption, its plots, and a locked unit of analysis."""
 
     title = ""
 
@@ -366,56 +239,61 @@ class _Card:
         self.caption = pn.pane.HTML(sizing_mode="stretch_width", margin=(8, 10, 4, 23))
         self.upper_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.lower_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
-        self.unit_select = pn.widgets.Select(width=160, margin=CONTROL_MARGIN)
+        self.unit_select = pn.widgets.Select(width=160, margin=CONTROL_MARGIN, disabled=True)
         self._updating = False
 
-    def _watch(self, *widgets: pn.widgets.Widget) -> None:
-        for widget in widgets:
-            widget.param.watch(lambda event: self.update(), "value")
-
-    def _set_options(self, select: pn.widgets.Select, options: list[str], preferred: str | None = None) -> None:
-        value = select.value if select.value in options else (preferred if preferred in options else None)
+    def _set_options(self, select: pn.widgets.Select, options: list[str]) -> None:
+        value = select.value if select.value in options else (options[0] if options else None)
         select.options = options
-        select.value = value if value is not None else (options[0] if options else None)
+        select.value = value
 
-    def _set_units(self, options: list[str]) -> None:
-        self._set_options(self.unit_select, options, preferred=default_unit(options))
-        self.unit_select.disabled = len(options) == 1
+    def _show_unit(self, unit: str) -> None:
+        self.unit_select.options = [unit]
+        self.unit_select.value = unit
 
     def update(self) -> None:
         if self._updating:
             return
+        # Choosing a folder, group or event changes what the controls after it can offer.
         self._updating = True
-        self.card.loading = True
-        self._render()
-        self.card.loading = False
+        self._refresh_choices()
         self._updating = False
+        self._render()
 
     def _show_message(self, message: str) -> None:
         self.caption.object = message
         self.upper_pane.visible = False
         self.lower_pane.visible = False
 
-    def _show_difference(self, *, result: pd.DataFrame, name_a: str, name_b: str, sessions: int) -> None:
+    def _show_difference(
+        self,
+        *,
+        result: pd.DataFrame,
+        means: dict[str, np.ndarray],
+        errors: dict[str, np.ndarray],
+        name_a: str,
+        name_b: str,
+    ) -> None:
         paired = bool(result["paired"].iloc[0])
         n_a, n_b = int(result["n"].iloc[0]), int(result["n_b"].iloc[0])
+        tested = bool(np.isfinite(result["ci_lower"].to_numpy()).any())
+        design = "Paired" if paired else "Unpaired"
         self.caption.object = comparison_facts(
             comparison=f"{name_a} − {name_b}",
-            unit=self.unit_select.value,
             n=f"{n_a} in both" if paired else f"{n_a} and {n_b}",
-            design="Paired" if paired else "Unpaired",
-            sessions=sessions,
+            design=design if tested else f"{design}, not tested",
         )
         metric = METRIC_LABELS[self.view.metric]
         timestamps = result["timestamps"].to_numpy()
+        significance_level = float(result["alpha"].iloc[0])
         self.upper_pane.object = build_group_overlay(
             timestamps=timestamps,
-            means={name_a: result["mean_a"].to_numpy(), name_b: result["mean_b"].to_numpy()},
-            errors={name_a: result["err_a"].to_numpy(), name_b: result["err_b"].to_numpy()},
+            means=means,
+            errors=errors,
             value_label=metric,
             title="Mean ± Standard Error",
             significant=result["significant"].to_numpy(),
-            significance_level=float(result["alpha"].iloc[0]),
+            significance_level=significance_level,
         )
         self.lower_pane.object = build_significance_panel(
             timestamps=timestamps,
@@ -425,22 +303,25 @@ class _Card:
             significant=result["significant"].to_numpy(),
             value_label=f"Difference in {metric}",
             estimate_label=f"{name_a} − {name_b}",
-            significance_level=float(result["alpha"].iloc[0]),
+            significance_level=significance_level,
             title=f"Difference: {name_a} − {name_b}",
         )
         self.upper_pane.visible = True
-        self.lower_pane.visible = True
+        self.lower_pane.visible = tested
 
     def fields(self) -> list[pn.viewable.Viewable]:
         raise NotImplementedError
 
-    def refresh_events(self) -> None:
+    def _controls(self) -> list[pn.widgets.Widget]:
+        raise NotImplementedError
+
+    def _refresh_choices(self) -> None:
         raise NotImplementedError
 
     def _render(self) -> None:
         raise NotImplementedError
 
-    def _build_card(self) -> None:
+    def _build_card(self, *, visible: bool) -> None:
         self.card = plot_card(
             title=self.title,
             note="",
@@ -454,51 +335,73 @@ class _Card:
             ],
             body=[self.caption, self.upper_pane, self.lower_pane],
         )
-        self.refresh_events()
-        self._watch(*[widget for widget in self._controls()], self.unit_select)
+        self.card.visible = visible
+        if visible:
+            self.update()
+            for widget in self._controls():
+                widget.param.watch(lambda event: self.update(), "value")
 
-    def _controls(self) -> list[pn.widgets.Widget]:
-        raise NotImplementedError
+
+class _FolderCard(_Card):
+    """A card over the significance results inside one output folder at a time."""
+
+    def __init__(self, *, view: PsthComparisonsView, between_events: bool) -> None:
+        super().__init__(view=view)
+        self.between_events = between_events
+        labels = {
+            label: path
+            for path, (label, results) in view.folders.items()
+            if any((key[2] is not None) == between_events for key in results)
+        }
+        self.folder_select = pn.widgets.Select(
+            options=labels,
+            width=run_folder_width(labels=list(labels)) if labels else 160,
+            margin=CONTROL_MARGIN,
+        )
+
+    @property
+    def folder(self) -> str:
+        return self.folder_select.value
+
+    def _results(self) -> dict[tuple, str]:
+        """The chosen folder's results of this card's kind for the chosen metric."""
+        _, results = self.view.folders[self.folder]
+        return {
+            key: name
+            for key, name in results.items()
+            if key[0] == self.view.metric and (key[2] is not None) == self.between_events
+        }
+
+    def _read(self, name: str) -> pd.DataFrame:
+        return read_psth_significance_from_hdf5(filepath=Path(self.folder) / PSTH_SIGNIFICANCE_DIRNAME, name=name)
 
 
-class _BaselineCard(_Card):
+class _BaselineCard(_FolderCard):
     title = "Event vs Baseline"
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
-        super().__init__(view=view)
+        super().__init__(view=view, between_events=False)
         self.event_select = pn.widgets.Select(width=260, margin=CONTROL_MARGIN)
-        self._build_card()
+        self._build_card(visible=bool(self.folder_select.options))
 
     def fields(self) -> list[pn.viewable.Viewable]:
-        return [toolbar_field("Event", self.event_select)]
+        return [toolbar_field("Output Folder", self.folder_select), toolbar_field("Event", self.event_select)]
 
     def _controls(self) -> list[pn.widgets.Widget]:
-        return [self.event_select]
+        return [self.folder_select, self.event_select]
 
-    def refresh_events(self) -> None:
-        self._updating = True
-        self._set_options(self.event_select, self.view.data.events(self.view.metric))
-        self._set_units(
-            unit_options(runs=self.view.data.runs_with(metric=self.view.metric, event=self.event_select.value))
-        )
-        self._updating = False
-        self.update()
+    def _refresh_choices(self) -> None:
+        self._set_options(self.event_select, [key[1] for key in self._results()])
+        self._show_unit(folder_unit(self.folder))
 
     def _render(self) -> None:
         event = self.event_select.value
-        runs = self.view.data.runs_with(metric=self.view.metric, event=event)
-        self._set_units_silently(unit_options(runs=runs))
-        unit = self.unit_select.value
-        result = self.view.against_baseline(event=event, runs=runs, unit=unit)
-        if isinstance(result, int):
-            self._show_message(_too_few((result,)))
+        if event is None:
+            self._show_message("<i>This folder holds no test against baseline for this metric.</i>")
             return
+        result = self._read(self._results()[(self.view.metric, event, None)])
         self.caption.object = comparison_facts(
-            comparison=f"{event} vs zero",
-            unit=unit,
-            n=str(int(result["n"].iloc[0])),
-            design=None,
-            sessions=len({run.session for run in runs}),
+            comparison=f"{event} vs zero", n=str(int(result["n"].iloc[0])), design=None
         )
         self.upper_pane.object = build_significance_panel(
             timestamps=result["timestamps"].to_numpy(),
@@ -514,154 +417,113 @@ class _BaselineCard(_Card):
         self.upper_pane.visible = True
         self.lower_pane.visible = False
 
-    def _set_units_silently(self, options: list[str]) -> None:
-        if list(self.unit_select.options) != options:
-            self._set_units(options)
 
-
-class _EventsCard(_Card):
+class _EventsCard(_FolderCard):
     title = "Event A vs Event B"
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
-        super().__init__(view=view)
+        super().__init__(view=view, between_events=True)
         self.event_a_select = pn.widgets.Select(width=260, margin=CONTROL_MARGIN)
         self.event_b_select = pn.widgets.Select(width=260, margin=CONTROL_MARGIN)
-        self._build_card()
+        self._build_card(visible=bool(self.folder_select.options))
 
     def fields(self) -> list[pn.viewable.Viewable]:
-        return [toolbar_field("Event A", self.event_a_select), toolbar_field("Event B", self.event_b_select)]
+        return [
+            toolbar_field("Output Folder", self.folder_select),
+            toolbar_field("Event A", self.event_a_select),
+            toolbar_field("Event B", self.event_b_select),
+        ]
 
     def _controls(self) -> list[pn.widgets.Widget]:
-        return [self.event_a_select, self.event_b_select]
+        return [self.folder_select, self.event_a_select, self.event_b_select]
 
-    def _runs(self) -> list[ComparisonRun]:
-        runs_b = {
-            run.path for run in self.view.data.runs_with(metric=self.view.metric, event=self.event_b_select.value)
-        }
-        runs_a = self.view.data.runs_with(metric=self.view.metric, event=self.event_a_select.value)
-        return [run for run in runs_a if run.path in runs_b]
-
-    def refresh_events(self) -> None:
-        events = self.view.data.events(self.view.metric)
-        self.card.visible = len(events) >= 2
-        if not self.card.visible:
-            return
-        self._updating = True
-        self._set_options(self.event_a_select, events)
-        # Start on another event at the same recording site, the usual contrast.
-        site = self.event_a_select.value.rsplit("_", 1)[-1]
-        same_site = [event for event in events if event != self.event_a_select.value and event.endswith(f"_{site}")]
-        self._set_options(self.event_b_select, events, preferred=(same_site or events[1:])[0])
-        self._set_units(unit_options(runs=self._runs()))
-        self._updating = False
-        self.update()
+    def _refresh_choices(self) -> None:
+        results = self._results()
+        self._set_options(self.event_a_select, list(dict.fromkeys(key[1] for key in results)))
+        self._set_options(self.event_b_select, [key[2] for key in results if key[1] == self.event_a_select.value])
+        self._show_unit(folder_unit(self.folder))
 
     def _render(self) -> None:
         event_a, event_b = self.event_a_select.value, self.event_b_select.value
-        if event_a == event_b:
-            self._show_message("<i>Choose two different events.</i>")
+        if event_a is None:
+            self._show_message("<i>This folder holds no comparison between events for this metric.</i>")
             return
-        runs = self._runs()
-        if not runs:
-            self._show_message("<i>No selected session recorded both events.</i>")
-            return
-        options = unit_options(runs=runs)
-        if list(self.unit_select.options) != options:
-            self._set_units(options)
-        result = self.view.difference(
-            event_a=event_a, runs_a=runs, event_b=event_b, runs_b=runs, unit=self.unit_select.value
-        )
-        if isinstance(result, tuple):
-            self._show_message(_too_few(result))
-            return
+        result = self._read(self._results()[(self.view.metric, event_a, event_b)])
+        site = event_a.rsplit("_", 1)[-1]
+        psths = {event: read_Df(self.folder, event, f"{self.view.metric}_{site}") for event in (event_a, event_b)}
         self._show_difference(
-            result=result, name_a=event_a, name_b=event_b, sessions=len({run.session for run in runs})
+            result=result,
+            means={event: psth["mean"].to_numpy() for event, psth in psths.items()},
+            errors={event: psth["err"].to_numpy() for event, psth in psths.items()},
+            name_a=event_a,
+            name_b=event_b,
         )
 
 
-class _SessionSetsCard(_Card):
+class _GroupsCard(_Card):
     title = "Group A vs Group B"
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         super().__init__(view=view)
+        # Each comparison folder as (group-by column, group A's name, group B's name, group A's folder).
+        self.comparisons = {}
+        for folder in view.group_comparisons:
+            manifest = read_comparison_manifest(comparison_folder=folder)
+            self.comparisons[folder] = (
+                Path(folder).parent.name,
+                parse_group_name(manifest["group_a"]),
+                parse_group_name(manifest["group_b"]),
+                manifest["group_a"],
+            )
         self.column_select = pn.widgets.Select(width=180, margin=CONTROL_MARGIN)
-        self.value_a_select = pn.widgets.Select(width=180, margin=CONTROL_MARGIN)
-        self.value_b_select = pn.widgets.Select(width=180, margin=CONTROL_MARGIN)
+        self.group_a_select = pn.widgets.Select(width=180, margin=CONTROL_MARGIN)
+        self.group_b_select = pn.widgets.Select(width=180, margin=CONTROL_MARGIN)
         self.event_select = pn.widgets.Select(width=260, margin=CONTROL_MARGIN)
-        self._build_card()
+        self._build_card(visible=bool(self.comparisons))
 
     def fields(self) -> list[pn.viewable.Viewable]:
         return [
             toolbar_field("Group By", self.column_select),
-            toolbar_field("Group A", self.value_a_select),
-            toolbar_field("Group B", self.value_b_select),
+            toolbar_field("Group A", self.group_a_select),
+            toolbar_field("Group B", self.group_b_select),
             toolbar_field("Event", self.event_select),
         ]
 
     def _controls(self) -> list[pn.widgets.Widget]:
-        return [self.column_select, self.value_a_select, self.value_b_select, self.event_select]
+        return [self.column_select, self.group_a_select, self.group_b_select, self.event_select]
 
-    def _event_runs(self) -> list[ComparisonRun]:
-        return self.view.data.runs_with(metric=self.view.metric, event=self.event_select.value)
+    def _folder(self) -> str:
+        chosen = (self.column_select.value, self.group_a_select.value, self.group_b_select.value)
+        (folder,) = [folder for folder, described in self.comparisons.items() if described[:3] == chosen]
+        return folder
 
-    def _refresh_values(self) -> None:
-        column = self.column_select.value
-        values = sorted({run.attributes[column] for run in self._event_runs()} - {""})
-        self._set_options(self.value_a_select, values)
-        self._set_options(self.value_b_select, values, preferred=values[1] if len(values) > 1 else None)
-
-    def _sides(self) -> tuple[list[ComparisonRun], list[ComparisonRun]]:
-        column = self.column_select.value
-        runs = self._event_runs()
-        side_a = [run for run in runs if run.attributes[column] == self.value_a_select.value]
-        side_b = [run for run in runs if run.attributes[column] == self.value_b_select.value]
-        return side_a, side_b
-
-    def refresh_events(self) -> None:
-        events = self.view.data.events(self.view.metric)
-        self._updating = True
-        self._set_options(self.event_select, events)
-        columns = split_columns(self._event_runs())
-        self.card.visible = bool(columns)
-        if not columns:
-            self._updating = False
-            return
-        self._set_options(self.column_select, columns)
-        self._refresh_values()
-        side_a, side_b = self._sides()
-        self._set_units(unit_options(runs=side_a + side_b, excluded=self.column_select.value))
-        self._updating = False
-        self.update()
-
-    def update(self) -> None:
-        if self._updating:
-            return
-        # A new column or event changes which values and units there are to choose from.
-        self._updating = True
-        self._refresh_values()
-        side_a, side_b = self._sides()
-        options = unit_options(runs=side_a + side_b, excluded=self.column_select.value)
-        if list(self.unit_select.options) != options:
-            self._set_units(options)
-        self._updating = False
-        super().update()
+    def _refresh_choices(self) -> None:
+        described = list(self.comparisons.values())
+        self._set_options(self.column_select, list(dict.fromkeys(column for column, *_ in described)))
+        in_column = [entry for entry in described if entry[0] == self.column_select.value]
+        self._set_options(self.group_a_select, list(dict.fromkeys(entry[1] for entry in in_column)))
+        self._set_options(
+            self.group_b_select, [entry[2] for entry in in_column if entry[1] == self.group_a_select.value]
+        )
+        folder = self._folder()
+        results = self.view.group_comparisons[folder]
+        self._set_options(self.event_select, [event for metric, event in results if metric == self.view.metric])
+        self._show_unit(folder_unit(self.comparisons[folder][3]))
 
     def _render(self) -> None:
-        value_a, value_b = self.value_a_select.value, self.value_b_select.value
-        if value_a == value_b:
-            self._show_message("<i>Choose two different groups.</i>")
-            return
-        side_a, side_b = self._sides()
+        folder = self._folder()
         event = self.event_select.value
-        result = self.view.difference(
-            event_a=event, runs_a=side_a, event_b=event, runs_b=side_b, unit=self.unit_select.value
-        )
-        if isinstance(result, tuple):
-            self._show_message(_too_few(result))
+        if event is None:
+            self._show_message("<i>This comparison holds no result for this metric.</i>")
             return
+        result = read_psth_significance_from_hdf5(
+            filepath=folder, name=self.view.group_comparisons[folder][(self.view.metric, event)]
+        )
+        name_a, name_b = self.group_a_select.value, self.group_b_select.value
         self._show_difference(
             result=result,
-            name_a=value_a,
-            name_b=value_b,
-            sessions=len({run.session for run in side_a + side_b}),
+            means={name_a: result["mean_a"].to_numpy(), name_b: result["mean_b"].to_numpy()},
+            errors={name_a: result["err_a"].to_numpy(), name_b: result["err_b"].to_numpy()},
+            name_a=name_a,
+            name_b=name_b,
         )

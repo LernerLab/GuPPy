@@ -1,7 +1,11 @@
+from pathlib import Path
+
+import pandas as pd
 import panel as pn
 import pytest
 
-from guppy.frontend.psth_comparisons_view import ComparisonRun, ComparisonSettings
+from guppy.analysis.io_utils import PSTH_SIGNIFICANCE_DIRNAME
+from guppy.analysis.standard_io import write_psth_significance_to_hdf5
 from guppy.frontend.visualization_page import OutputFolder, VisualizationPage
 
 DASHBOARD_TABS = ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates"]
@@ -84,30 +88,31 @@ class TestVisualizationPage:
         (new_select,) = folder_selects(tab(page, "PSTH"), output_folders)
         assert new_select.value == output_folders[1].path
 
-    def test_without_comparison_runs_only_the_dashboards_own_tabs_show(self, page):
+    def test_without_computed_comparisons_only_the_dashboards_own_tabs_show(self, page):
         assert page.dashboard.tab_names == DASHBOARD_TABS
 
     def test_the_psth_comparisons_tab_follows_the_dashboards_own(self, output_folders, panel_extension):
-        comparison_runs = [
-            ComparisonRun(
-                path=output_folder.path,
-                session=output_folder.label,
-                attributes={"run name": "1"},
-                events=output_folder.events,
-                available_metrics=output_folder.available_metrics,
-            )
-            for output_folder in output_folders
-        ]
-        page = VisualizationPage(
-            output_folders=output_folders,
-            x_min=-1.0,
-            x_max=1.0,
-            comparison_runs=comparison_runs,
-            comparison_settings=ComparisonSettings(significance_level=0.05, num_resamples=100, filter_window=1),
+        results = Path(output_folders[0].path) / PSTH_SIGNIFICANCE_DIRNAME
+        results.mkdir()
+        write_psth_significance_to_hdf5(
+            filepath=results,
+            significance=pd.DataFrame(
+                {
+                    "timestamps": [-1.0, 0.0, 1.0],
+                    "estimate": [0.0, 1.0, 2.0],
+                    "ci_lower": [-1.0, 0.5, 1.5],
+                    "ci_upper": [1.0, 1.5, 2.5],
+                    "significant": [0, 0, 0],
+                    "alpha": 0.05,
+                    "n": 2,
+                }
+            ),
+            name="reward_dms_z_score_dms",
         )
 
+        page = VisualizationPage(output_folders=output_folders, x_min=-1.0, x_max=1.0)
+
         assert page.dashboard.tab_names == [*DASHBOARD_TABS, "PSTH Comparisons"]
-        assert folder_selects(tab(page, "PSTH Comparisons"), output_folders) == []
 
     def test_choosing_a_folder_shows_its_dashboard(self, page, output_folders):
         page.choose_folder(path=output_folders[1].path)

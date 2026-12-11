@@ -1,18 +1,23 @@
+import json
 import re
 
 import numpy as np
+import pandas as pd
 import pytest
 
+from guppy.analysis.io_utils import PSTH_SIGNIFICANCE_DIRNAME
+from guppy.analysis.standard_io import write_psth_significance_to_hdf5
 from guppy.frontend.psth_comparisons_view import (
-    ComparisonRun,
-    ComparisonSettings,
     PsthComparisonsView,
     comparison_facts,
-    split_columns,
-    unit_options,
+    folder_comparisons,
+    folder_unit,
+    group_comparison_results,
 )
+from guppy.frontend.visualization_page import OutputFolder
+from guppy.utils.group_comparisons import write_comparison_manifest
 
-SUBJECT_BASELINES = {"s1": 1.0, "s2": 2.0, "s3": 4.0}
+TIMESTAMPS = [-1.0, 0.0, 1.0]
 
 
 def facts(html: str) -> dict[str, str]:
@@ -20,122 +25,188 @@ def facts(html: str) -> dict[str, str]:
     return dict(re.findall(r"<div style='[^']*'>([^<]+)</div><div style='[^']*'>([^<]+)</div>", html))
 
 
-def comparison_run(*, path: str, session: str, attributes: dict[str, str]) -> ComparisonRun:
-    return ComparisonRun(
-        path=path, session=session, attributes=attributes, events=["reward", "cue"], available_metrics=["z_score"]
+def significance(*, n: int, n_b: int | None = None, paired: int | None = None, **columns) -> pd.DataFrame:
+    """A significance table over ``TIMESTAMPS``, significant at the last timepoint."""
+    table = pd.DataFrame(
+        {
+            "timestamps": TIMESTAMPS,
+            **columns,
+            "estimate": [0.0, 0.5, 1.0],
+            "ci_lower": [-1.0, -0.5, 0.5],
+            "ci_upper": [1.0, 1.5, 1.5],
+            "significant": [0, 0, 1],
+            "alpha": 0.05,
+            "n": n,
+        }
     )
+    if n_b is not None:
+        table["n_b"] = n_b
+        table["paired"] = paired
+    return table
+
+
+def write_significance(folder, name: str, table: pd.DataFrame) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    write_psth_significance_to_hdf5(filepath=folder, significance=table, name=name)
 
 
 @pytest.fixture
-def runs(make_psth_output_folder):
-    """Three subjects, each with a saline session and a drug session whose response is 1 larger."""
-    runs = []
-    for subject, baseline in SUBJECT_BASELINES.items():
-        for treatment, offset in (("saline", 0.0), ("drug", 1.0)):
-            session = f"{subject}/{treatment}"
-            value = baseline + offset
-            folder = make_psth_output_folder(f"{session}/output_1", events=["reward", "cue"], mean=[value] * 3)
-            runs.append(
-                comparison_run(
-                    path=str(folder),
-                    session=session,
-                    attributes={"subject": subject, "treatment": treatment, "note": "", "run name": "1"},
-                )
-            )
-    return runs
+def run_folder(make_psth_output_folder):
+    """A session run whose reward response was tested against baseline and against its cue response."""
+    folder = make_psth_output_folder("mouse_01/output_1", events=["reward", "cue"], mean=[0.0, 1.0, 2.0])
+    results = folder / PSTH_SIGNIFICANCE_DIRNAME
+    write_significance(results, "reward_dms_z_score_dms", significance(n=40))
+    write_significance(results, "reward_vs_cue_dms_z_score_dms", significance(n=40, n_b=35, paired=0))
+    return folder
 
 
 @pytest.fixture
-def view(runs, panel_extension):
-    return PsthComparisonsView(
-        runs=runs, settings=ComparisonSettings(significance_level=0.05, num_resamples=200, filter_window=1)
+def group_folders(make_psth_output_folder):
+    """Drug and saline groups of subjects, each tested against baseline, and their comparison."""
+    folders = {}
+    for name in ("drug", "saline"):
+        folder = make_psth_output_folder(f"groups/treatment/{name}_group", events=["reward"], mean=[0.0, 1.0, 2.0])
+        (folder / "group_members.json").write_text(
+            json.dumps({"member_run_folders": [], "average_within": ["subject"], "member_attributes": {}})
+        )
+        write_significance(folder / PSTH_SIGNIFICANCE_DIRNAME, "reward_dms_z_score_dms", significance(n=5))
+        folders[name] = folder
+    comparison = folders["drug"].parent / "drug_vs_saline_comparison"
+    comparison.mkdir()
+    write_comparison_manifest(
+        comparison_folder=str(comparison), group_folder_a=str(folders["drug"]), group_folder_b=str(folders["saline"])
     )
+    write_significance(
+        comparison,
+        "reward_dms_z_score_dms",
+        significance(n=5, n_b=5, paired=1, mean_a=[1.0, 2.0, 3.0], err_a=0.1, mean_b=[0.0, 1.0, 2.0], err_b=0.1),
+    )
+    folders["comparison"] = comparison
+    return folders
 
 
-class TestUnitOptions:
-    def test_one_session_offers_only_the_trial(self, runs):
-        assert unit_options(runs=runs[:1]) == ["Trial"]
-
-    def test_many_sessions_offer_every_filled_column(self, runs):
-        # "note" is empty and "run name" names an analysis, so neither is offered.
-        assert unit_options(runs=runs) == ["Trial", "Session", "subject", "treatment"]
-
-    def test_an_excluded_column_is_not_offered(self, runs):
-        assert unit_options(runs=runs, excluded="treatment") == ["Trial", "Session", "subject"]
+@pytest.fixture
+def output_folders(run_folder, group_folders):
+    return [
+        OutputFolder(path=str(run_folder), label="mouse_01", events=["reward", "cue"], available_metrics=["z_score"]),
+        OutputFolder(
+            path=str(group_folders["drug"]), label="drug_group", events=["reward"], available_metrics=["z_score"]
+        ),
+    ]
 
 
-class TestSplitColumns:
-    def test_columns_with_fewest_values_come_first(self, runs):
-        assert split_columns(runs) == ["treatment", "subject"]
+@pytest.fixture
+def view(output_folders, group_folders, panel_extension):
+    return PsthComparisonsView(output_folders=output_folders, comparison_folders=[str(group_folders["comparison"])])
+
+
+class TestFolderUnit:
+    def test_a_run_folders_unit_is_the_trial(self, run_folder):
+        assert folder_unit(str(run_folder)) == "Trial"
+
+    def test_a_groups_unit_is_the_column_it_averaged_within(self, group_folders):
+        assert folder_unit(str(group_folders["drug"])) == "subject"
+
+    def test_a_group_averaged_within_nothing_has_the_session_unit(self, group_folders):
+        (group_folders["drug"] / "group_members.json").write_text(json.dumps({"member_run_folders": []}))
+
+        assert folder_unit(str(group_folders["drug"])) == "Session"
+
+
+class TestFolderComparisons:
+    def test_finds_each_result_by_metric_and_events(self, run_folder):
+        found = folder_comparisons(path=str(run_folder), events=["reward", "cue"], metrics=["z_score"])
+
+        assert found == {
+            ("z_score", "reward_dms", None): "reward_dms_z_score_dms",
+            ("z_score", "reward_dms", "cue_dms"): "reward_vs_cue_dms_z_score_dms",
+        }
+
+    def test_a_folder_without_results_has_none(self, make_psth_output_folder):
+        folder = make_psth_output_folder("mouse_02/output_1", events=["reward"], mean=[0.0, 1.0, 2.0])
+
+        assert folder_comparisons(path=str(folder), events=["reward"], metrics=["z_score"]) == {}
+
+
+class TestGroupComparisonResults:
+    def test_finds_each_result_by_metric_and_event(self, group_folders):
+        assert group_comparison_results(str(group_folders["comparison"])) == {
+            ("z_score", "reward_dms"): "reward_dms_z_score_dms"
+        }
 
 
 class TestComparisonFacts:
-    def test_lists_each_fact_under_its_label(self):
-        html = comparison_facts(
-            comparison="drug − saline", unit="subject", n="10 in both", design="Paired", sessions=100
-        )
-
-        assert facts(html) == {
-            "Comparison": "drug − saline",
-            "n": "10 in both",
-            "Design": "Paired",
-        }
-        assert "pooled" not in html
-
     def test_a_single_side_has_no_design(self):
-        html = comparison_facts(comparison="reward_dms vs zero", unit="Session", n="40", design=None, sessions=40)
-
-        assert facts(html) == {"Comparison": "reward_dms vs zero", "n": "40"}
-
-    def test_trials_from_many_sessions_carry_a_warning(self):
-        html = comparison_facts(comparison="reward_dms vs zero", unit="Trial", n="400", design=None, sessions=40)
-
-        assert "Trials from 40 sessions are pooled as independent samples" in html
-
-    def test_trials_from_one_session_carry_no_warning(self):
-        html = comparison_facts(comparison="reward_dms vs zero", unit="Trial", n="10", design=None, sessions=1)
-
-        assert "pooled" not in html
+        assert facts(comparison_facts(comparison="reward_dms vs zero", n="40", design=None)) == {
+            "Comparison": "reward_dms vs zero",
+            "n": "40",
+        }
 
 
 class TestPsthComparisonsView:
-    def test_cards_start_on_the_session_unit(self, view):
-        assert view.baseline_card.unit_select.value == "Session"
-        assert view.sets_card.unit_select.value == "Session"
-
-    def test_the_events_card_starts_on_two_events_at_one_site(self, view):
-        assert (view.events_card.event_a_select.value, view.events_card.event_b_select.value) == (
-            "reward_dms",
-            "cue_dms",
+    def test_nothing_computed_leaves_it_empty(self, make_psth_output_folder, panel_extension):
+        folder = make_psth_output_folder("mouse_02/output_1", events=["reward"], mean=[0.0, 1.0, 2.0])
+        output_folder = OutputFolder(
+            path=str(folder), label="mouse_02", events=["reward"], available_metrics=["z_score"]
         )
 
-    def test_sessions_split_by_treatment_are_unpaired_at_the_session_unit(self, view):
-        card = view.sets_card
+        assert PsthComparisonsView(output_folders=[output_folder], comparison_folders=[]).is_empty
 
-        assert card.column_select.value == "treatment"
+    def test_the_baseline_card_offers_every_folder_with_a_test(self, view, output_folders):
+        assert view.baseline_card.folder_select.options == {
+            "mouse_01": output_folders[0].path,
+            "drug_group": output_folders[1].path,
+        }
+
+    def test_a_run_folders_baseline_test_is_locked_to_the_trial(self, view):
+        card = view.baseline_card
+
+        assert card.unit_select.value == "Trial"
+        assert card.unit_select.disabled
+        assert facts(card.caption.object) == {"Comparison": "reward_dms vs zero", "n": "40"}
+
+    def test_a_groups_baseline_test_is_locked_to_its_unit(self, view, output_folders):
+        card = view.baseline_card
+
+        card.folder_select.value = output_folders[1].path
+
+        assert card.unit_select.value == "subject"
+        assert facts(card.caption.object)["n"] == "5"
+
+    def test_the_events_card_offers_only_folders_with_a_pair(self, view):
+        card = view.events_card
+
+        assert list(card.folder_select.options) == ["mouse_01"]
+        assert (card.event_a_select.value, card.event_b_select.value) == ("reward_dms", "cue_dms")
         assert facts(card.caption.object) == {
-            "Comparison": "drug − saline",
-            "n": "3 and 3",
+            "Comparison": "reward_dms − cue_dms",
+            "n": "40 and 35",
             "Design": "Unpaired",
         }
 
-    def test_sessions_split_by_treatment_are_paired_at_the_subject_unit(self, view):
-        card = view.sets_card
-        card.value_a_select.value = "drug"
-        card.value_b_select.value = "saline"
+    def test_the_groups_card_reads_the_comparison_group_analysis_wrote(self, view):
+        card = view.groups_card
 
-        card.unit_select.value = "subject"
+        assert (card.column_select.value, card.group_a_select.value, card.group_b_select.value) == (
+            "treatment",
+            "drug",
+            "saline",
+        )
+        assert card.unit_select.value == "subject"
+        assert facts(card.caption.object) == {"Comparison": "drug − saline", "n": "5 in both", "Design": "Paired"}
+        assert card.lower_pane.visible
 
-        assert facts(card.caption.object)["n"] == "3 in both"
-        assert facts(card.caption.object)["Design"] == "Paired"
-        # Every subject's drug response is 1 above its saline response.
-        (result,) = [result for key, result in view._results.items() if key[0] == "difference" and key[-1] == "subject"]
-        np.testing.assert_allclose(result["estimate"], [1.0, 1.0, 1.0])
+    def test_an_untested_group_comparison_shows_no_difference_plot(
+        self, group_folders, output_folders, panel_extension
+    ):
+        untested = significance(n=2, n_b=2, paired=0, mean_a=0.0, err_a=0.1, mean_b=0.0, err_b=0.1)
+        untested[["ci_lower", "ci_upper"]] = np.nan
+        untested["significant"] = 0
+        write_significance(group_folders["comparison"], "reward_dms_z_score_dms", untested)
 
-    def test_too_few_units_show_a_message_and_no_plot(self, view):
-        card = view.baseline_card
+        card = PsthComparisonsView(
+            output_folders=output_folders, comparison_folders=[str(group_folders["comparison"])]
+        ).groups_card
 
-        card.unit_select.value = "treatment"
-
-        assert "needs at least 3 units on each side; found 2" in card.caption.object
-        assert not card.upper_pane.visible
+        assert facts(card.caption.object)["Design"] == "Unpaired, not tested"
+        assert not card.lower_pane.visible

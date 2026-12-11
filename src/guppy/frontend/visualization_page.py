@@ -6,11 +6,7 @@ import panel as pn
 
 from .parameterized_plotter import build_plotter
 from .plot_card import CONTROL_MARGIN, run_folder_width, toolbar_field
-from .psth_comparisons_view import (
-    ComparisonRun,
-    ComparisonSettings,
-    PsthComparisonsView,
-)
+from .psth_comparisons_view import PsthComparisonsView
 from .visualization_dashboard import VisualizationDashboard
 
 PSTH_COMPARISONS_TAB = "PSTH Comparisons"
@@ -46,7 +42,8 @@ class VisualizationPage:
 
     With two or more folders, each of the dashboard's own tabs leads its toolbar with an Output Folder dropdown. A
     folder's dashboard is built when it is chosen, so opening the page over a hundred folders reads one folder's
-    results. When selected session runs hold PSTH results, a PSTH Comparisons tab follows the dashboard's own tabs.
+    results. When the folders hold significance results, or Group Analysis compared their groups, a PSTH Comparisons
+    tab follows the dashboard's own tabs.
 
     Parameters
     ----------
@@ -54,10 +51,8 @@ class VisualizationPage:
         The folders to offer, in dropdown order. Each holds results the dashboard can show.
     x_min, x_max : float
         Initial x-axis bounds of the PSTH plots, normally the PSTH window.
-    comparison_runs : list of ComparisonRun, optional
-        The selected session runs holding PSTH results, which the PSTH Comparisons tab draws from.
-    comparison_settings : ComparisonSettings, optional
-        How the PSTH Comparisons tab computes its confidence intervals; required with ``comparison_runs``.
+    comparison_folders : list of str, optional
+        The group comparison folders Group Analysis wrote between the groups offered.
     """
 
     def __init__(
@@ -66,16 +61,16 @@ class VisualizationPage:
         output_folders: list[OutputFolder],
         x_min: float,
         x_max: float,
-        comparison_runs: list[ComparisonRun] = (),
-        comparison_settings: ComparisonSettings | None = None,
+        comparison_folders: list[str] = (),
     ) -> None:
         self.output_folders = {output_folder.path: output_folder for output_folder in output_folders}
         self.x_min = x_min
         self.x_max = x_max
         self._trailing_tabs = []
-        self.comparisons = None
-        if comparison_runs:
-            self.comparisons = PsthComparisonsView(runs=list(comparison_runs), settings=comparison_settings)
+        self.comparisons = PsthComparisonsView(
+            output_folders=list(output_folders), comparison_folders=list(comparison_folders)
+        )
+        if not self.comparisons.is_empty:
             self._trailing_tabs.append((PSTH_COMPARISONS_TAB, self.comparisons.widget))
         self.dashboard = self._build_dashboard(output_folder=output_folders[0], metric=None)
         self.layout = pn.Column(self.dashboard.tabs, sizing_mode="stretch_width")
