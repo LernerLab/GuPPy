@@ -39,7 +39,7 @@ One file sits directly in the `output_root_folder`:
 |------|------------|
 | `guppy_session_table.csv` | the Label Groups page |
 
-The session table has one row per session folder selected for the project, now or on an earlier visit to the Label Groups page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and removes a row only when you delete it.
+The session table has one row per session folder selected for the project, now or on an earlier visit to the Label Groups page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and removes a row only when you delete it. The Label Groups page shows only the selected sessions' rows unless you tick the checkbox above the table; renaming, adding or deleting a column changes every row, shown or not.
 
 ---
 

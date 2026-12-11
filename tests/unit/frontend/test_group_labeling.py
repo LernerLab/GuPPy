@@ -3,7 +3,7 @@ import pandas as pd
 import panel as pn
 import pytest
 
-from guppy.frontend.group_labeling import GroupLabelingPage
+from guppy.frontend.group_labeling import GroupLabelingPage, merge_shown_rows
 from guppy.utils.session_table import SESSION_TABLE_FILENAME, read_session_table
 from guppy.utils.stores_list import write_stores_list
 
@@ -318,3 +318,100 @@ class TestRecordingSites:
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
             "session,subject\nmouse1/day1,mouse1\nmouse1/day2,mouse1\nmouse2_day1,mouse2\n"
         )
+
+
+class TestMergeShownRows:
+    @pytest.fixture
+    def table(self):
+        return pd.DataFrame({"session": ["a", "b", "c"], "subject": ["m1", "m2", "m3"], "sex": ["F", "M", "F"]})
+
+    def test_cell_edit_keeps_the_rows_not_shown(self, table):
+        shown = pd.DataFrame({"session": ["a", "c"], "subject": ["m1", "m9"], "sex": ["F", "F"]})
+
+        merged = merge_shown_rows(table=table, shown=shown, previous_sessions=["a", "c"])
+
+        expected = pd.DataFrame({"session": ["a", "b", "c"], "subject": ["m1", "m2", "m9"], "sex": ["F", "M", "F"]})
+        pd.testing.assert_frame_equal(merged, expected)
+
+    def test_renamed_column_keeps_its_values_in_the_rows_not_shown(self, table):
+        shown = pd.DataFrame({"session": ["a"], "animal": ["m1"], "sex": ["F"]})
+
+        merged = merge_shown_rows(table=table, shown=shown, previous_sessions=["a"])
+
+        expected = pd.DataFrame({"session": ["a", "b", "c"], "animal": ["m1", "m2", "m3"], "sex": ["F", "M", "F"]})
+        pd.testing.assert_frame_equal(merged, expected)
+
+    def test_inserted_column_is_empty_in_the_rows_not_shown(self, table):
+        shown = pd.DataFrame({"session": ["a"], "subject": ["m1"], "day": ["1"], "sex": ["F"]})
+
+        merged = merge_shown_rows(table=table, shown=shown, previous_sessions=["a"])
+
+        expected = pd.DataFrame(
+            {"session": ["a", "b", "c"], "subject": ["m1", "m2", "m3"], "day": ["1", "", ""], "sex": ["F", "M", "F"]}
+        )
+        pd.testing.assert_frame_equal(merged, expected)
+
+    def test_deleted_column_is_dropped_from_the_rows_not_shown(self, table):
+        shown = pd.DataFrame({"session": ["a"], "sex": ["F"]})
+
+        merged = merge_shown_rows(table=table, shown=shown, previous_sessions=["a"])
+
+        expected = pd.DataFrame({"session": ["a", "b", "c"], "sex": ["F", "M", "F"]})
+        pd.testing.assert_frame_equal(merged, expected)
+
+    def test_deleted_row_is_dropped_and_the_rows_not_shown_are_kept(self, table):
+        shown = pd.DataFrame({"session": ["c"], "subject": ["m3"], "sex": ["F"]})
+
+        merged = merge_shown_rows(table=table, shown=shown, previous_sessions=["a", "c"])
+
+        expected = pd.DataFrame({"session": ["b", "c"], "subject": ["m2", "m3"], "sex": ["M", "F"]})
+        pd.testing.assert_frame_equal(merged, expected)
+
+
+class TestShowAllSessions:
+    @pytest.fixture
+    def page_of_one_session(self, page, input_root, output_root, group_by, average_within):
+        """The page reopened with only ``mouse1/day1`` selected, over a table that lists all three sessions."""
+        page.spreadsheet.table = grid_table(subject=["mouse1", "mouse1", "mouse2"])
+        return GroupLabelingPage(
+            input_root_folder=str(input_root),
+            output_root_folder=str(output_root),
+            session_folders=[str(input_root / "mouse1" / "day1")],
+            selected_runs={str(input_root / "mouse1" / "day1"): ["1"]},
+            group_by=group_by,
+            average_within=average_within,
+        )
+
+    def test_grid_shows_only_the_selected_sessions(self, page_of_one_session):
+        assert page_of_one_session.spreadsheet.table == {
+            "headers": ["session", "run name", "recording sites", "subject"],
+            "rows": [["mouse1/day1", "1", "", "mouse1"]],
+        }
+        assert page_of_one_session.show_all_sessions.visible
+        assert page_of_one_session.show_all_sessions.label == (
+            "Show all 3 sessions in the table, not only the selected ones"
+        )
+
+    def test_checkbox_is_hidden_when_every_session_is_selected(self, page):
+        assert not page.show_all_sessions.visible
+
+    def test_ticking_the_checkbox_shows_every_session_without_saving(self, page_of_one_session, output_root):
+        saved = (output_root / SESSION_TABLE_FILENAME).read_text()
+
+        page_of_one_session.show_all_sessions.value = True
+
+        assert [row[0] for row in page_of_one_session.spreadsheet.table["rows"]] == SESSIONS
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == saved
+
+    def test_edit_of_the_shown_rows_keeps_the_hidden_rows(self, page_of_one_session, output_root):
+        page_of_one_session.spreadsheet.table = {
+            "headers": ["session", "run name", "recording sites", "animal"],
+            "rows": [["mouse1/day1", "1", "", "mouse1"]],
+        }
+        page_of_one_session.spreadsheet.table = {
+            "headers": ["session", "run name", "recording sites", "animal", "sex"],
+            "rows": [["mouse1/day1", "1", "", "mouse1", "F"]],
+        }
+
+        expected = pd.DataFrame({"session": SESSIONS, "animal": ["mouse1", "mouse1", "mouse2"], "sex": ["F", "", ""]})
+        pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)

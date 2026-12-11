@@ -1,7 +1,7 @@
 """Label Groups page: record facts about each session and choose the columns the groups are made by.
 
-The page shows the project's session table as a spreadsheet grid, one row per session beside the columns
-the user has defined. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
+The page shows the project's session table as a spreadsheet grid, one row per selected session beside the
+columns the user has defined; a checkbox above the grid shows the table's other sessions too. Cells are typed into, filled by dragging, cleared, copied and pasted; columns are inserted,
 renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
 made. The Group by pill in a column's heading adds it to the Group By columns, each of which makes its own
 groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
@@ -59,11 +59,44 @@ _MISSING_SWATCH = {"background": "#fdecea", "border": "rgba(180, 35, 24, 0.35)"}
 _MIXED_SITES_SWATCH = {"background": "#faeeda", "border": "rgba(186, 117, 23, 0.5)"}
 
 
+def merge_shown_rows(*, table: pd.DataFrame, shown: pd.DataFrame, previous_sessions: list[str]) -> pd.DataFrame:
+    """Fold an edit of the rows shown in the grid back into the whole session table.
+
+    The grid reports only its new contents, and each edit changes one thing: cells, one column inserted or
+    deleted, one column renamed, or rows deleted. A rename keeps the column's position, so columns are matched
+    by position when their number is unchanged; otherwise a new column is empty in the rows not shown, and a
+    deleted one is dropped from them too.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        The whole session table before the edit, whose columns are the ones the grid showed.
+    shown : pandas.DataFrame
+        The rows the grid shows after the edit, without the run names and recording sites shown beside them.
+    previous_sessions : list of str
+        The sessions the grid showed before the edit; those no longer shown were deleted.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The whole session table after the edit, its rows in their previous order.
+    """
+    if len(shown.columns) == len(table.columns):
+        table = table.set_axis(list(shown.columns), axis="columns")
+    else:
+        table = table.reindex(columns=list(shown.columns), fill_value="")
+    deleted = set(previous_sessions) - set(shown[SESSION_COLUMN])
+    table = table[~table[SESSION_COLUMN].isin(deleted)].set_index(SESSION_COLUMN)
+    table.loc[shown[SESSION_COLUMN]] = shown.set_index(SESSION_COLUMN)
+    return table.reset_index()
+
+
 class GroupLabelingPage:
     """Panel page for editing a project's session table and choosing the columns groups are made by.
 
     Opening the page creates the table, or adds a row for each given session folder it does not
-    list yet, and writes that to disk. Every later change is written to disk as it is made.
+    list yet, and writes that to disk. The grid shows the given sessions' rows, or every row when
+    Show All Sessions is ticked. Every later change is written to disk as it is made.
 
     Parameters
     ----------
@@ -117,32 +150,31 @@ class GroupLabelingPage:
             )
         self.group_by = group_by
         self.average_within = average_within
-        table = update_session_table(
+        self.selected_sessions = [
+            session_key(session_path=session, input_root_folder=input_root_folder) for session in session_folders
+        ]
+        self._table = update_session_table(
             input_root_folder=input_root_folder, output_root_folder=output_root_folder, session_folders=session_folders
         )
-        self.setup_widgets(table=table)
+        self._redrawing = False
+        self.setup_widgets()
         self.attach_callbacks()
         self._show_groups()
 
-    def setup_widgets(self, *, table: pd.DataFrame) -> None:
-        """Build every widget on the page and store it as an instance attribute.
-
-        Parameters
-        ----------
-        table : pandas.DataFrame
-            The session table to show.
-        """
-        run_names = [", ".join(self.run_names_by_session.get(session, [])) for session in table[SESSION_COLUMN]]
-        table.insert(1, RUN_NAME_COLUMN, run_names)
-        table.insert(2, RECORDING_SITES_COLUMN, [self._recording_sites(session) for session in table[SESSION_COLUMN]])
+    def setup_widgets(self) -> None:
+        """Build every widget on the page and store it as an instance attribute."""
+        self.show_all_sessions = pn.widgets.Checkbox(label="", value=False, margin=(0, 10, 0, 10))
+        self._label_show_all_sessions()
         self.spreadsheet = Spreadsheet(
-            table={"headers": list(table.columns), "rows": table.values.tolist()},
+            table=self._grid_table(),
             chosen_columns=list(self.group_by.value),
             plain_columns=[RECORDING_SITES_COLUMN],
             read_only_columns=3,
             sizing_mode="stretch_width",
             margin=(5, 10, 4, 10),
         )
+        # The sessions the grid shows, kept so an edit that leaves one out can be read as deleting its row.
+        self._shown_sessions = list(self.shown_table[SESSION_COLUMN])
         self.average_within_choice = pn.widgets.MultiChoice(
             name="",
             options=list(self.average_within.options),
@@ -166,6 +198,7 @@ class GroupLabelingPage:
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
             self.average_within_section,
+            self.show_all_sessions,
             self.spreadsheet,
             self.legend,
             sizing_mode="stretch_width",
@@ -175,24 +208,60 @@ class GroupLabelingPage:
         """Wire the grid's edits and its chosen columns to the table file and the Group By and Average Within choices."""
         self.spreadsheet.param.watch(self.save, "table")
         self.spreadsheet.param.watch(self._on_columns_chosen, "chosen_columns")
+        self.show_all_sessions.param.watch(self._redraw, "value")
         self.group_by.param.watch(self._show_groups, "value")
         self.average_within_choice.param.watch(self._on_average_within_chosen, "value")
 
     @property
     def table(self) -> pd.DataFrame:
-        """The session table as currently shown, without the run names and recording sites shown beside it."""
+        """The whole session table, including the rows the grid does not show."""
+        return self._table
+
+    @property
+    def shown_table(self) -> pd.DataFrame:
+        """The rows the grid shows, without the run names and recording sites shown beside them."""
         shown = pd.DataFrame(self.spreadsheet.table["rows"], columns=self.spreadsheet.table["headers"], dtype=str)
         return shown.drop(columns=[RUN_NAME_COLUMN, RECORDING_SITES_COLUMN])
 
     @property
     def user_columns(self) -> list[str]:
         """The columns the user has defined, in order."""
-        return [column for column in self.table.columns if column != SESSION_COLUMN]
+        return [column for column in self._table.columns if column != SESSION_COLUMN]
+
+    def _grid_table(self) -> dict:
+        """Return the grid's contents: the shown rows, with each session's run names and recording sites."""
+        table = self._table
+        if not self.show_all_sessions.value:
+            table = table[table[SESSION_COLUMN].isin(self.selected_sessions)]
+        table = table.reset_index(drop=True)
+        run_names = [", ".join(self.run_names_by_session.get(session, [])) for session in table[SESSION_COLUMN]]
+        table.insert(1, RUN_NAME_COLUMN, run_names)
+        table.insert(2, RECORDING_SITES_COLUMN, [self._recording_sites(session) for session in table[SESSION_COLUMN]])
+        return {"headers": list(table.columns), "rows": table.values.tolist()}
+
+    def _label_show_all_sessions(self) -> None:
+        """Name the checkbox by how many sessions the table holds, and hide it when all are selected."""
+        self.show_all_sessions.label = f"Show all {len(self._table)} sessions in the table, not only the selected ones"
+        self.show_all_sessions.visible = not self._table[SESSION_COLUMN].isin(self.selected_sessions).all()
+
+    def _redraw(self, event: object = None) -> None:
+        """Show the rows the checkbox asks for, without treating the change as an edit."""
+        self._redrawing = True
+        self.spreadsheet.table = self._grid_table()
+        self._redrawing = False
+        self._shown_sessions = list(self.shown_table[SESSION_COLUMN])
+        self._show_groups()
 
     def save(self, *events: object) -> None:
-        """Write the table to the project's session table file and show the groups it now makes."""
-        write_session_table(output_root_folder=self.output_root_folder, table=self.table)
-        logger.info("Saved the session table with %s rows.", len(self.table))
+        """Fold the grid's edit into the table, write it to the session table file and show the groups it makes."""
+        if self._redrawing:
+            return
+        shown = self.shown_table
+        self._table = merge_shown_rows(table=self._table, shown=shown, previous_sessions=self._shown_sessions)
+        self._shown_sessions = list(shown[SESSION_COLUMN])
+        write_session_table(output_root_folder=self.output_root_folder, table=self._table)
+        logger.info("Saved the session table with %s rows.", len(self._table))
+        self._label_show_all_sessions()
         self._show_groups()
 
     def _show_groups(self, event: object = None) -> None:
@@ -225,12 +294,8 @@ class GroupLabelingPage:
         The recording sites of the members of any group whose members disagree on their control and signal
         stores are flagged too. The groups and the flagged cells count only the sessions selected on the homepage.
         """
-        table = self.table
-        selected_sessions = {
-            session_key(session_path=session, input_root_folder=self.input_root_folder)
-            for session in self.session_folders
-        }
-        is_selected = table[SESSION_COLUMN].isin(selected_sessions)
+        table = self.shown_table
+        is_selected = table[SESSION_COLUMN].isin(self.selected_sessions)
         notes = {}
         flagged_cells = {}
         flag_kinds = {}
