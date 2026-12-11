@@ -1,11 +1,15 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import panel as pn
 import pytest
 
 from guppy.frontend.group_labeling import GroupLabelingPage, merge_shown_rows
+from guppy.utils.completed_steps import read_completed_steps
 from guppy.utils.session_table import SESSION_TABLE_FILENAME, read_session_table
 from guppy.utils.stores_list import write_stores_list
+from guppy.utils.utils import run_folder_for_run
 
 
 @pytest.fixture
@@ -40,8 +44,31 @@ def selected_runs(session_folders):
 
 
 @pytest.fixture
-def page(input_root, output_root, session_folders, selected_runs, group_by, unit_of_analysis):
+def selected_run_folders(input_root, output_root, selected_runs):
+    """The selected runs' folders, on disk as the homepage only selects runs that exist."""
+    run_folders = []
+    for session, run_names in selected_runs.items():
+        for run_name in run_names:
+            run_folder = run_folder_for_run(
+                session, run_name, output_root_folder=str(output_root), input_root_folder=str(input_root)
+            )
+            Path(run_folder).mkdir(parents=True, exist_ok=True)
+            run_folders.append(run_folder)
+    return run_folders
+
+
+@pytest.fixture
+def saves():
+    """Each time the page reports saving the table."""
+    return []
+
+
+@pytest.fixture
+def page(
+    input_root, output_root, session_folders, selected_runs, selected_run_folders, group_by, unit_of_analysis, saves
+):
     return GroupLabelingPage(
+        on_saved=lambda: saves.append(True),
         input_root_folder=str(input_root),
         output_root_folder=str(output_root),
         session_folders=session_folders,
@@ -69,6 +96,18 @@ def grid_table(*, recording_sites: tuple[str, ...] = ("", "", ""), **columns: li
 
 
 class TestGroupLabelingPage:
+    def test_opening_records_the_step_in_each_selected_run(self, page, selected_run_folders):
+        for run_folder in selected_run_folders:
+            assert "label_groups" in read_completed_steps(folder=run_folder)
+
+    def test_an_edit_records_the_step_again_and_reports_the_save(self, page, selected_run_folders, saves):
+        opened_at = read_completed_steps(folder=selected_run_folders[0])["label_groups"]
+
+        page.spreadsheet.table = grid_table(subject=["", "", ""])
+
+        assert read_completed_steps(folder=selected_run_folders[0])["label_groups"] >= opened_at
+        assert saves == [True, True]
+
     def test_opening_creates_the_table_on_disk(self, page, output_root):
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nmouse1/day1\nmouse1/day2\nmouse2_day1\n"
         assert list(page.table["session"]) == SESSIONS

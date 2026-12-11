@@ -11,6 +11,7 @@ shown.
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +20,7 @@ import panel as pn
 from .input_parameters import offer_columns, offer_unit_columns
 from .spreadsheet import Spreadsheet
 from ..analysis.io_utils import read_fiber_stores, recording_site_from_channel_label
+from ..utils.completed_steps import record_step_completion
 from ..utils.session_table import (
     RECORDING_SITES_COLUMN,
     RUN_NAME_COLUMN,
@@ -107,6 +109,9 @@ class GroupLabelingPage:
     unit_of_analysis : panel.widgets.Select
         The homepage's Unit of Analysis choice. The page offers in it the table's columns that are not
         chosen in Group By and flags the empty cells of the chosen one.
+    on_saved : callable, optional
+        Called each time the page records the Label Groups step in the selected runs' folders: when it
+        opens and after each save of the table.
     """
 
     def __init__(
@@ -118,10 +123,19 @@ class GroupLabelingPage:
         selected_runs: dict[str, list[str]],
         group_by: pn.widgets.MultiChoice,
         unit_of_analysis: pn.widgets.Select,
+        on_saved: Callable[[], None] | None = None,
     ) -> None:
         self.input_root_folder = input_root_folder
         self.output_root_folder = output_root_folder
         self.session_folders = session_folders
+        self.on_saved = on_saved
+        self.run_folders = [
+            run_folder_for_run(
+                session, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
+            )
+            for session, run_names in selected_runs.items()
+            for run_name in run_names
+        ]
         self.run_names_by_session = {
             session_key(session_path=session, input_root_folder=input_root_folder): run_names
             for session, run_names in selected_runs.items()
@@ -150,6 +164,7 @@ class GroupLabelingPage:
         self.setup_widgets()
         self.attach_callbacks()
         self._show_groups()
+        self._record_step()
 
     def setup_widgets(self) -> None:
         """Build every widget on the page and store it as an instance attribute."""
@@ -207,6 +222,12 @@ class GroupLabelingPage:
         write_session_table(output_root_folder=self.output_root_folder, table=self._table)
         logger.info("Saved the session table with %s rows.", len(self._table))
         self._show_groups()
+        self._record_step()
+
+    def _record_step(self) -> None:
+        record_step_completion(folders=self.run_folders, step="label_groups")
+        if self.on_saved is not None:
+            self.on_saved()
 
     def _show_groups(self, event: object = None) -> None:
         """Offer the table's columns in Group By and Unit of Analysis and flag the chosen ones' empty cells."""

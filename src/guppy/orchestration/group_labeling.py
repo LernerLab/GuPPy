@@ -1,10 +1,11 @@
-"""Label Groups step: edit the project's session table and choose the column groups are made by.
+"""Label Groups step: edit the project's session table.
 
 The table lives in the output root folder. Opening it adds a row for each session folder selected
 on the homepage that it does not list yet.
 """
 
 import logging
+from collections.abc import Callable
 
 import panel as pn
 
@@ -22,6 +23,7 @@ def orchestrate_group_labeling_page(
     selected_runs: dict[str, list[str]],
     group_by: pn.widgets.MultiChoice,
     unit_of_analysis: pn.widgets.Select,
+    on_saved: Callable[[], None],
 ) -> GroupLabelingPage:
     """Offer the Label Groups page for a project.
 
@@ -39,6 +41,8 @@ def orchestrate_group_labeling_page(
         The homepage's Group By choice, whose columns' empty cells the page flags.
     unit_of_analysis : panel.widgets.Select
         The homepage's Unit of Analysis choice, whose column's empty cells the page flags.
+    on_saved : callable
+        Called after each save of the session table, so the homepage can show the step as done.
 
     Returns
     -------
@@ -52,6 +56,7 @@ def orchestrate_group_labeling_page(
         selected_runs=selected_runs,
         group_by=group_by,
         unit_of_analysis=unit_of_analysis,
+        on_saved=on_saved,
     )
     page_links.offer_template(name="Label Groups", template=page.build_template())
     return page

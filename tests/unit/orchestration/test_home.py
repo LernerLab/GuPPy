@@ -863,10 +863,24 @@ class TestLabelGroupsHandler:
         homepage._hooks["onclickLabelGroups"]()
 
         assert page_area.tabs._names == ["Home", "Label Groups"]
-        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "label_groups"))
         assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == (
             "session\nmouse1/day1\nmouse2_day1\n"
         )
+
+    def test_opening_the_page_marks_the_step_done_for_the_selected_runs(self, homepage, tmp_path):
+        session = tmp_path / "mouse1" / "day1"
+        session.mkdir(parents=True)
+        run_folder = run_folder_for_run(
+            str(session), "1", output_root_folder=str(tmp_path / "guppy_output"), input_root_folder=str(tmp_path)
+        )
+        Path(run_folder).mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session)]
+        homepage._widgets["outputs_selector"].value = [run_folder]
+
+        homepage._hooks["onclickLabelGroups"]()
+
+        assert status_text(homepage, "label_groups").startswith("✓ Done")
+        assert homepage._widgets["session_status"].table.value["Label Groups"][0].startswith("✓")
 
     def test_opening_the_page_offers_the_table_columns_to_group_by(self, homepage, tmp_path):
         session = tmp_path / "mouse1" / "day1"
@@ -948,7 +962,8 @@ class TestSessionStatus:
         assert table["Run"].tolist() == ["1", "1"]
         assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", table["Read Raw Data"][0])
         assert table["Read Raw Data"][1] == "–"
-        assert "Group Analysis" not in table.columns
+        assert table["Label Groups"].tolist() == ["–", "–"]
+        assert table["Group Analysis"].tolist() == ["–", "–"]
 
     def test_finishing_a_step_updates_the_runs_it_worked_on(
         self, homepage, run_folders, tmp_path, monkeypatch, capture_periodic

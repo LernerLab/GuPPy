@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import datetime
+from pathlib import Path
 
 import panel as pn
 import pytest
@@ -8,7 +9,6 @@ import pytest
 from guppy.frontend.sidebar import STEP_NAMES, Sidebar
 from guppy.frontend.step_status import StepStatus
 from guppy.utils.completed_steps import COMPLETED_STEPS_FILENAME
-from guppy.utils.utils import write_group_members
 
 
 def sidebar_position(objects, widget):
@@ -207,7 +207,7 @@ def run_folders(tmp_path):
 
 class TestShowCompletedSteps:
     def test_shows_each_recorded_step_across_the_runs(self, sidebar, run_folders):
-        sidebar.show_completed_steps(run_folders=run_folders, group_folders=[])
+        sidebar.show_completed_steps(run_folders=run_folders)
 
         label_stores_finished_at = datetime.fromisoformat("2026-11-30T09:00:00+00:00").astimezone()
         assert status_text(sidebar, "open_label_stores") == (
@@ -219,7 +219,7 @@ class TestShowCompletedSteps:
         assert status_text(sidebar, "export_nwb") == "Not run yet"
 
     def test_returns_each_recorded_steps_summary(self, sidebar, run_folders):
-        summaries = sidebar.show_completed_steps(run_folders=run_folders, group_folders=[])
+        summaries = sidebar.show_completed_steps(run_folders=run_folders)
 
         assert (summaries["read_rawData"].completed_count, summaries["read_rawData"].folder_count) == (2, 2)
         assert summaries["psth_computation"].newer_upstream_step == "preprocess"
@@ -228,25 +228,32 @@ class TestShowCompletedSteps:
     def test_leaves_unrecorded_steps_alone(self, sidebar, run_folders):
         sidebar.statuses["open_visualization"].set_opened()
 
-        sidebar.show_completed_steps(run_folders=run_folders, group_folders=[])
+        sidebar.show_completed_steps(run_folders=run_folders)
 
         assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(sidebar, "open_visualization"))
 
     def test_leaves_a_running_step_alone(self, sidebar, run_folders):
         sidebar.statuses["preprocess"].set_running()
 
-        sidebar.show_completed_steps(run_folders=run_folders, group_folders=[])
+        sidebar.show_completed_steps(run_folders=run_folders)
 
         assert status_text(sidebar, "preprocess") == "Running…"
 
-    def test_group_steps_read_the_groups_and_their_members(self, sidebar, run_folders, tmp_path):
-        group_folder = tmp_path / "control_group"
-        group_folder.mkdir()
-        write_group_members(group_folder=str(group_folder), member_run_folders=run_folders[:1])
-        write_record(group_folder, {"group_analysis": "2026-11-30T12:30:00+00:00"})
+    def test_group_steps_read_the_runs_they_cover(self, sidebar, run_folders):
+        write_record(
+            Path(run_folders[0]),
+            {
+                "label_stores": "2026-11-30T09:00:00+00:00",
+                "read_raw_data": "2026-11-30T10:00:00+00:00",
+                "preprocess": "2026-11-30T11:00:00+00:00",
+                "psth": "2026-11-30T12:00:00+00:00",
+                "group_analysis": "2026-11-30T12:30:00+00:00",
+                "label_groups": "2026-11-30T13:00:00+00:00",
+            },
+        )
 
-        sidebar.show_completed_steps(run_folders=[], group_folders=[str(group_folder)])
+        sidebar.show_completed_steps(run_folders=run_folders)
 
-        # The member run's Preprocess finished after the group was averaged.
-        assert status_text(sidebar, "group_analysis") == "⚠ Out of date: Preprocess ran after it"
-        assert status_text(sidebar, "read_rawData") == "Not run yet"
+        assert status_text(sidebar, "label_groups").startswith("Done for 1 of 2 runs")
+        # The session table was edited after the groups were averaged.
+        assert status_text(sidebar, "group_analysis") == "⚠ Out of date: Label Groups ran after it"

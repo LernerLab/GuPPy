@@ -29,6 +29,7 @@ from guppy.testing.api import (
 from guppy.testing.covariate_session import RECORDING_SITE as COVARIATE_RECORDING_SITE
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
+from guppy.utils.completed_steps import read_completed_steps
 from guppy.utils.utils import (
     output_label_under,
     parse_run_name,
@@ -281,6 +282,11 @@ def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, 
     for run_folder in member_run_folders:
         assert output_label_under(path=run_folder, root=output_base) in group_psth.columns
     assert list(group_psth.columns[-3:]) == ["timestamps", "mean", "err"]
+
+
+def test_group_analysis_step_records_itself_in_each_member_run(saline_group):
+    for run_folder in saline_group:
+        assert "group_analysis" in read_completed_steps(folder=run_folder)
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

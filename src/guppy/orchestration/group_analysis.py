@@ -579,7 +579,8 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     validate_group_by_selected(group_by=inputParameters["group_by"])
     groups = define_groups(inputParameters=inputParameters)
     attributes = member_attributes(inputParameters=inputParameters)
-    clear_step_completion(folders=list(groups), step="group_analysis")
+    grouped_run_folders = sorted({run_folder for members in groups.values() for run_folder in members})
+    clear_step_completion(folders=grouped_run_folders, step="group_analysis")
     for group_folder, member_run_folders in groups.items():
         save_group_definition(
             group_folder=group_folder,
@@ -588,8 +589,8 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
             member_attributes={run_folder: attributes[run_folder] for run_folder in member_run_folders},
         )
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
-        record_step_completion(folders=[group_folder], step="group_analysis")
     compare_groups(group_folders=list(groups), inputParameters=inputParameters)
+    record_step_completion(folders=grouped_run_folders, step="group_analysis")
 
 
 @step_error_handler
