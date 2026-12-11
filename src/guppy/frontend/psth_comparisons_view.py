@@ -3,7 +3,7 @@
 Three cards share one metric. The first tests an event against baseline, the second compares two
 events over the same sessions, and the third compares one event between two groups of sessions that a
 session-table column separates. Each card names its unit of analysis, how many units entered, whether
-the comparison is paired, and what its lines and bands are. Comparisons are computed when shown, from
+the comparison is paired; its plots' titles and legends say what the lines and bands are. Comparisons are computed when shown, from
 the selected runs' trials, and kept for the life of the page.
 """
 
@@ -16,6 +16,7 @@ import panel as pn
 
 from .parameterized_plotter import METRIC_LABELS, PSTH_METRICS
 from .plot_card import CONTROL_MARGIN, plot_card, toolbar_field
+from .typography import BODY_SIZE, INK, SECONDARY_INK, SEMIBOLD, SMALL_SIZE
 from ..analysis.io_utils import recording_sites_for_output_directory
 from ..analysis.psth_comparison import compare_sides, compare_to_baseline, side_units
 from ..analysis.psth_significance import (
@@ -30,6 +31,10 @@ from ..visualization.psth_significance import build_significance_panel
 
 TRIAL_UNIT = "Trial"
 SESSION_UNIT = "Session"
+
+_FACT_LABEL_STYLE = f"font-size: {SMALL_SIZE}; font-weight: {SEMIBOLD}; color: {SECONDARY_INK}; white-space: nowrap;"
+_FACT_VALUE_STYLE = f"font-size: {BODY_SIZE}; color: {INK}; margin-top: 2px;"
+_WARNING_STYLE = f"font-size: {SMALL_SIZE}; color: {SECONDARY_INK}; margin-top: 8px;"
 
 UNIT_OF_ANALYSIS_HELP = (
     "What counts as one independent sample. A session's trials are averaged into one trace per session, and "
@@ -136,79 +141,41 @@ def unit_noun(unit: str) -> str:
     return unit.lower() if unit in (TRIAL_UNIT, SESSION_UNIT) else unit
 
 
-def describe_baseline(*, event: str, unit: str, n: int, sessions: int, confidence: int) -> str:
-    """Build the Event vs Baseline card's caption.
+def comparison_facts(*, comparison: str, unit: str, n: str, design: str | None, sessions: int) -> str:
+    """Lay out what a comparison compares, its unit of analysis, its count and its design, side by side.
 
     Parameters
     ----------
-    event : str
-        The event tested.
+    comparison : str
+        What is compared, such as ``drug − saline``.
     unit : str
         The unit of analysis.
-    n : int
-        Units entering the test.
+    n : str
+        How many units entered, such as ``10`` or ``50 and 40``.
+    design : str or None
+        ``"Paired"`` or ``"Unpaired"``, or None for a single side.
     sessions : int
-        Sessions the units come from.
-    confidence : int
-        Confidence level of the interval, in percent.
+        Sessions the units come from. Trial units from more than one session add a warning line.
 
     Returns
     -------
     str
-        Markdown caption.
+        HTML: one labeled value per fact, then the warning when there is one.
     """
-    return (
-        f"**{event}** against baseline (zero). Unit of analysis: {unit_noun(unit)}, n = {n}. "
-        f"The line is the mean across {unit_noun(unit)}s and the band its {confidence}% confidence interval; "
-        f"the bar along the top marks where the interval excludes zero.{_pooled_warning(unit=unit, sessions=sessions)}"
+    facts = [("Comparison", comparison), ("Unit of Analysis", unit_noun(unit)), ("n", n)]
+    if design is not None:
+        facts.append(("Design", design))
+    cells = "".join(
+        f"<div><div style='{_FACT_LABEL_STYLE}'>{label}</div><div style='{_FACT_VALUE_STYLE}'>{value}</div></div>"
+        for label, value in facts
     )
-
-
-def describe_difference(
-    *, name_a: str, name_b: str, unit: str, paired: bool, n_a: int, n_b: int, sessions: int, confidence: int
-) -> str:
-    """Build the caption of a card comparing two sides.
-
-    Parameters
-    ----------
-    name_a, name_b : str
-        The two sides, in the order the difference is taken.
-    unit : str
-        The unit of analysis.
-    paired : bool
-        Whether the sides share their units.
-    n_a, n_b : int
-        Units entering from each side.
-    sessions : int
-        Sessions the units come from.
-    confidence : int
-        Confidence level of the interval, in percent.
-
-    Returns
-    -------
-    str
-        Markdown caption.
-    """
-    noun = unit_noun(unit)
-    if paired:
-        design = f"Paired: the same {n_a} {noun}s are on both sides, and each {noun}'s difference is resampled."
-    else:
-        design = f"Unpaired: no {noun} is on both sides, so {n_a} and {n_b} {noun}s are resampled independently."
-    return (
-        f"**{name_a}** minus **{name_b}**. Unit of analysis: {noun}. {design} "
-        f"The upper plot shows each side's mean across {noun}s with its standard error. The lower plot shows the "
-        f"difference with its {confidence}% confidence interval; the bar along the top marks where the interval "
-        f"excludes zero.{_pooled_warning(unit=unit, sessions=sessions)}"
-    )
-
-
-def _pooled_warning(*, unit: str, sessions: int) -> str:
-    if unit != TRIAL_UNIT or sessions < 2:
-        return ""
-    return (
-        f" Trials from {sessions} sessions are pooled as independent samples, though trials from the same "
-        "session are not independent."
-    )
+    warning = ""
+    if unit == TRIAL_UNIT and sessions > 1:
+        warning = (
+            f"<div style='{_WARNING_STYLE}'>Trials from {sessions} sessions are pooled as independent samples, "
+            "though trials from the same session are not independent.</div>"
+        )
+    return f"<div style='display: flex; gap: 32px; flex-wrap: wrap;'>{cells}</div>{warning}"
 
 
 class PsthTrials:
@@ -314,11 +281,6 @@ class PsthComparisonsView:
         """The metric every card shows."""
         return self.metric_select.value
 
-    @property
-    def confidence(self) -> int:
-        """The intervals' confidence level, in percent."""
-        return int(round((1 - self.settings.significance_level) * 100))
-
     def _on_metric_change(self) -> None:
         for card in (self.baseline_card, self.events_card, self.sets_card):
             card.refresh_events()
@@ -393,13 +355,9 @@ class PsthComparisonsView:
         )
 
 
-def _select(*, options: list[str], value: str | None = None, width: int = 220) -> pn.widgets.Select:
-    return pn.widgets.Select(options=options, value=value if value in options else options[0], width=width)
-
-
 def _too_few(counts: tuple[int, ...]) -> str:
     found = " and ".join(str(count) for count in counts)
-    return f"_A comparison needs at least {MINIMUM_SAMPLES} units on each side; found {found}._"
+    return f"<i>A comparison needs at least {MINIMUM_SAMPLES} units on each side; found {found}.</i>"
 
 
 class _Card:
@@ -409,7 +367,7 @@ class _Card:
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         self.view = view
-        self.caption = pn.pane.Markdown(sizing_mode="stretch_width")
+        self.caption = pn.pane.HTML(sizing_mode="stretch_width", margin=(8, 10))
         self.upper_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.lower_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.unit_select = pn.widgets.Select(width=160, margin=CONTROL_MARGIN)
@@ -444,15 +402,13 @@ class _Card:
 
     def _show_difference(self, *, result: pd.DataFrame, name_a: str, name_b: str, sessions: int) -> None:
         paired = bool(result["paired"].iloc[0])
-        self.caption.object = describe_difference(
-            name_a=name_a,
-            name_b=name_b,
+        n_a, n_b = int(result["n"].iloc[0]), int(result["n_b"].iloc[0])
+        self.caption.object = comparison_facts(
+            comparison=f"{name_a} − {name_b}",
             unit=self.unit_select.value,
-            paired=paired,
-            n_a=int(result["n"].iloc[0]),
-            n_b=int(result["n_b"].iloc[0]),
+            n=f"{n_a} in both" if paired else f"{n_a} and {n_b}",
+            design="Paired" if paired else "Unpaired",
             sessions=sessions,
-            confidence=self.view.confidence,
         )
         metric = METRIC_LABELS[self.view.metric]
         timestamps = result["timestamps"].to_numpy()
@@ -461,7 +417,7 @@ class _Card:
             means={name_a: result["mean_a"].to_numpy(), name_b: result["mean_b"].to_numpy()},
             errors={name_a: result["err_a"].to_numpy(), name_b: result["err_b"].to_numpy()},
             value_label=metric,
-            title=f"{name_a} and {name_b}",
+            title="Mean ± Standard Error",
         )
         self.lower_pane.object = build_significance_panel(
             timestamps=timestamps,
@@ -470,9 +426,9 @@ class _Card:
             ci_upper=result["ci_upper"].to_numpy(),
             significant=result["significant"].to_numpy(),
             value_label=f"Difference in {metric}",
-            estimate_label=f"{name_a} - {name_b}",
+            estimate_label=f"{name_a} − {name_b}",
             significance_level=float(result["alpha"].iloc[0]),
-            title=f"{name_a} - {name_b}",
+            title=f"Difference: {name_a} − {name_b}",
         )
         self.upper_pane.visible = True
         self.lower_pane.visible = True
@@ -539,12 +495,12 @@ class _BaselineCard(_Card):
         if isinstance(result, int):
             self._show_message(_too_few((result,)))
             return
-        self.caption.object = describe_baseline(
-            event=event,
+        self.caption.object = comparison_facts(
+            comparison=f"{event} vs zero",
             unit=unit,
-            n=int(result["n"].iloc[0]),
+            n=str(int(result["n"].iloc[0])),
+            design=None,
             sessions=len({run.session for run in runs}),
-            confidence=self.view.confidence,
         )
         self.upper_pane.object = build_significance_panel(
             timestamps=result["timestamps"].to_numpy(),
@@ -605,11 +561,11 @@ class _EventsCard(_Card):
     def _render(self) -> None:
         event_a, event_b = self.event_a_select.value, self.event_b_select.value
         if event_a == event_b:
-            self._show_message("_Choose two different events._")
+            self._show_message("<i>Choose two different events.</i>")
             return
         runs = self._runs()
         if not runs:
-            self._show_message("_No selected session recorded both events._")
+            self._show_message("<i>No selected session recorded both events.</i>")
             return
         options = unit_options(runs=runs)
         if list(self.unit_select.options) != options:
@@ -695,7 +651,7 @@ class _SessionSetsCard(_Card):
     def _render(self) -> None:
         value_a, value_b = self.value_a_select.value, self.value_b_select.value
         if value_a == value_b:
-            self._show_message("_Choose two different groups._")
+            self._show_message("<i>Choose two different groups.</i>")
             return
         side_a, side_b = self._sides()
         event = self.event_select.value

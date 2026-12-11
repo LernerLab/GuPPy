@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 
@@ -5,13 +7,17 @@ from guppy.frontend.psth_comparisons_view import (
     ComparisonRun,
     ComparisonSettings,
     PsthComparisonsView,
-    describe_baseline,
-    describe_difference,
+    comparison_facts,
     split_columns,
     unit_options,
 )
 
 SUBJECT_BASELINES = {"s1": 1.0, "s2": 2.0, "s3": 4.0}
+
+
+def facts(html: str) -> dict[str, str]:
+    """Read the labeled values out of a facts row."""
+    return dict(re.findall(r"<div style='[^']*'>([^<]+)</div><div style='[^']*'>([^<]+)</div>", html))
 
 
 def comparison_run(*, path: str, session: str, attributes: dict[str, str]) -> ComparisonRun:
@@ -63,31 +69,34 @@ class TestSplitColumns:
         assert split_columns(runs) == ["treatment", "subject"]
 
 
-class TestCaptions:
-    def test_baseline_names_the_unit_and_count(self):
-        caption = describe_baseline(event="reward_dms", unit="subject", n=10, sessions=100, confidence=95)
+class TestComparisonFacts:
+    def test_lists_each_fact_under_its_label(self):
+        html = comparison_facts(
+            comparison="drug − saline", unit="subject", n="10 in both", design="Paired", sessions=100
+        )
 
-        assert "Unit of analysis: subject, n = 10." in caption
-        assert "pooled" not in caption
+        assert facts(html) == {
+            "Comparison": "drug − saline",
+            "Unit of Analysis": "subject",
+            "n": "10 in both",
+            "Design": "Paired",
+        }
+        assert "pooled" not in html
+
+    def test_a_single_side_has_no_design(self):
+        html = comparison_facts(comparison="reward_dms vs zero", unit="Session", n="40", design=None, sessions=40)
+
+        assert facts(html) == {"Comparison": "reward_dms vs zero", "Unit of Analysis": "session", "n": "40"}
 
     def test_trials_from_many_sessions_carry_a_warning(self):
-        caption = describe_baseline(event="reward_dms", unit="Trial", n=400, sessions=40, confidence=95)
+        html = comparison_facts(comparison="reward_dms vs zero", unit="Trial", n="400", design=None, sessions=40)
 
-        assert "Trials from 40 sessions are pooled as independent samples" in caption
+        assert "Trials from 40 sessions are pooled as independent samples" in html
 
-    def test_a_paired_difference_says_so(self):
-        caption = describe_difference(
-            name_a="drug", name_b="saline", unit="subject", paired=True, n_a=10, n_b=10, sessions=100, confidence=95
-        )
+    def test_trials_from_one_session_carry_no_warning(self):
+        html = comparison_facts(comparison="reward_dms vs zero", unit="Trial", n="10", design=None, sessions=1)
 
-        assert "Paired: the same 10 subjects are on both sides" in caption
-
-    def test_an_unpaired_difference_gives_both_counts(self):
-        caption = describe_difference(
-            name_a="drug", name_b="saline", unit="Session", paired=False, n_a=50, n_b=40, sessions=90, confidence=95
-        )
-
-        assert "Unpaired: no session is on both sides, so 50 and 40 sessions are resampled independently." in caption
+        assert "pooled" not in html
 
 
 class TestPsthComparisonsView:
@@ -105,7 +114,12 @@ class TestPsthComparisonsView:
         card = view.sets_card
 
         assert card.column_select.value == "treatment"
-        assert "Unpaired: no session is on both sides, so 3 and 3 sessions" in card.caption.object
+        assert facts(card.caption.object) == {
+            "Comparison": "drug − saline",
+            "Unit of Analysis": "session",
+            "n": "3 and 3",
+            "Design": "Unpaired",
+        }
 
     def test_sessions_split_by_treatment_are_paired_at_the_subject_unit(self, view):
         card = view.sets_card
@@ -114,7 +128,8 @@ class TestPsthComparisonsView:
 
         card.unit_select.value = "subject"
 
-        assert "Paired: the same 3 subjects are on both sides" in card.caption.object
+        assert facts(card.caption.object)["n"] == "3 in both"
+        assert facts(card.caption.object)["Design"] == "Paired"
         # Every subject's drug response is 1 above its saline response.
         (result,) = [result for key, result in view._results.items() if key[0] == "difference" and key[-1] == "subject"]
         np.testing.assert_allclose(result["estimate"], [1.0, 1.0, 1.0])
