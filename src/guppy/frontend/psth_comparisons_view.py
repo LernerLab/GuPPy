@@ -376,7 +376,6 @@ class PsthComparisonsView:
         """The metric toolbar, then one card per kind of comparison."""
         return pn.Column(
             plot_page(
-                note="Each card names its unit of analysis: what counts as one independent sample.",
                 fields=[toolbar_field("Metric", self.metric_select)],
             ),
             self.baseline_card.card,
@@ -399,7 +398,6 @@ class _Card:
     """The parts every comparison card has: a caption, its plots, and recomputing when a control changes."""
 
     title = ""
-    note = ""
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         self.view = view
@@ -483,7 +481,7 @@ class _Card:
     def _build_card(self) -> None:
         self.card = plot_card(
             title=self.title,
-            note=self.note,
+            note="",
             fields=[*self.fields(), toolbar_field("Unit of Analysis", self.unit_select)],
             body=[self.caption, self.upper_pane, self.lower_pane],
         )
@@ -496,7 +494,6 @@ class _Card:
 
 class _BaselineCard(_Card):
     title = "Event vs Baseline"
-    note = "Whether an event's response departs from zero."
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         super().__init__(view=view)
@@ -555,7 +552,6 @@ class _BaselineCard(_Card):
 
 class _EventsCard(_Card):
     title = "Event A vs Event B"
-    note = "Two events recorded in the same sessions."
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         super().__init__(view=view)
@@ -616,7 +612,6 @@ class _EventsCard(_Card):
 
 class _SessionSetsCard(_Card):
     title = "Sessions A vs Sessions B"
-    note = "One event in two sets of sessions, separated by a session-table column such as treatment."
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         super().__init__(view=view)
