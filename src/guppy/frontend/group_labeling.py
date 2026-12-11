@@ -1,15 +1,13 @@
-"""Label Groups page: record facts about each session and choose the columns the groups are made by.
+"""Label Groups page: record facts about each session.
 
 The page shows the project's session table as a spreadsheet grid, one row per selected session beside the
 columns the user has defined; the table's other rows are kept in the file but not shown. Cells are typed into,
-filled by dragging, cleared, copied and pasted; columns are inserted, renamed and deleted, and rows deleted, in the grid itself. Every change is written to the CSV as it is
-made. The Group by pill in a column's heading adds it to the Group By columns, each of which makes its own
-groups named by its values; the grid shows how many groups each makes and flags the selected sessions with no
-value in it. The Average Within choice above the grid names the columns, outermost first, that each group's
-runs are averaged within before the group mean and error, and their empty cells are flagged too. Each session's
-selected run names and recording sites are shown read-only beside it, and the
-recording sites of a group whose members record from different sites are flagged; a legend under the grid
-counts each kind of flag shown.
+filled by dragging, cleared, copied and pasted; columns are inserted, renamed and deleted, and rows deleted, in
+the grid itself. Every change is written to the CSV as it is made. The homepage's Group By and Unit of Analysis
+choices offer the table's columns; the grid flags the selected sessions with no value in a chosen column. Each
+session's selected run names and recording sites are shown read-only beside it, and the recording sites of a
+group whose members record from different sites are flagged; a legend under the grid counts each kind of flag
+shown.
 """
 
 import logging
@@ -18,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import panel as pn
 
-from .input_parameters import _titled_box, offer_columns
+from .input_parameters import offer_columns, offer_unit_columns
 from .spreadsheet import Spreadsheet
 from ..analysis.io_utils import read_fiber_stores, recording_site_from_channel_label
 from ..utils.session_table import (
@@ -37,16 +35,9 @@ logger = logging.getLogger(__name__)
 
 _INTRODUCTION = (
     "Record the facts about each session that you will group by, such as the subject, its sex, or the "
-    "treatment, then click Group by in the heading of each column to make groups by. Group Analysis "
-    "makes one group for each value in each chosen column; grouping by run name makes one group for each run "
-    f"name selected on the homepage. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
+    "treatment. The homepage's Significance Testing section then offers these columns to group by and as the "
+    f"unit of analysis. The table is saved as <code>{SESSION_TABLE_FILENAME}</code> in the output root folder, "
     "where a spreadsheet program can also edit it while this page is closed."
-)
-
-_AVERAGE_WITHIN_HELP = (
-    "Average each group's runs within these columns first, so a subject recorded in many sessions counts once. "
-    "List the outermost column first, such as subject then day. Groups that share subjects are then compared "
-    "within each subject, as a paired comparison."
 )
 
 # The swatches match the flagged cells' colors in spreadsheet.css.
@@ -111,11 +102,11 @@ class GroupLabelingPage:
         sessions and offered for grouping by run name. The recording sites of the runs Step 1 has labeled
         are shown beside them.
     group_by : panel.widgets.MultiChoice
-        The Group By choice the homepage's input parameters read. The page offers the table's
-        columns in it.
-    average_within : panel.widgets.MultiChoice
-        The Average Within choice the homepage's input parameters read. The page offers in it the
-        table's columns that are not chosen in Group By.
+        The homepage's Group By choice. The page offers the table's columns in it and flags the empty
+        cells of the chosen ones.
+    unit_of_analysis : panel.widgets.Select
+        The homepage's Unit of Analysis choice. The page offers in it the table's columns that are not
+        chosen in Group By and flags the empty cells of the chosen one.
     """
 
     def __init__(
@@ -126,7 +117,7 @@ class GroupLabelingPage:
         session_folders: list[str],
         selected_runs: dict[str, list[str]],
         group_by: pn.widgets.MultiChoice,
-        average_within: pn.widgets.MultiChoice,
+        unit_of_analysis: pn.widgets.Select,
     ) -> None:
         self.input_root_folder = input_root_folder
         self.output_root_folder = output_root_folder
@@ -149,7 +140,7 @@ class GroupLabelingPage:
                 fiber_stores_by_run
             )
         self.group_by = group_by
-        self.average_within = average_within
+        self.unit_of_analysis = unit_of_analysis
         self.selected_sessions = [
             session_key(session_path=session, input_root_folder=input_root_folder) for session in session_folders
         ]
@@ -164,46 +155,26 @@ class GroupLabelingPage:
         """Build every widget on the page and store it as an instance attribute."""
         self.spreadsheet = Spreadsheet(
             table=self._grid_table(),
-            chosen_columns=list(self.group_by.value),
-            plain_columns=[RECORDING_SITES_COLUMN],
             read_only_columns=3,
             sizing_mode="stretch_width",
             margin=(5, 10, 4, 10),
         )
-        self.average_within_choice = pn.widgets.MultiChoice(
-            name="",
-            options=list(self.average_within.options),
-            value=list(self.average_within.value),
-            placeholder="Add a column",
-            width=480,
-        )
-        self.average_within_section = _titled_box(
-            title="Average Within",
-            read_by="Group Analysis",
-            contents=[
-                pn.pane.HTML(_AVERAGE_WITHIN_HELP, sizing_mode="stretch_width", css_classes=["small"]),
-                self.average_within_choice,
-            ],
-        )
-        self.average_within_section.margin = (5, 10, 10, 10)
         self.legend = pn.pane.HTML(
             "", visible=False, sizing_mode="stretch_width", margin=(0, 10, 12, 10), css_classes=["small"]
         )
         self.widget = pn.Column(
             pn.pane.Markdown("## Label Groups", sizing_mode="stretch_width", styles={"margin-bottom": "0"}),
             pn.pane.HTML(_INTRODUCTION, sizing_mode="stretch_width", css_classes=["small"]),
-            self.average_within_section,
             self.spreadsheet,
             self.legend,
             sizing_mode="stretch_width",
         )
 
     def attach_callbacks(self) -> None:
-        """Wire the grid's edits and its chosen columns to the table file and the Group By and Average Within choices."""
+        """Wire the grid's edits to the table file, and the homepage's choices to the flagged cells."""
         self.spreadsheet.param.watch(self.save, "table")
-        self.spreadsheet.param.watch(self._on_columns_chosen, "chosen_columns")
         self.group_by.param.watch(self._show_groups, "value")
-        self.average_within_choice.param.watch(self._on_average_within_chosen, "value")
+        self.unit_of_analysis.param.watch(self._flag_cells, "value")
 
     @property
     def table(self) -> pd.DataFrame:
@@ -238,38 +209,27 @@ class GroupLabelingPage:
         self._show_groups()
 
     def _show_groups(self, event: object = None) -> None:
-        """Offer the table's columns in Group By and Average Within and mark the chosen ones in the grid."""
+        """Offer the table's columns in Group By and Unit of Analysis and flag the chosen ones' empty cells."""
         offer_columns(choice=self.group_by, columns=[RUN_NAME_COLUMN, *self.user_columns])
-        offer_columns(
-            choice=self.average_within,
+        offer_unit_columns(
+            choice=self.unit_of_analysis,
             columns=[column for column in self.user_columns if column not in self.group_by.value],
         )
-        self.average_within_choice.param.update(
-            options=list(self.average_within.options), value=list(self.average_within.value)
-        )
-        self._mark_chosen_columns()
-
-    def _on_average_within_chosen(self, event: object) -> None:
-        self.average_within.value = list(event.new)
-        self._mark_chosen_columns()
+        self._flag_cells()
 
     def _recording_sites(self, session: str) -> str:
         """Return the recording sites of a session's labeled runs, as the grid shows them."""
         fiber_stores = {label for stores in self.fiber_stores_by_session.get(session, {}).values() for label in stores}
         return ", ".join(sorted({recording_site_from_channel_label(label) for label in fiber_stores}))
 
-    def _on_columns_chosen(self, event: object) -> None:
-        self.group_by.value = list(self.spreadsheet.chosen_columns)
-
-    def _mark_chosen_columns(self, event: object = None) -> None:
-        """Show each Group By column in the grid with its number of groups, flagging its empty cells.
+    def _flag_cells(self, event: object = None) -> None:
+        """Flag the empty cells of each Group By column and of the Unit of Analysis column.
 
         The recording sites of the members of any group whose members disagree on their control and signal
         stores are flagged too. The groups and the flagged cells count only the sessions selected on the homepage.
         """
         table = self.shown_table
         is_selected = table[SESSION_COLUMN].isin(self.selected_sessions)
-        notes = {}
         flagged_cells = {}
         flag_kinds = {}
         missing_rows = set()
@@ -291,26 +251,19 @@ class GroupLabelingPage:
                 is_empty = table[SESSION_COLUMN].map(lambda session: not self.run_names_by_session.get(session))
             else:
                 is_empty = table[group_by] == ""
-            group_count = len(members_by_group)
-            notes[group_by] = f"{group_count} group" if group_count == 1 else f"{group_count} groups"
             flagged_cells[group_by] = [int(row) for row in table.index[is_selected & is_empty]]
             flag_kinds[group_by] = "missing"
             missing_rows.update(flagged_cells[group_by])
             for members in members_by_group.values():
                 if len({stores for _, stores in members}) > 1:
                     mixed_site_rows.update(row for row, _ in members)
-        for column in self.average_within.value:
+        for column in [self.unit_of_analysis.value] if self.unit_of_analysis.value in table.columns else []:
             flagged_cells[column] = [int(row) for row in table.index[is_selected & (table[column] == "")]]
             flag_kinds[column] = "missing"
             missing_rows.update(flagged_cells[column])
         flagged_cells[RECORDING_SITES_COLUMN] = sorted(mixed_site_rows)
         flag_kinds[RECORDING_SITES_COLUMN] = "mixed sites"
-        self.spreadsheet.param.update(
-            chosen_columns=list(self.group_by.value),
-            column_notes=notes,
-            flagged_cells=flagged_cells,
-            flag_kinds=flag_kinds,
-        )
+        self.spreadsheet.param.update(flagged_cells=flagged_cells, flag_kinds=flag_kinds)
         self._show_legend(missing_count=len(missing_rows), mixed_sites_count=len(mixed_site_rows))
 
     def _show_legend(self, *, missing_count: int, mixed_sites_count: int) -> None:

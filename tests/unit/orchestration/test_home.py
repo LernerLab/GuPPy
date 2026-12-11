@@ -891,18 +891,16 @@ class TestLabelGroupsHandler:
 
         assert homepage._hooks["getInputParameters"]()["group_by"] == ["sex"]
 
-    def test_average_within_chosen_on_the_page_reaches_the_input_parameters(self, homepage, page_area, tmp_path):
+    def test_a_column_added_on_the_page_is_offered_as_a_unit(self, homepage, page_area, tmp_path):
         session = tmp_path / "mouse1" / "day1"
         session.mkdir(parents=True)
         homepage._widgets["files_1"].value = [str(session)]
         (tmp_path / "guppy_output").mkdir(exist_ok=True)
         (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,subject,sex\nmouse1/day1,m1,F\n")
+
         homepage._hooks["onclickLabelGroups"]()
-        (choice,) = page_area.tabs[-1].select(pn.widgets.MultiChoice)
 
-        choice.value = ["subject"]
-
-        assert homepage._hooks["getInputParameters"]()["average_within"] == ["subject"]
+        assert homepage._widgets["unit_of_analysis"].options == ["Session", "subject", "sex"]
 
     def test_without_a_selected_session_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
         notifications = []

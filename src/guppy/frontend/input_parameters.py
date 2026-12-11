@@ -39,7 +39,7 @@ from ..utils.input_folder_selections import (
     load_input_folder_selection,
     save_input_folder_selection,
 )
-from ..utils.session_table import RUN_NAME_COLUMN
+from ..utils.session_table import RUN_NAME_COLUMN, SESSION_UNIT
 from ..utils.utils import (
     common_parent_directory,
     discover_run_folders,
@@ -74,12 +74,28 @@ def offer_columns(*, choice: pn.widgets.MultiChoice, columns: list[str]) -> None
     Parameters
     ----------
     choice : panel.widgets.MultiChoice
-        The Group By or Average Within choice.
+        The Group By choice.
     columns : list of str
         The columns to offer, in order.
     """
     chosen = [column for column in choice.value if column in columns]
     choice.options = list(columns)
+    choice.value = chosen
+
+
+def offer_unit_columns(*, choice: pn.widgets.Select, columns: list[str]) -> None:
+    """Offer the session and the given columns as units of analysis, keeping the chosen one while it is offered.
+
+    Parameters
+    ----------
+    choice : panel.widgets.Select
+        The Unit of Analysis choice.
+    columns : list of str
+        The session-table columns to offer after the session, in order.
+    """
+    options = [SESSION_UNIT, *columns]
+    chosen = choice.value if choice.value in options else SESSION_UNIT
+    choice.options = options
     choice.value = chosen
 
 
@@ -247,8 +263,8 @@ class ParameterForm:
         # discard the choices made for local sessions (and vice versa).
         self._run_selection_by_source_mode: dict[str, tuple[list[str], list[str]]] = {}
 
-        self.setup_individual_parameters()
         self.setup_group_parameters()
+        self.setup_individual_parameters()
         self.add_to_template()
         self.files_1.param.watch(self._on_sessions_changed, "value")
         self.run_names_for_all_sessions.param.watch(self._on_run_names_for_all_sessions_change, "value")
@@ -804,8 +820,10 @@ class ParameterForm:
 
         self.significance_param_wd = _titled_box(
             title="Significance Testing",
-            read_by="Step 4 and Group Analysis",
+            read_by="Step 4, Group Analysis and Step 5",
             contents=[
+                self.group_by,
+                self.unit_of_analysis,
                 self.computePsthSignificance,
                 self.psthSignificanceAlpha,
                 self.psthBootstrapResamples,
@@ -1583,19 +1601,48 @@ class ParameterForm:
         self.comparison_df_widget.value = remaining if len(remaining) else _blank_comparison_rows(1)
 
     def setup_group_parameters(self) -> None:
-        """Build the group choices made on the Label Groups page.
+        """Build the Group By and Unit of Analysis choices of the Significance Testing section.
 
-        Group By is read by Group Analysis and Step 5, Average Within by Group Analysis.
+        Both offer the columns of the session table the Label Groups page edits. Group By is read by Group
+        Analysis and Step 5, Unit of Analysis by Group Analysis.
         """
-        self.group_by = pn.widgets.MultiChoice(name="Group By", options=[], value=[])
-        self.average_within = pn.widgets.MultiChoice(name="Average Within", options=[], value=[])
+        self.group_by = pn.widgets.MultiChoice(
+            name="Group By",
+            options=[],
+            value=[],
+            placeholder="Add a column",
+            width=420,
+            description=(
+                "Session-table columns Group Analysis makes groups by: one group for each value in each column, "
+                "compared with the other groups of the same column. Add the columns on the Label Groups page."
+            ),
+        )
+        self.unit_of_analysis = pn.widgets.Select(
+            name="Unit of Analysis",
+            options=[SESSION_UNIT],
+            value=SESSION_UNIT,
+            width=220,
+            description=(
+                "What counts as one independent sample in a group. A session's trials are averaged into one trace "
+                "per session, and sessions into one trace per unit, such as per subject. Groups that hold the same "
+                "units are compared within each unit (paired)."
+            ),
+        )
+        self.group_by.param.watch(self._offer_units, "value")
 
     def refresh_groups(self, event: object = None) -> None:
-        """Offer the current project's session-table columns as Group By and Average Within choices."""
+        """Offer the current project's session-table columns as Group By and Unit of Analysis choices."""
         output_root_folder = self.output_root_folder
         columns = group_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
         offer_columns(choice=self.group_by, columns=columns)
-        offer_columns(choice=self.average_within, columns=[column for column in columns if column != RUN_NAME_COLUMN])
+        self._offer_units()
+
+    def _offer_units(self, event: object = None) -> None:
+        """Offer as units the session-table columns not grouped by, since a group holds one value of those."""
+        columns = [column for column in self.group_by.options if column != RUN_NAME_COLUMN]
+        offer_unit_columns(
+            choice=self.unit_of_analysis, columns=[column for column in columns if column not in self.group_by.value]
+        )
 
     def add_to_template(self) -> None:
         """Append the folder and parameter cards to the template's main area."""
@@ -1755,7 +1802,7 @@ class ParameterForm:
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
             "group_by": list(self.group_by.value),
-            "average_within": list(self.average_within.value),
+            "average_within": [] if self.unit_of_analysis.value == SESSION_UNIT else [self.unit_of_analysis.value],
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,
         }

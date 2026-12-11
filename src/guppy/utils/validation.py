@@ -532,7 +532,7 @@ def validate_group_by_selected(*, group_by: list[str]) -> None:
     Parameters
     ----------
     group_by : list of str
-        The Group By columns chosen on the Label Groups page.
+        The Group By columns chosen in the homepage's Significance Testing section.
 
     Raises
     ------
@@ -541,8 +541,8 @@ def validate_group_by_selected(*, group_by: list[str]) -> None:
     """
     if not group_by:
         message = (
-            "No group-by column chosen. On the Label Groups page, click Group by in the heading of each "
-            "session-table column to split the selected sessions into groups by."
+            "No group-by column chosen. In the Significance Testing section of the Home tab, choose the "
+            "session-table columns to split the selected sessions into groups by in Group By."
         )
         logger.error(message)
         raise ValueError(message)

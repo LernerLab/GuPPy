@@ -289,7 +289,7 @@ def build_homepage(
                     session_folders=list(inputParameters["session_folders"]),
                     selected_runs=inputParameters["selected_runs"],
                     group_by=parameter_form.group_by,
-                    average_within=parameter_form.average_within,
+                    unit_of_analysis=parameter_form.unit_of_analysis,
                 )
             )
         except ValueError as e:
@@ -519,7 +519,7 @@ def build_homepage(
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
         "group_by": parameter_form.group_by,
-        "average_within": parameter_form.average_within,
+        "unit_of_analysis": parameter_form.unit_of_analysis,
         "same_root_checkbox": parameter_form.same_root_checkbox,
         "output_root_selector": parameter_form.output_root_selector,
         "input_root_selector": parameter_form.input_root_selector,

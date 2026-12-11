@@ -29,8 +29,8 @@ def group_by(panel_extension):
 
 
 @pytest.fixture
-def average_within(panel_extension):
-    return pn.widgets.MultiChoice(name="Average Within", options=[], value=[])
+def unit_of_analysis(panel_extension):
+    return pn.widgets.Select(name="Unit of Analysis", options=["Session"], value="Session")
 
 
 @pytest.fixture
@@ -40,14 +40,14 @@ def selected_runs(session_folders):
 
 
 @pytest.fixture
-def page(input_root, output_root, session_folders, selected_runs, group_by, average_within):
+def page(input_root, output_root, session_folders, selected_runs, group_by, unit_of_analysis):
     return GroupLabelingPage(
         input_root_folder=str(input_root),
         output_root_folder=str(output_root),
         session_folders=session_folders,
         selected_runs=selected_runs,
         group_by=group_by,
-        average_within=average_within,
+        unit_of_analysis=unit_of_analysis,
     )
 
 
@@ -79,7 +79,6 @@ class TestGroupLabelingPage:
             "rows": [["mouse1/day1", "1", ""], ["mouse1/day2", "1, 2", ""], ["mouse2_day1", "", ""]],
         }
         assert page.spreadsheet.read_only_columns == 3
-        assert page.spreadsheet.plain_columns == ["recording sites"]
 
     def test_column_added_in_the_grid_is_saved(self, page, output_root):
         page.spreadsheet.table = grid_table(subject=["", "", ""])
@@ -123,7 +122,7 @@ class TestGroupLabelingPage:
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
 
     def test_reopening_keeps_saved_columns_and_adds_newly_selected_sessions(
-        self, page, input_root, output_root, group_by, average_within
+        self, page, input_root, output_root, group_by, unit_of_analysis
     ):
         page.spreadsheet.table = grid_table(subject=["", "", ""])
 
@@ -133,14 +132,14 @@ class TestGroupLabelingPage:
             session_folders=[str(input_root / "mouse3_day1")],
             selected_runs={},
             group_by=group_by,
-            average_within=average_within,
+            unit_of_analysis=unit_of_analysis,
         )
 
         expected = pd.DataFrame({"session": [*SESSIONS, "mouse3_day1"], "subject": ["", "", "", ""]})
         pd.testing.assert_frame_equal(reopened.table, expected)
 
 
-class TestChosenColumns:
+class TestGroupByColumns:
     @pytest.fixture
     def page_with_facts(self, page):
         page.spreadsheet.table = grid_table(treatment=["saline", "drug", ""], sex=["F", "", "M"])
@@ -151,21 +150,12 @@ class TestChosenColumns:
 
         assert group_by.options == ["run name", "subject", "treatment"]
 
-    def test_nothing_is_marked_until_a_column_is_chosen(self, page_with_facts):
-        assert page_with_facts.spreadsheet.chosen_columns == []
-        assert page_with_facts.spreadsheet.column_notes == {}
+    def test_nothing_is_flagged_until_a_column_is_chosen(self, page_with_facts):
         assert page_with_facts.spreadsheet.flagged_cells == {"recording sites": []}
 
-    def test_choosing_columns_in_the_grid_sets_group_by(self, page_with_facts, group_by):
-        page_with_facts.spreadsheet.chosen_columns = ["sex", "treatment"]
-
-        assert group_by.value == ["sex", "treatment"]
-
-    def test_marks_the_groups_and_flags_empty_cells_of_each_chosen_column(self, page_with_facts, group_by):
+    def test_flags_empty_cells_of_each_chosen_column(self, page_with_facts, group_by):
         group_by.value = ["treatment", "sex"]
 
-        assert page_with_facts.spreadsheet.chosen_columns == ["treatment", "sex"]
-        assert page_with_facts.spreadsheet.column_notes == {"treatment": "2 groups", "sex": "2 groups"}
         assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [2], "sex": [1], "recording sites": []}
         assert page_with_facts.spreadsheet.flag_kinds == {
             "treatment": "missing",
@@ -186,17 +176,14 @@ class TestChosenColumns:
 
         assert not page_with_facts.legend.visible
 
-    def test_filling_a_cell_updates_the_marks(self, page_with_facts, group_by):
+    def test_filling_a_cell_updates_the_flags(self, page_with_facts, group_by):
         group_by.value = ["treatment"]
 
         page_with_facts.spreadsheet.table = grid_table(treatment=["saline", "drug", "vehicle"], sex=["F", "", "M"])
 
-        assert page_with_facts.spreadsheet.column_notes == {"treatment": "3 groups"}
         assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
-    def test_unselected_sessions_are_neither_counted_nor_flagged(
-        self, page, input_root, output_root, group_by, average_within
-    ):
+    def test_unselected_sessions_are_not_flagged(self, page, input_root, output_root, group_by, unit_of_analysis):
         page.spreadsheet.table = grid_table(treatment=["saline", "", "drug"])
         group_by.value = ["treatment"]
 
@@ -206,10 +193,9 @@ class TestChosenColumns:
             session_folders=[str(input_root / "mouse1" / "day1")],
             selected_runs={},
             group_by=group_by,
-            average_within=average_within,
+            unit_of_analysis=unit_of_analysis,
         )
 
-        assert one_session.spreadsheet.column_notes == {"treatment": "1 group"}
         assert one_session.spreadsheet.flagged_cells == {"treatment": [], "recording sites": []}
 
     def test_deleting_a_chosen_column_drops_only_it_from_the_choice(self, page_with_facts, group_by):
@@ -218,13 +204,10 @@ class TestChosenColumns:
         page_with_facts.spreadsheet.table = grid_table(sex=["F", "", "M"])
 
         assert group_by.value == ["sex"]
-        assert page_with_facts.spreadsheet.chosen_columns == ["sex"]
 
-    def test_grouping_by_run_name_counts_selected_run_names_and_flags_sessions_without_one(self, page, group_by):
-        page.spreadsheet.chosen_columns = ["run name"]
+    def test_grouping_by_run_name_flags_sessions_without_a_selected_run(self, page, group_by):
+        group_by.value = ["run name"]
 
-        assert group_by.value == ["run name"]
-        assert page.spreadsheet.column_notes == {"run name": "2 groups"}
         assert page.spreadsheet.flagged_cells == {"run name": [2], "recording sites": []}
 
     def test_run_names_are_not_saved_in_the_table(self, page, output_root):
@@ -235,35 +218,28 @@ class TestChosenColumns:
         )
 
 
-class TestAverageWithin:
+class TestUnitOfAnalysis:
     @pytest.fixture
     def page_with_facts(self, page):
         page.spreadsheet.table = grid_table(subject=["m1", "m1", ""], treatment=["saline", "saline", "drug"])
         return page
 
-    def test_offers_the_columns_not_compared_by(self, page_with_facts, group_by, average_within):
+    def test_offers_the_session_and_the_columns_not_grouped_by(self, page_with_facts, group_by, unit_of_analysis):
         group_by.value = ["treatment"]
 
-        assert average_within.options == ["subject"]
-        assert page_with_facts.average_within_choice.options == ["subject"]
+        assert unit_of_analysis.options == ["Session", "subject"]
 
-    def test_choosing_on_the_page_sets_the_input_parameter(self, page_with_facts, average_within):
-        page_with_facts.average_within_choice.value = ["subject", "treatment"]
-
-        assert average_within.value == ["subject", "treatment"]
-
-    def test_comparing_by_a_chosen_column_drops_it(self, page_with_facts, group_by, average_within):
-        page_with_facts.average_within_choice.value = ["subject", "treatment"]
+    def test_grouping_by_the_chosen_column_falls_back_to_the_session(self, page_with_facts, group_by, unit_of_analysis):
+        unit_of_analysis.value = "treatment"
 
         group_by.value = ["treatment"]
 
-        assert average_within.value == ["subject"]
-        assert page_with_facts.average_within_choice.value == ["subject"]
+        assert unit_of_analysis.value == "Session"
 
-    def test_flags_empty_cells_of_each_chosen_column(self, page_with_facts, group_by):
+    def test_flags_empty_cells_of_the_chosen_column(self, page_with_facts, group_by, unit_of_analysis):
         group_by.value = ["treatment"]
 
-        page_with_facts.average_within_choice.value = ["subject"]
+        unit_of_analysis.value = "subject"
 
         assert page_with_facts.spreadsheet.flagged_cells == {"treatment": [], "subject": [2], "recording sites": []}
         assert "1 session needs a value for Group Analysis" in page_with_facts.legend.object
@@ -271,7 +247,7 @@ class TestAverageWithin:
 
 class TestRecordingSites:
     @pytest.fixture
-    def labeled_page(self, input_root, output_root, session_folders, selected_runs, group_by, average_within):
+    def labeled_page(self, input_root, output_root, session_folders, selected_runs, group_by, unit_of_analysis):
         """The page once Step 1 has labeled day 1's run at dms and day 2's runs at dms, then at dls and dms."""
         labels = {
             "mouse1/day1/output_1": ["control_dms", "signal_dms", "rewarded"],
@@ -287,7 +263,7 @@ class TestRecordingSites:
             session_folders=session_folders,
             selected_runs=selected_runs,
             group_by=group_by,
-            average_within=average_within,
+            unit_of_analysis=unit_of_analysis,
         )
 
     def test_shows_the_sites_of_each_sessions_labeled_runs(self, labeled_page):
@@ -370,7 +346,7 @@ class TestMergeShownRows:
 
 class TestUnselectedSessions:
     @pytest.fixture
-    def page_of_one_session(self, page, input_root, output_root, group_by, average_within):
+    def page_of_one_session(self, page, input_root, output_root, group_by, unit_of_analysis):
         """The page reopened with only ``mouse1/day1`` selected, over a table that lists all three sessions."""
         page.spreadsheet.table = grid_table(subject=["mouse1", "mouse1", "mouse2"])
         return GroupLabelingPage(
@@ -379,7 +355,7 @@ class TestUnselectedSessions:
             session_folders=[str(input_root / "mouse1" / "day1")],
             selected_runs={str(input_root / "mouse1" / "day1"): ["1"]},
             group_by=group_by,
-            average_within=average_within,
+            unit_of_analysis=unit_of_analysis,
         )
 
     def test_grid_shows_only_the_selected_sessions(self, page_of_one_session):

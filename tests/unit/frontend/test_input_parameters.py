@@ -1435,16 +1435,28 @@ class TestGroupBy:
     def test_no_chosen_column_is_an_empty_list(self, parameter_form):
         assert parameter_form.getInputParameters()["group_by"] == []
 
-    def test_offers_the_session_table_columns_to_average_within(self, bare_parameter_form, grouped_sessions):
+    def test_offers_the_session_and_the_table_columns_as_units(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
 
-        assert bare_parameter_form.average_within.options == ["sex", "drug"]
+        assert bare_parameter_form.unit_of_analysis.options == ["Session", "sex", "drug"]
 
-    def test_the_average_within_columns_are_an_input_parameter(self, bare_parameter_form, grouped_sessions):
+    def test_a_column_grouped_by_is_not_offered_as_a_unit(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
-        bare_parameter_form.average_within.value = ["sex", "drug"]
 
-        assert bare_parameter_form.getInputParameters()["average_within"] == ["sex", "drug"]
+        bare_parameter_form.group_by.value = ["drug"]
+
+        assert bare_parameter_form.unit_of_analysis.options == ["Session", "sex"]
+
+    def test_a_column_unit_is_averaged_within(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+        bare_parameter_form.unit_of_analysis.value = "sex"
+
+        assert bare_parameter_form.getInputParameters()["average_within"] == ["sex"]
+
+    def test_the_session_unit_averages_within_nothing(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+
+        assert bare_parameter_form.getInputParameters()["average_within"] == []
 
     def test_a_chosen_column_stands_in_for_selected_sessions(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions

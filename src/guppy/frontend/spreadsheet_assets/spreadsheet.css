@@ -171,54 +171,7 @@
   color: var(--guppy-ink);
 }
 
-/* Choosing the column the table is grouped by, from a pill in each heading. Its words come from CSS,
-   since the grid reads a column's name from its heading's text. */
-.guppy-spreadsheet .jss_worksheet > thead > tr > td:not(:first-child) {
-  padding-right: 92px;
-  text-overflow: ellipsis;
-}
-
-.guppy-spreadsheet .jss_worksheet > thead > tr > td.guppy-plain {
-  padding-right: 8px;
-}
-
-.guppy-spreadsheet .guppy-group-toggle {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  padding: 0 8px;
-  border: 1px solid #ced4da;
-  border-radius: 10px;
-  background-color: #ffffff;
-  color: var(--guppy-secondary-ink);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  white-space: nowrap;
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-
-.guppy-spreadsheet .guppy-group-toggle::after {
-  content: attr(data-label);
-}
-
-.guppy-spreadsheet .guppy-group-toggle:hover {
-  border-color: var(--guppy-accent);
-  color: var(--guppy-accent);
-}
-
-.guppy-spreadsheet .jss_worksheet > thead > tr > td.guppy-chosen {
-  background-color: #e7f1f9;
-  color: var(--guppy-accent);
-}
-
-.guppy-spreadsheet td.guppy-chosen .guppy-group-toggle {
-  border-color: var(--guppy-accent);
-  background-color: var(--guppy-accent);
-  color: #ffffff;
-}
-
+/* Cells Group Analysis needs a value in, and sessions in groups that mix recording sites. */
 .guppy-spreadsheet .jss_worksheet > tbody > tr > td.guppy-flagged-missing {
   background-color: #fdecea;
   box-shadow: inset 0 0 0 1px rgba(180, 35, 24, 0.35);
@@ -227,19 +180,6 @@
 .guppy-spreadsheet .jss_worksheet > tbody > tr > td.guppy-flagged-mixed-sites {
   background-color: #faeeda;
   box-shadow: inset 0 0 0 1px rgba(186, 117, 23, 0.5);
-}
-
-.guppy-spreadsheet .guppy-tooltip {
-  position: absolute;
-  z-index: 10;
-  max-width: 260px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background-color: var(--guppy-ink);
-  color: #ffffff;
-  font-size: 12px;
-  line-height: 1.4;
-  pointer-events: none;
 }
 
 /* Naming a column in its heading. */

@@ -21,7 +21,7 @@ def orchestrate_group_labeling_page(
     session_folders: list[str],
     selected_runs: dict[str, list[str]],
     group_by: pn.widgets.MultiChoice,
-    average_within: pn.widgets.MultiChoice,
+    unit_of_analysis: pn.widgets.Select,
 ) -> GroupLabelingPage:
     """Offer the Label Groups page for a project.
 
@@ -36,9 +36,9 @@ def orchestrate_group_labeling_page(
     selected_runs : dict of str to list of str
         The run names selected on the homepage for each session folder.
     group_by : panel.widgets.MultiChoice
-        The homepage's Group By choice, shown on the page.
-    average_within : panel.widgets.MultiChoice
-        The homepage's Average Within choice, shown on the page.
+        The homepage's Group By choice, whose columns' empty cells the page flags.
+    unit_of_analysis : panel.widgets.Select
+        The homepage's Unit of Analysis choice, whose column's empty cells the page flags.
 
     Returns
     -------
@@ -51,7 +51,7 @@ def orchestrate_group_labeling_page(
         session_folders=session_folders,
         selected_runs=selected_runs,
         group_by=group_by,
-        average_within=average_within,
+        unit_of_analysis=unit_of_analysis,
     )
     page_links.offer_template(name="Label Groups", template=page.build_template())
     return page

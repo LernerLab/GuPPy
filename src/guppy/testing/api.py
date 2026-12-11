@@ -47,6 +47,7 @@ from guppy.orchestration.store_labeling import build_store_labeling_templates
 from guppy.orchestration.visualize import visualizeResults
 from guppy.utils.session_table import (
     SESSION_COLUMN,
+    SESSION_UNIT,
     read_session_table,
     session_key,
     session_table_path,
@@ -1427,10 +1428,12 @@ def group_analysis(
     selected_runs : dict of str to list of str
         Run names per session; each grouped session needs exactly one.
     group_by : list of str
-        Session-table columns the sessions are grouped by, or ``"run name"``. Chosen on the Label Groups page.
+        Session-table columns the sessions are grouped by, or ``"run name"``. Chosen in the homepage's
+        Significance Testing section.
     average_within : iterable of str
-        Session-table columns each group's runs are averaged within before the group mean and error,
-        outermost first. Chosen on the Label Groups page.
+        The session-table column each group's runs are averaged within before the group mean and error,
+        its unit of analysis, or nothing to keep each session as its own unit. Chosen as the Unit of Analysis
+        in the homepage's Significance Testing section.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1446,7 +1449,8 @@ def group_analysis(
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
     template._widgets["group_by"].value = list(group_by)
-    template._widgets["average_within"].value = list(average_within)
+    (unit,) = list(average_within) or [SESSION_UNIT]
+    template._widgets["unit_of_analysis"].value = unit
     input_params = template._hooks["getInputParameters"]()
 
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
@@ -1550,7 +1554,7 @@ def step5(
         with. One of ``'z_score'``, ``'dff'`` or ``'Both'``. Defaults to ``'z_score'``.
     group_by : iterable of str
         Session-table columns whose groups to visualize alongside the selected session runs,
-        chosen on the Label Groups page. Defaults to none (no groups).
+        chosen in the homepage's Significance Testing section. Defaults to none (no groups).
 
     Returns
     -------
