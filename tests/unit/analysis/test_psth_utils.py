@@ -147,7 +147,7 @@ def test_get_corr_combinations_both_modes_reads_z_score_and_dff(tmp_path):
 
 def test_match_identical_labels_pairs_all_trials():
     labels = [10.0, 20.0, 30.0]
-    indices_a, indices_b, matched = match_trials_by_timestamp(labels, list(labels))
+    indices_a, indices_b, matched = match_trials_by_timestamp(labels, list(labels), tolerance=0.01)
     np.testing.assert_array_equal(indices_a, [0, 1, 2])
     np.testing.assert_array_equal(indices_b, [0, 1, 2])
     assert matched == [10.0, 20.0, 30.0]
@@ -157,7 +157,7 @@ def test_match_subsample_jitter_still_pairs():
     # Same events, corrected slightly differently per recording site (sub-sample jitter).
     labels_a = [10.0, 20.0, 30.0]
     labels_b = [10.002, 20.001, 29.998]
-    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b)
+    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b, tolerance=0.01)
     np.testing.assert_array_equal(indices_a, [0, 1, 2])
     np.testing.assert_array_equal(indices_b, [0, 1, 2])
 
@@ -166,7 +166,7 @@ def test_match_drops_trial_present_in_only_one_recording_site():
     # Recording site B is missing the 20.0 event; only 10.0 and 30.0 are shared.
     labels_a = [10.0, 20.0, 30.0]
     labels_b = [10.0, 30.0]
-    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b)
+    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b, tolerance=0.01)
     np.testing.assert_array_equal(indices_a, [0, 2])
     np.testing.assert_array_equal(indices_b, [0, 1])
     assert matched == [10.0, 30.0]
@@ -174,14 +174,58 @@ def test_match_drops_trial_present_in_only_one_recording_site():
 
 def test_match_parses_string_labels_from_hdf5():
     # Columns read back from HDF5 arrive as strings.
-    indices_a, indices_b, matched = match_trials_by_timestamp(["10.0", "20.0"], ["10.0", "20.0"])
+    indices_a, indices_b, matched = match_trials_by_timestamp(["10.0", "20.0"], ["10.0", "20.0"], tolerance=0.01)
     np.testing.assert_array_equal(indices_a, [0, 1])
     np.testing.assert_array_equal(indices_b, [0, 1])
 
 
+def test_match_disjoint_single_trials_returns_empty():
+    # Each recording site kept a different one of two events.
+    indices_a, indices_b, matched = match_trials_by_timestamp([10.0], [20.0], tolerance=0.01)
+    assert matched == []
+    assert indices_a.size == 0
+    assert indices_b.size == 0
+
+
+def test_match_single_trial_against_several_returns_empty():
+    # Recording site A kept only the 10.0 event; B kept 20.0 and 60.0.
+    indices_a, indices_b, matched = match_trials_by_timestamp([10.0], [20.0, 60.0], tolerance=0.01)
+    assert matched == []
+    assert indices_a.size == 0
+    assert indices_b.size == 0
+
+
+def test_match_unevenly_spaced_events_keeps_close_pair_apart():
+    # Events at 10.0 and 12.0 sit close together, the rest far apart; each recording site
+    # lost a different one of the close pair, so only 100.0 and 200.0 are shared.
+    labels_a = [10.0, 100.0, 200.0]
+    labels_b = [12.0, 100.0, 200.0]
+    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b, tolerance=0.01)
+    np.testing.assert_array_equal(indices_a, [1, 2])
+    np.testing.assert_array_equal(indices_b, [1, 2])
+    assert matched == [100.0, 200.0]
+
+
+def test_match_alternating_events_returns_empty():
+    # A regular train at 10-second spacing; A kept the odd events and B the even ones.
+    labels_a = [10.0, 30.0, 50.0]
+    labels_b = [20.0, 40.0, 60.0]
+    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b, tolerance=0.01)
+    assert matched == []
+    assert indices_a.size == 0
+    assert indices_b.size == 0
+
+
+def test_match_single_trial_with_subsample_jitter_pairs():
+    indices_a, indices_b, matched = match_trials_by_timestamp([10.0], [10.004], tolerance=0.01)
+    np.testing.assert_array_equal(indices_a, [0])
+    np.testing.assert_array_equal(indices_b, [0])
+    assert matched == [10.0]
+
+
 def test_match_no_shared_trials_returns_empty():
     # Distinct events farther apart than the tolerance are not paired.
-    indices_a, indices_b, matched = match_trials_by_timestamp([10.0, 20.0], [100.0, 200.0])
+    indices_a, indices_b, matched = match_trials_by_timestamp([10.0, 20.0], [100.0, 200.0], tolerance=0.01)
     assert matched == []
     assert indices_a.size == 0
     assert indices_b.size == 0
@@ -191,7 +235,7 @@ def test_match_bin_columns_matched_by_exact_label():
     # Numeric trials pair by timestamp; bin-aggregate columns pair by exact label.
     labels_a = [10.0, 20.0, "bin_(0-5)", "bin_(5-10)"]
     labels_b = [10.0, 20.0, "bin_(0-5)"]
-    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b)
+    indices_a, indices_b, matched = match_trials_by_timestamp(labels_a, labels_b, tolerance=0.01)
     np.testing.assert_array_equal(indices_a, [0, 1, 2])
     np.testing.assert_array_equal(indices_b, [0, 1, 2])
     assert matched == [10.0, 20.0, "bin_(0-5)"]
