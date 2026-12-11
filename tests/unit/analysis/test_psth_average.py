@@ -139,6 +139,43 @@ def test_average_psth_for_group_averages_the_members_means(tmp_path, group_folde
     np.testing.assert_allclose(result["timestamps"].values, np.array([0.0, 1.0, 2.0]))
 
 
+def test_average_psth_for_group_binned_trial_error_is_the_standard_error_across_members(tmp_path, group_folder):
+    # Each member holds two binned-trial columns, each constant over 2 timepoints. Across the
+    # three members, bin (0-5) takes the values 1, 2, 3 and bin (5-10) takes 2, 4, 6.
+    member_bins = [(1.0, 2.0), (2.0, 4.0), (3.0, 6.0)]
+    member_run_folders = []
+    for index, (first_bin, second_bin) in enumerate(member_bins, start=1):
+        member = tmp_path / f"session{index}" / "output_1"
+        member.mkdir(parents=True)
+        (member / "z_score_dms.hdf5").touch()
+        psth = pd.DataFrame(
+            {
+                "trial1": [first_bin, first_bin],
+                "bin_(0-5)": [first_bin, first_bin],
+                "bin_(5-10)": [second_bin, second_bin],
+                "timestamps": [0.0, 1.0],
+                "mean": [first_bin, first_bin],
+                "err": [0.0, 0.0],
+            }
+        )
+        psth.to_hdf(member / "event_lever_dms_z_score_dms.h5", key="df", mode="w")
+        member_run_folders.append(str(member))
+
+    average_psth_for_group(
+        member_run_folders=member_run_folders,
+        event="event_lever",
+        group_folder=str(group_folder),
+        inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
+    )
+
+    result = pd.read_hdf(group_folder / "event_lever_dms_z_score_dms.h5", key="df", mode="r")
+    np.testing.assert_allclose(result["bin_(0-5)"].values, [2.0, 2.0])
+    np.testing.assert_allclose(result["bin_(5-10)"].values, [4.0, 4.0])
+    # Sample standard deviations 1 and 2, over the square root of the 3 members.
+    np.testing.assert_allclose(result["bin_err_(0-5)"].values, [0.5773503, 0.5773503], atol=1e-6)
+    np.testing.assert_allclose(result["bin_err_(5-10)"].values, [1.1547005, 1.1547005], atol=1e-6)
+
+
 def test_average_psth_for_group_writes_into_the_given_group_folder(tmp_path, group_folder):
     session = tmp_path / "session1" / "output_1"
     session.mkdir(parents=True)
