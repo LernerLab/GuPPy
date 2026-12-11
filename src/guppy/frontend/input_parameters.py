@@ -2046,6 +2046,10 @@ class ParameterForm:
             df["Peak Start time"] = parameters["peak_startPoint"]
             df["Peak End time"] = parameters["peak_endPoint"]
             self.df_widget.value = df
+        if "group_by" in parameters:
+            self.group_by.value = list(parameters["group_by"])
+        if "average_within" in parameters:
+            self.unit_of_analysis.value = (parameters["average_within"] or [SESSION_UNIT])[0]
         if "psthComparisonsA" in parameters and "psthComparisonsB" in parameters:
             # Rebuilt rather than assigned into: a saved run may hold any number of
             # comparisons, and assigning a longer list into the existing index raises.
@@ -2079,7 +2083,12 @@ class ParameterForm:
 
         # Compare only the widget-backed analysis keys via JSON so NaN peak-window
         # entries compare equal (NaN != NaN under direct equality).
-        keys = list(self._scalar_parameter_widgets().keys()) + ["peak_startPoint", "peak_endPoint"]
+        keys = list(self._scalar_parameter_widgets().keys()) + [
+            "peak_startPoint",
+            "peak_endPoint",
+            "group_by",
+            "average_within",
+        ]
 
         def signature(params: dict[str, object]) -> str:
             return json.dumps({key: params.get(key) for key in keys}, sort_keys=True)

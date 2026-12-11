@@ -58,6 +58,8 @@ DEFAULT_ANALYSIS_PARAMETERS = {
     "transient_minimum_rise": 2.0,
     "computeBinnedMetrics": False,
     "binnedMetricsWidth": 120,
+    "group_by": [],
+    "average_within": [],
     "averageForGroup": False,
 }
 

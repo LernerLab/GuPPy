@@ -1458,6 +1458,31 @@ class TestGroupBy:
 
         assert bare_parameter_form.getInputParameters()["average_within"] == []
 
+    def test_selecting_a_saved_run_restores_the_grouping(
+        self, bare_parameter_form, grouped_sessions, tmp_path, output_root_folder
+    ):
+        run_dir = _write_run_with_parameters(
+            grouped_sessions[0],
+            "1",
+            {"group_by": ["drug"], "average_within": ["sex"]},
+            output_root_folder=output_root_folder,
+            input_root_folder=tmp_path,
+        )
+        bare_parameter_form.files_1.value = grouped_sessions
+
+        bare_parameter_form.outputs_selector.value = [run_dir]
+
+        assert bare_parameter_form.group_by.value == ["drug"]
+        assert bare_parameter_form.unit_of_analysis.value == "sex"
+
+    def test_a_saved_run_averaged_within_nothing_restores_the_session_unit(self, bare_parameter_form, grouped_sessions):
+        bare_parameter_form.files_1.value = grouped_sessions
+        bare_parameter_form.unit_of_analysis.value = "sex"
+
+        bare_parameter_form.setInputParameters({"group_by": [], "average_within": []})
+
+        assert bare_parameter_form.unit_of_analysis.value == "Session"
+
     def test_a_chosen_column_stands_in_for_selected_sessions(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
         bare_parameter_form.group_by.value = ["drug"]
@@ -1646,6 +1671,8 @@ SAVED_PARAMETERS = {
     "psthSignificanceAlpha": 0.01,
     "psthBootstrapResamples": 500,
     "binnedMetricsWidth": 60,
+    "group_by": [],
+    "average_within": [],
 }
 
 
@@ -1952,7 +1979,7 @@ class TestSavedSelections:
 ASSIGNED_PARAMETERS = {
     key: value
     for key, value in SAVED_PARAMETERS.items()
-    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod"}
+    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod", "group_by", "average_within"}
 }
 
 

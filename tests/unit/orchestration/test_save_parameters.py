@@ -56,6 +56,8 @@ PARAMETER_KEYS = {
     "transient_minimum_rise",
     "computeBinnedMetrics",
     "binnedMetricsWidth",
+    "group_by",
+    "average_within",
 }
 
 EXPECTED_KEYS = PARAMETER_KEYS | ARTIFACT_PROVENANCE_KEYS | {"guppy_version"}
@@ -71,8 +73,6 @@ ORCHESTRATION_ONLY_KEYS = {
     "group_member_run_folders",
     "group_destination_directories",
     "group_name",
-    "group_by",
-    "average_within",
 }
 
 
@@ -123,6 +123,8 @@ def base_input_parameters(tmp_path):
         "transient_minimum_rise": 2.0,
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
+        "group_by": ["treatment"],
+        "average_within": ["subject"],
         # orchestration-only keys that should not be saved
         "step": 0,
         "numberOfCores": 4,
@@ -133,8 +135,6 @@ def base_input_parameters(tmp_path):
         "group_member_run_folders": [],
         "group_destination_directories": [],
         "group_name": "",
-        "group_by": [],
-        "average_within": [],
     }
 
 
@@ -236,6 +236,8 @@ def test_save_parameters_single_folder(tmp_path):
         "transient_minimum_rise": 2.0,
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
+        "group_by": ["treatment"],
+        "average_within": ["subject"],
     }
 
     save_parameters(input_parameters)

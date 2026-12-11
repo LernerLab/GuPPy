@@ -55,6 +55,8 @@ EXPECTED_JSON_KEYS = {
     "transient_minimum_rise",
     "computeBinnedMetrics",
     "binnedMetricsWidth",
+    "group_by",
+    "average_within",
 }
 
 
