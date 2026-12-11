@@ -1,7 +1,8 @@
 """Display-time rendering for a comparison of two groups.
 
 Both groups' mean PSTHs are drawn on one plot, each with its standard-error band, so the
-two can be read against each other directly.
+two can be read against each other directly, with a bar over the stretches where their
+difference is significant.
 """
 
 import holoviews as hv
@@ -9,6 +10,11 @@ import numpy as np
 
 from .labels import TIME_LABEL
 from .palette import PLOT_COLORS, REFERENCE_LINE
+from .psth_significance import (
+    BAR_HEIGHT_FRACTION,
+    SIGNIFICANT_COLOR,
+    build_significance_bar,
+)
 
 
 def build_group_overlay(
@@ -18,8 +24,10 @@ def build_group_overlay(
     errors: dict[str, np.ndarray],
     value_label: str,
     title: str,
+    significant: np.ndarray,
+    significance_level: float,
 ) -> hv.Overlay:
-    """Draw several groups' mean PSTHs on one plot, each with its standard-error band.
+    """Draw several groups' mean PSTHs on one plot, each with its standard-error band, and the significance bar.
 
     Parameters
     ----------
@@ -33,11 +41,15 @@ def build_group_overlay(
         Y-axis label.
     title : str
         Plot title.
+    significant : np.ndarray
+        Per-timepoint flags marking where the groups' difference is significant.
+    significance_level : float
+        Alpha the difference was tested at, named in the legend.
 
     Returns
     -------
     hv.Overlay
-        One band and one curve per group, and a zero reference line.
+        One band and one curve per group, a zero reference line, and the significance bar.
     """
     timestamps = np.asarray(timestamps, dtype=float)
     layers = []
@@ -54,4 +66,18 @@ def build_group_overlay(
         )
     layers.append(hv.HLine(0).opts(color=REFERENCE_LINE, line_dash="dashed", line_width=1))
 
-    return hv.Overlay(layers).opts(title=title, responsive=True, height=400, legend_position="top_left")
+    lows = [np.asarray(means[name], dtype=float) - np.asarray(errors[name], dtype=float) for name in means]
+    highs = [np.asarray(means[name], dtype=float) + np.asarray(errors[name], dtype=float) for name in means]
+    bottom = float(np.nanmin(lows))
+    top = float(np.nanmax(highs))
+    # Headroom so the significance bar does not sit on top of the traces.
+    top = top + (top - bottom) * (BAR_HEIGHT_FRACTION * 2)
+    layers.append(
+        build_significance_bar(timestamps=timestamps, significant=significant, bottom=bottom, top=top)
+        .relabel(f"Significant (alpha = {significance_level:g})")
+        .opts(color=SIGNIFICANT_COLOR, line_color=None, show_legend=True)
+    )
+
+    return hv.Overlay(layers).opts(
+        title=title, ylim=(bottom, top), responsive=True, height=400, legend_position="top_left"
+    )

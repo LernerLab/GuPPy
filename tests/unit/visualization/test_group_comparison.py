@@ -15,12 +15,31 @@ class TestBuildGroupOverlay:
             errors={"drug": np.array([0.1, 0.1, 0.1]), "saline": np.array([0.2, 0.2, 0.2])},
             value_label="Z-Score",
             title="reward_dms_z_score_dms",
+            significant=np.array([0, 1, 1]),
+            significance_level=0.05,
         )
 
-        band_drug, curve_drug, band_saline, curve_saline, zero_line = overlay
+        band_drug, curve_drug, band_saline, curve_saline, zero_line, bar = overlay
         assert isinstance(band_drug, hv.Spread) and isinstance(zero_line, hv.HLine)
         assert (curve_drug.label, curve_saline.label) == ("drug", "saline")
         np.testing.assert_array_equal(curve_saline.dimension_values("Z-Score"), np.array([0.0, 0.5, 1.0]))
         np.testing.assert_array_equal(band_saline.dimension_values("err"), np.array([0.2, 0.2, 0.2]))
         assert curve_drug.opts.get().kwargs["color"] == GREEN
         assert curve_saline.opts.get().kwargs["color"] == BLUE
+
+    def test_marks_where_the_difference_is_significant(self):
+        overlay = build_group_overlay(
+            timestamps=np.array([0.0, 1.0, 2.0, 3.0]),
+            means={"drug": np.array([0.0, 2.0, 2.0, 0.0]), "saline": np.array([0.0, 0.0, 0.0, 0.0])},
+            errors={"drug": np.array([0.0, 0.0, 0.0, 0.0]), "saline": np.array([0.0, 0.0, 0.0, 0.0])},
+            value_label="Z-Score",
+            title="reward_dms_z_score_dms",
+            significant=np.array([0, 1, 1, 0]),
+            significance_level=0.05,
+        )
+
+        bar = overlay.get(5)
+        assert isinstance(bar, hv.Rectangles)
+        assert bar.label == "Significant (alpha = 0.05)"
+        # One stretch, spanning the two significant timepoints.
+        assert len(bar.data) == 1

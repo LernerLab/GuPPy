@@ -418,6 +418,8 @@ class _Card:
             errors={name_a: result["err_a"].to_numpy(), name_b: result["err_b"].to_numpy()},
             value_label=metric,
             title="Mean ± Standard Error",
+            significant=result["significant"].to_numpy(),
+            significance_level=float(result["alpha"].iloc[0]),
         )
         self.lower_pane.object = build_significance_panel(
             timestamps=timestamps,
