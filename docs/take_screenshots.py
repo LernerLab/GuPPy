@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import socket
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,7 +50,11 @@ from guppy.frontend.tonic_epochs import TonicEpochConfig, TonicResultsView
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
 from guppy.frontend.visualization_page import VisualizationPage
 from guppy.orchestration.home import build_homepage
-from guppy.orchestration.metadata import build_metadata_template
+from guppy.orchestration.metadata import (
+    MetadataSession,
+    build_metadata_template,
+    metadata_yaml_path,
+)
 from guppy.orchestration.store_labeling import build_store_labeling_template
 from guppy.settings import SETTINGS_PATH_VARIABLE
 from guppy.testing.api import (
@@ -69,9 +74,11 @@ from guppy.utils.dandi_preview import preview_asset
 from guppy.utils.nwb_metadata import (
     Channel,
     build_metadata_dict,
+    dump_yaml,
     load_yaml,
     parse_metadata_dict,
 )
+from guppy.utils.session_table import write_session_table
 from guppy.utils.utils import parse_run_name
 
 if TYPE_CHECKING:
@@ -1151,9 +1158,10 @@ def screenshot_dandi_asset_browser(page: Page) -> None:
 def _metadata_template() -> BasicTemplate:
     """Build the Step 6 form pre-filled from the example metadata, for the how-to figures.
 
-    ``build_metadata_template`` takes its channels as an argument, so the form renders without
-    a pipeline run behind it: the two channels below stand in for what ``derive_channels`` would
-    read out of a session's ``storesList.csv``.
+    ``build_metadata_template`` takes each session's channels as an argument, so the form renders
+    without a pipeline run behind it: the two channels below stand in for what ``derive_channels``
+    would read out of a session's ``storesList.csv``. The saved metadata and a small session table
+    go in a scratch output root folder, where the form reads them from.
     """
     channels = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
     example = load_yaml(
@@ -1181,24 +1189,55 @@ def _metadata_template() -> BasicTemplate:
     scalars = {
         **scalars,
         "session_description": "Fiber photometry recording during RI30 training.",
-        "session_start_time": "2018-10-30T10:33:32-05:00",
         "lab": "Lerner Lab",
         "institution": "Northwestern University",
-        "subject_id": "Photo_63_207",
-        "sex": "M",
         "species": "Mus musculus",
         "experimenter": ["Doe, Jane"],
     }
-    return build_metadata_template(
-        session_label="Photo_63_207 (1)",
-        channels=channels,
+    output_root_folder = Path(tempfile.mkdtemp())
+    session_names = ["mouse1/day1", "mouse1/day2", "mouse2/day1", "mouse2/day2"]
+    write_session_table(
+        output_root_folder=str(output_root_folder),
+        table=pd.DataFrame(
+            {
+                "session": session_names,
+                "subject": ["mouse1", "mouse1", "mouse2", "mouse2"],
+                "sex": ["M", "M", "F", "F"],
+                "condition": ["saline", "drug", "saline", "drug"],
+                "start_time": [
+                    "2018-10-30T10:33:32-05:00",
+                    "2018-10-31T10:41:07-05:00",
+                    "2018-10-30T11:52:15-05:00",
+                    "2018-10-31T12:03:48-05:00",
+                ],
+            }
+        ),
+    )
+    dump_yaml(
         metadata=build_metadata_dict(
             devices=devices,
             channel_rows=channel_rows,
             scalars=scalars,
             channels=channels,
+            session_table_columns={
+                "NWBFile": {"session_start_time": "start_time"},
+                "Subject": {"subject_id": "subject", "sex": "sex"},
+            },
         ),
-        metadata_yaml_path=str(SAMPLE_DATA_DIR / "nwb_metadata.yaml"),
+        path=metadata_yaml_path(output_root_folder=str(output_root_folder)),
+    )
+    sessions = [
+        MetadataSession(
+            session_path=str(output_root_folder / name),
+            run_folder=str(output_root_folder / name / "output_1"),
+            label=f"{name} (1)",
+            channels=channels,
+            require_session_start_time=True,
+        )
+        for name in session_names
+    ]
+    return build_metadata_template(
+        sessions=sessions, input_root_folder=str(output_root_folder), output_root_folder=str(output_root_folder)
     )
 
 
@@ -1214,10 +1253,10 @@ def _card_top(page: Page, title: str) -> float:
 
 
 def screenshot_input_metadata(page: Page) -> None:
-    """How-to: the top of the Step 6 form, down to the end of the Core NWB metadata card."""
+    """How-to: the top of the Step 6 form, down to the end of the Values That Differ by Session card."""
     pn.extension(notifications=True)
     url = _serve(_metadata_template())
-    page.set_viewport_size({"width": VIEWPORT["width"], "height": 1400})
+    page.set_viewport_size({"width": VIEWPORT["width"], "height": 2200})
     page.goto(url)
     page.get_by_text("NWB Metadata").first.wait_for()
     page.wait_for_timeout(1500)

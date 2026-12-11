@@ -73,7 +73,7 @@ The two registry tables are what hold this together. A GuPPy **recording site** 
 
 An analysis output describes signals, not the apparatus that produced them. GuPPy can read your `storesList.csv` and tell that a session has two recording sites, each with a signal and a control channel — but not which fiber, which LED wavelength, which virus, or which animal. NWB requires that chain, and no converter can invent it.
 
-That is what *Step 6: Input Metadata* exists to collect, and why it is a form rather than something derived. It is also why the same information is often identical across an entire cohort: it describes your rig and your preparation, so it is written once and reused.
+That is what *Step 6: Input Metadata* exists to collect, and why it is a form rather than something derived. It is also why the same information is often identical across an entire cohort: it describes your rig and your preparation, so the form is filled in once for a whole experiment, and the facts that do change from session to session, such as which animal was recorded, are read from the session table.
 
 ## When GuPPy is not the whole experiment
 

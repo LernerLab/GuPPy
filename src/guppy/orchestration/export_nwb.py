@@ -3,7 +3,8 @@
 Each selected ``(session, run)`` pair is written to one NWB file in its output directory, by
 whichever of two routes the session's source calls for. A session recorded in a raw acquisition
 format is bundled with its GuPPy outputs by the neuroconv :class:`GuppyConverter`, with the
-converter's auto-filled metadata merged with the session-level YAML overlay produced by Step 6.
+converter's auto-filled metadata merged with the session's share of the project metadata saved by
+Step 6.
 A session GuPPy processed out of an NWB file — a local file or a DANDI asset — is instead handed
 to the standalone :class:`GuppyInterface`, which adds the GuPPy outputs to the file it came from.
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 from pynwb import NWBFile
 from pynwb.device import DeviceModel
 
-from .metadata import METADATA_FILENAME
+from .metadata import metadata_yaml_path, session_table_values
 from .save_parameters import read_artifact_provenance
 from ..extractors.dandi_nwb_recording_extractor import (
     _stream_nwb,
@@ -27,6 +28,12 @@ from ..utils import progress
 from ..utils.acquisition_format import resolve_session_source
 from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.nwb_io import open_nwbfile_io, write_nwbfile_from_source
+from ..utils.nwb_metadata import (
+    derive_channels,
+    load_yaml,
+    parse_session_start_time,
+    session_metadata,
+)
 from ..utils.progress import step_error_handler
 from ..utils.utils import (
     RAISE_ISSUE_URL,
@@ -91,15 +98,6 @@ def _validate_artifact_removal_methods(
         )
 
 
-def _overlay_metadata_yaml(*, metadata: dict, metadata_yaml_path: str | None) -> dict:
-    """Apply the session's ``nwb_metadata.yaml`` on top of auto-filled metadata, when it exists."""
-    from neuroconv.utils import dict_deep_update, load_dict_from_file
-
-    if metadata_yaml_path and Path(metadata_yaml_path).exists():
-        return dict_deep_update(metadata, load_dict_from_file(metadata_yaml_path))
-    return metadata
-
-
 def _adopt_orphan_device_models(*, nwbfile: NWBFile) -> None:
     """Give every device model read off a legacy file a place in ``nwbfile``.
 
@@ -157,7 +155,6 @@ def _export_session_from_nwb_source(
     *,
     nwb_source: str,
     guppy_folder_path: str,
-    metadata_yaml_path: str | None,
     nwbfile_path: str | Path,
 ) -> str:
     """Add one GuPPy session/run's outputs to the NWB file it was processed out of.
@@ -187,7 +184,7 @@ def _export_session_from_nwb_source(
     with closing(source_io):
         interface.add_to_nwbfile(
             nwbfile=nwbfile,
-            metadata=_overlay_metadata_yaml(metadata=interface.get_metadata(), metadata_yaml_path=metadata_yaml_path),
+            metadata=interface.get_metadata(),
         )
         write_nwbfile_from_source(
             nwbfile=nwbfile,
@@ -205,7 +202,7 @@ def export_session_to_nwb(
     session_folder_path: str,
     acquisition_format: str,
     guppy_folder_path: str,
-    metadata_yaml_path: str | None,
+    metadata_overlay: dict,
     nwbfile_path: str | Path,
     nwb_source: str | None = None,
 ) -> str:
@@ -222,9 +219,10 @@ def export_session_to_nwb(
         :func:`~guppy.utils.acquisition_format.resolve_acquisition_format`.
     guppy_folder_path : str
         Path to the GuPPy ``<session>_output_<run>`` directory.
-    metadata_yaml_path : str or None
-        The session's metadata overlay (``nwb_metadata.yaml``). Applied, when
-        present, on top of the auto-filled metadata.
+    metadata_overlay : dict
+        The session's metadata, as returned by :func:`~guppy.utils.nwb_metadata.session_metadata`.
+        Applied on top of the auto-filled metadata; empty to export the auto-filled metadata alone.
+        Not used when ``nwb_source`` is given.
     nwbfile_path : str or Path
         Output path for the written ``.nwb`` file.
     nwb_source : str or None, optional
@@ -246,13 +244,13 @@ def export_session_to_nwb(
         return _export_session_from_nwb_source(
             nwb_source=nwb_source,
             guppy_folder_path=guppy_folder_path,
-            metadata_yaml_path=metadata_yaml_path,
             nwbfile_path=nwbfile_path,
         )
 
     # Imported here rather than at module scope because neuroconv is slow to import, and the GUI
     # imports this module at startup to wire up the Export button.
     from neuroconv.converters import GuppyConverter
+    from neuroconv.utils import dict_deep_update
 
     converter = GuppyConverter(
         fiber_photometry_folder_path=session_folder_path,
@@ -261,7 +259,7 @@ def export_session_to_nwb(
         acquisition_format=acquisition_format,
     )
 
-    metadata = _overlay_metadata_yaml(metadata=converter.get_metadata(), metadata_yaml_path=metadata_yaml_path)
+    metadata = dict_deep_update(converter.get_metadata(), metadata_overlay)
 
     # Only a TDT tank's header always records one, so for every other format the metadata form is the
     # only source. Checked here because pynwb's own failure names neither the session nor the step
@@ -272,6 +270,8 @@ def export_session_to_nwb(
             f"'{acquisition_format}' raw files do not record one, so it must be supplied in "
             f"Step 6 (Input Metadata) before exporting."
         )
+    # A start time read from the session table arrives as the cell's text, which NWBFile rejects.
+    metadata["NWBFile"]["session_start_time"] = parse_session_start_time(metadata["NWBFile"]["session_start_time"])
 
     converter.run_conversion(
         nwbfile_path=nwbfile_path,
@@ -297,6 +297,16 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
     _validate_artifact_removal_methods(
         pairs=pairs, output_root_folder=output_root_folder, input_root_folder=input_root_folder
     )
+    project_metadata_path = metadata_yaml_path(output_root_folder=output_root_folder)
+    project_metadata = load_yaml(project_metadata_path) if Path(project_metadata_path).exists() else {}
+    # Checks up front that the session table has every column the metadata reads, so a missing one
+    # stops the step once rather than failing each session.
+    session_table_values(
+        metadata=project_metadata,
+        session_paths=[],
+        input_root_folder=input_root_folder,
+        output_root_folder=output_root_folder,
+    )
     progress.start(len(pairs))
 
     failures = []
@@ -305,7 +315,6 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
             session_path, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
         )
         session_basename = Path(session_path.rstrip(os.sep)).name
-        metadata_yaml_path = Path(guppy_folder_path) / METADATA_FILENAME
         # Name the file after the session and run rather than the output directory, so exports
         # from multiple runs/sessions stay distinct and can be aggregated into one folder
         # without renaming.
@@ -316,11 +325,24 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
             acquisition_format, nwb_source = resolve_session_source(
                 session_folder_path=session_path, inputParameters=inputParameters
             )
+            metadata_overlay = {}
+            if nwb_source is None and project_metadata:
+                session_values = session_table_values(
+                    metadata=project_metadata,
+                    session_paths=[session_path],
+                    input_root_folder=input_root_folder,
+                    output_root_folder=output_root_folder,
+                )[session_path]
+                metadata_overlay = session_metadata(
+                    metadata=project_metadata,
+                    channels=derive_channels(output_dir=guppy_folder_path),
+                    session_values=session_values,
+                )
             export_session_to_nwb(
                 session_folder_path=session_path,
                 acquisition_format=acquisition_format,
                 guppy_folder_path=guppy_folder_path,
-                metadata_yaml_path=metadata_yaml_path,
+                metadata_overlay=metadata_overlay,
                 nwbfile_path=nwbfile_path,
                 nwb_source=nwb_source,
             )
