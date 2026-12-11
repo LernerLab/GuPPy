@@ -1,6 +1,7 @@
 import json
 import re
 
+import holoviews as hv
 import numpy as np
 import pandas as pd
 import pytest
@@ -45,6 +46,15 @@ def significance(*, n: int, n_b: int | None = None, paired: int | None = None, *
     return table
 
 
+def unit_traces(overlay: hv.Overlay) -> dict[str, list[list[float]]]:
+    """Read each group's unit traces out of a unit-traces plot, keyed by the group's name."""
+    return {
+        layer.label: [path[:, 1].tolist() for path in layer.split(datatype="array")]
+        for layer in overlay
+        if isinstance(layer, hv.Path)
+    }
+
+
 def write_significance(folder, name: str, table: pd.DataFrame) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     write_psth_significance_to_hdf5(filepath=folder, significance=table, name=name)
@@ -65,7 +75,8 @@ def group_folders(make_psth_output_folder):
     """Drug and saline groups of subjects, each tested against baseline, and their comparison."""
     folders = {}
     for name in ("drug", "saline"):
-        folder = make_psth_output_folder(f"groups/treatment/{name}_group", events=["reward"], mean=[0.0, 1.0, 2.0])
+        mean = [1.0, 2.0, 3.0] if name == "drug" else [0.0, 1.0, 2.0]
+        folder = make_psth_output_folder(f"groups/treatment/{name}_group", events=["reward"], mean=mean)
         (folder / "group_members.json").write_text(
             json.dumps({"member_run_folders": [], "average_within": ["subject"], "member_attributes": {}})
         )
@@ -165,6 +176,13 @@ class TestPsthComparisonsView:
         assert card.unit_select.disabled
         assert facts(card.caption.object) == {"Comparison": "reward_dms vs zero", "n": "40"}
 
+    def test_a_run_folders_baseline_test_draws_each_trial(self, view):
+        card = view.baseline_card
+
+        assert card.traces_pane.visible
+        assert unit_traces(card.traces_pane.object) == {"reward_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]]}
+        assert card.traces_pane.object.opts.get().kwargs["title"] == "One Trace per Trial"
+
     def test_a_groups_baseline_test_is_locked_to_its_unit(self, view, output_folders):
         card = view.baseline_card
 
@@ -182,6 +200,12 @@ class TestPsthComparisonsView:
             "Comparison": "reward_dms − cue_dms",
             "n": "40 and 35",
             "Design": "Unpaired",
+        }
+
+    def test_the_events_card_draws_each_trial_of_both_events(self, view):
+        assert unit_traces(view.events_card.traces_pane.object) == {
+            "reward_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
+            "cue_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
         }
 
     def test_an_event_pair_written_without_its_design_reads_as_unpaired(
@@ -209,6 +233,16 @@ class TestPsthComparisonsView:
         assert card.unit_select.value == "subject"
         assert facts(card.caption.object) == {"Comparison": "drug − saline", "n": "5 in both", "Design": "Paired"}
         assert card.lower_pane.visible
+
+    def test_the_groups_card_draws_each_unit_of_both_groups(self, view):
+        card = view.groups_card
+
+        assert card.traces_pane.visible
+        assert unit_traces(card.traces_pane.object) == {
+            "drug": [[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]],
+            "saline": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
+        }
+        assert card.traces_pane.object.opts.get().kwargs["title"] == "One Trace per Subject"
 
     def test_an_untested_group_comparison_shows_no_difference_plot(
         self, group_folders, output_folders, panel_extension

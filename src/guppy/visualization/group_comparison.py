@@ -2,7 +2,7 @@
 
 Both groups' mean PSTHs are drawn on one plot, each with its standard-error band, so the
 two can be read against each other directly, with a bar over the stretches where their
-difference is significant.
+difference is significant. A second plot draws every unit's trace behind each group's mean.
 """
 
 import holoviews as hv
@@ -81,3 +81,50 @@ def build_group_overlay(
     return hv.Overlay(layers).opts(
         title=title, ylim=(bottom, top), responsive=True, height=400, legend_position="top_left"
     )
+
+
+def build_unit_traces(
+    *,
+    timestamps: np.ndarray,
+    traces: dict[str, np.ndarray],
+    value_label: str,
+    title: str,
+) -> hv.Overlay:
+    """Draw every unit's PSTH in each group, faint, under the group's mean in the same color.
+
+    Parameters
+    ----------
+    timestamps : np.ndarray
+        PSTH time axis shared by every group.
+    traces : dict of str to np.ndarray
+        Each group's unit traces, shape ``(num_units, num_timepoints)``, keyed by the group's name, in
+        drawing order.
+    value_label : str
+        Y-axis label.
+    title : str
+        Plot title.
+
+    Returns
+    -------
+    hv.Overlay
+        Per group, one path per unit then its mean curve, which names the group in the legend, and a zero
+        reference line.
+    """
+    timestamps = np.asarray(timestamps, dtype=float)
+    layers = []
+    for (name, unit_traces), color in zip(traces.items(), PLOT_COLORS, strict=False):
+        unit_traces = np.asarray(unit_traces, dtype=float)
+        layers.append(
+            hv.Path(
+                [np.column_stack([timestamps, trace]) for trace in unit_traces],
+                kdims=[TIME_LABEL, value_label],
+                label=name,
+            ).opts(color=color, line_alpha=0.3, line_width=1)
+        )
+        layers.append(
+            hv.Curve(
+                (timestamps, np.nanmean(unit_traces, axis=0)), kdims=[TIME_LABEL], vdims=[value_label], label=name
+            ).opts(color=color, line_width=2.5)
+        )
+    layers.append(hv.HLine(0).opts(color=REFERENCE_LINE, line_dash="dashed", line_width=1))
+    return hv.Overlay(layers).opts(title=title, responsive=True, height=400, legend_position="top_left")

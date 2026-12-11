@@ -1,7 +1,7 @@
 import holoviews as hv
 import numpy as np
 
-from guppy.visualization.group_comparison import build_group_overlay
+from guppy.visualization.group_comparison import build_group_overlay, build_unit_traces
 from guppy.visualization.palette import BLUE, GREEN
 
 
@@ -43,3 +43,29 @@ class TestBuildGroupOverlay:
         assert bar.label == "Significant (alpha = 0.05)"
         # One stretch, spanning the two significant timepoints.
         assert len(bar.data) == 1
+
+
+class TestBuildUnitTraces:
+    def test_draws_each_units_trace_and_the_mean_per_group_in_palette_order(self):
+        overlay = build_unit_traces(
+            timestamps=np.array([0.0, 1.0, 2.0]),
+            traces={
+                "drug": np.array([[1.0, 2.0, 3.0], [3.0, 4.0, 5.0]]),
+                "saline": np.array([[0.0, 0.5, 1.0]]),
+            },
+            value_label="Z-Score",
+            title="One Trace per Subject",
+        )
+
+        units_drug, mean_drug, units_saline, mean_saline, zero_line = overlay
+        assert isinstance(units_drug, hv.Path) and isinstance(zero_line, hv.HLine)
+        assert (mean_drug.label, mean_saline.label) == ("drug", "saline")
+        assert [path[:, 1].tolist() for path in units_drug.split(datatype="array")] == [
+            [1.0, 2.0, 3.0],
+            [3.0, 4.0, 5.0],
+        ]
+        np.testing.assert_array_equal(mean_drug.dimension_values("Z-Score"), np.array([2.0, 3.0, 4.0]))
+        np.testing.assert_array_equal(mean_saline.dimension_values("Z-Score"), np.array([0.0, 0.5, 1.0]))
+        assert units_drug.opts.get().kwargs["color"] == mean_drug.opts.get().kwargs["color"] == GREEN
+        assert units_saline.opts.get().kwargs["color"] == BLUE
+        assert overlay.opts.get().kwargs["title"] == "One Trace per Subject"

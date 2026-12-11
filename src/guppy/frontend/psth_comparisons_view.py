@@ -5,7 +5,7 @@ compared, both within one output folder, from the folder's ``psth_significance_o
 one event compared between two groups, from the comparison folders Group Analysis writes. Each card shows
 its unit of analysis, locked to the one the results were computed at: a session run's trials, or a group's
 unit chosen on the Home tab. Its facts say what is compared, how many units entered and whether the
-comparison is paired.
+comparison is paired, and a plot draws each unit's trace.
 """
 
 import json
@@ -19,14 +19,14 @@ import panel as pn
 
 from .parameterized_plotter import METRIC_LABELS, PSTH_METRICS
 from .plot_card import CONTROL_MARGIN, plot_card, run_folder_width, toolbar_field
-from .typography import BODY_SIZE, INK, SECONDARY_INK, SEMIBOLD, SMALL_SIZE
+from .typography import BODY_SIZE, INK, SECONDARY_INK, SEMIBOLD, SMALL_SIZE, title_case
 from ..analysis.io_utils import (
     PSTH_SIGNIFICANCE_DIRNAME,
     PSTH_SIGNIFICANCE_PREFIX,
     recording_sites_for_output_directory,
 )
 from ..analysis.standard_io import read_psth_significance_from_hdf5
-from ..orchestration.psth_significance import comparison_name
+from ..orchestration.psth_significance import comparison_name, psth_sample_columns
 from ..utils.group_comparisons import read_comparison_manifest
 from ..utils.session_table import SESSION_UNIT
 from ..utils.utils import (
@@ -35,7 +35,7 @@ from ..utils.utils import (
     parse_group_name,
     read_Df,
 )
-from ..visualization.group_comparison import build_group_overlay
+from ..visualization.group_comparison import build_group_overlay, build_unit_traces
 from ..visualization.psth_significance import build_significance_panel
 
 if TYPE_CHECKING:
@@ -130,6 +130,29 @@ def group_comparison_results(comparison_folder: str) -> dict[tuple[str, str], st
             if name.endswith(suffix):
                 found[(metric, name[: -len(suffix)])] = name
     return found
+
+
+def unit_traces(*, folder: str, event: str, metric: str) -> tuple[np.ndarray, np.ndarray]:
+    """Read the trace of each unit an output folder's PSTH of one event holds.
+
+    Parameters
+    ----------
+    folder : str
+        A session run folder, whose units are trials, or a group folder.
+    event : str
+        The event label, carrying its recording site.
+    metric : str
+        The PSTH metric, such as ``z_score``.
+
+    Returns
+    -------
+    tuple of np.ndarray
+        ``(timestamps, traces)``, ``traces`` of shape ``(num_units, num_timepoints)``.
+    """
+    site = event.rsplit("_", 1)[-1]
+    psth = read_Df(folder, event, f"{metric}_{site}")
+    traces = np.asarray(psth[psth_sample_columns(psth)], dtype=float).T
+    return np.asarray(psth["timestamps"], dtype=float), traces
 
 
 def comparison_facts(*, comparison: str, n: str, design: str | None) -> str:
@@ -238,6 +261,7 @@ class _Card:
         # The left margin lines the facts up with the toolbar's labels above them.
         self.caption = pn.pane.HTML(sizing_mode="stretch_width", margin=(8, 10, 4, 23))
         self.upper_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
+        self.traces_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.lower_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.unit_select = pn.widgets.Select(width=160, margin=CONTROL_MARGIN, disabled=True)
         self._updating = False
@@ -263,7 +287,21 @@ class _Card:
     def _show_message(self, message: str) -> None:
         self.caption.object = message
         self.upper_pane.visible = False
+        self.traces_pane.visible = False
         self.lower_pane.visible = False
+
+    def _show_traces(self, *, folders: dict[str, tuple[str, str]], unit: str) -> None:
+        """Draw each unit's trace of every side, from its ``(folder, event)``, keyed by the side's name."""
+        traces = {}
+        for name, (folder, event) in folders.items():
+            timestamps, traces[name] = unit_traces(folder=folder, event=event, metric=self.view.metric)
+        self.traces_pane.object = build_unit_traces(
+            timestamps=timestamps,
+            traces=traces,
+            value_label=METRIC_LABELS[self.view.metric],
+            title=f"One Trace per {title_case(unit)}",
+        )
+        self.traces_pane.visible = True
 
     def _show_difference(
         self,
@@ -334,7 +372,7 @@ class _Card:
                     pn.widgets.TooltipIcon(value=UNIT_OF_ANALYSIS_HELP, margin=(5, 0, 0, 0)),
                 ),
             ],
-            body=[self.caption, self.upper_pane, self.lower_pane],
+            body=[self.caption, self.upper_pane, self.traces_pane, self.lower_pane],
         )
         self.card.visible = visible
         if visible:
@@ -416,6 +454,7 @@ class _BaselineCard(_FolderCard):
             title=event,
         )
         self.upper_pane.visible = True
+        self._show_traces(folders={event: (self.folder, event)}, unit=folder_unit(self.folder))
         self.lower_pane.visible = False
 
 
@@ -458,6 +497,9 @@ class _EventsCard(_FolderCard):
             errors={event: psth["err"].to_numpy() for event, psth in psths.items()},
             name_a=event_a,
             name_b=event_b,
+        )
+        self._show_traces(
+            folders={event: (self.folder, event) for event in (event_a, event_b)}, unit=folder_unit(self.folder)
         )
 
 
@@ -527,4 +569,9 @@ class _GroupsCard(_Card):
             errors={name_a: result["err_a"].to_numpy(), name_b: result["err_b"].to_numpy()},
             name_a=name_a,
             name_b=name_b,
+        )
+        manifest = read_comparison_manifest(comparison_folder=folder)
+        self._show_traces(
+            folders={name_a: (manifest["group_a"], event), name_b: (manifest["group_b"], event)},
+            unit=folder_unit(manifest["group_a"]),
         )
