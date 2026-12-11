@@ -77,7 +77,6 @@ class TestComparisonFacts:
 
         assert facts(html) == {
             "Comparison": "drug − saline",
-            "Unit of Analysis": "subject",
             "n": "10 in both",
             "Design": "Paired",
         }
@@ -86,7 +85,7 @@ class TestComparisonFacts:
     def test_a_single_side_has_no_design(self):
         html = comparison_facts(comparison="reward_dms vs zero", unit="Session", n="40", design=None, sessions=40)
 
-        assert facts(html) == {"Comparison": "reward_dms vs zero", "Unit of Analysis": "session", "n": "40"}
+        assert facts(html) == {"Comparison": "reward_dms vs zero", "n": "40"}
 
     def test_trials_from_many_sessions_carry_a_warning(self):
         html = comparison_facts(comparison="reward_dms vs zero", unit="Trial", n="400", design=None, sessions=40)
@@ -116,7 +115,6 @@ class TestPsthComparisonsView:
         assert card.column_select.value == "treatment"
         assert facts(card.caption.object) == {
             "Comparison": "drug − saline",
-            "Unit of Analysis": "session",
             "n": "3 and 3",
             "Design": "Unpaired",
         }

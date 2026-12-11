@@ -136,20 +136,15 @@ def split_columns(runs: list[ComparisonRun]) -> list[str]:
     return sorted((column for column in columns if counts[column] >= 2), key=lambda column: counts[column])
 
 
-def unit_noun(unit: str) -> str:
-    """Name one unit of analysis in a caption, e.g. ``trial`` or ``subject``."""
-    return unit.lower() if unit in (TRIAL_UNIT, SESSION_UNIT) else unit
-
-
 def comparison_facts(*, comparison: str, unit: str, n: str, design: str | None, sessions: int) -> str:
-    """Lay out what a comparison compares, its unit of analysis, its count and its design, side by side.
+    """Lay out what a comparison compares, how many units entered and its design, side by side.
 
     Parameters
     ----------
     comparison : str
         What is compared, such as ``drug − saline``.
     unit : str
-        The unit of analysis.
+        The unit of analysis, which decides whether the warning line shows.
     n : str
         How many units entered, such as ``10`` or ``50 and 40``.
     design : str or None
@@ -162,7 +157,7 @@ def comparison_facts(*, comparison: str, unit: str, n: str, design: str | None, 
     str
         HTML: one labeled value per fact, then the warning when there is one.
     """
-    facts = [("Comparison", comparison), ("Unit of Analysis", unit_noun(unit)), ("n", n)]
+    facts = [("Comparison", comparison), ("n", n)]
     if design is not None:
         facts.append(("Design", design))
     cells = "".join(
@@ -367,7 +362,8 @@ class _Card:
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         self.view = view
-        self.caption = pn.pane.HTML(sizing_mode="stretch_width", margin=(8, 10))
+        # The left margin lines the facts up with the toolbar's labels above them.
+        self.caption = pn.pane.HTML(sizing_mode="stretch_width", margin=(8, 10, 4, 23))
         self.upper_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.lower_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.unit_select = pn.widgets.Select(width=160, margin=CONTROL_MARGIN)
