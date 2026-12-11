@@ -460,7 +460,7 @@ def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
     page = step5(
         base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, group_by=["condition"]
     )
-    assert page.dashboard.tab_names[-1] == "Group Comparisons"
+    assert page.dashboard.tab_names[-1] == "PSTH Comparisons"
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

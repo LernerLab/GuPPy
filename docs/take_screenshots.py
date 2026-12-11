@@ -31,7 +31,6 @@ import panel as pn
 
 from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
-from guppy.frontend.across_runs_view import OutputFolder
 from guppy.frontend.artifact_windows_page import ArtifactWindowSelector
 from guppy.frontend.covariate_correlation_view import build_covariate_correlation_view
 from guppy.frontend.custom_events_config import CustomEventsConfig
@@ -47,7 +46,7 @@ from guppy.frontend.raw_data_view import build_raw_data_view_page
 from guppy.frontend.store_labeling_selector import StoreLabelingSelector
 from guppy.frontend.tonic_epochs import TonicEpochConfig, TonicResultsView
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
-from guppy.frontend.visualization_page import VisualizationPage
+from guppy.frontend.visualization_page import OutputFolder, VisualizationPage
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.metadata import build_metadata_template
 from guppy.orchestration.store_labeling import build_store_labeling_template

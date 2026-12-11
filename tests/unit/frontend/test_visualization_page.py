@@ -1,14 +1,10 @@
-import numpy as np
-import pandas as pd
 import panel as pn
 import pytest
 
-from guppy.analysis.standard_io import write_psth_significance_to_hdf5
-from guppy.frontend.across_runs_view import OutputFolder
-from guppy.frontend.visualization_page import VisualizationPage
-from guppy.utils.group_comparisons import write_comparison_manifest
+from guppy.frontend.psth_comparisons_view import ComparisonRun, ComparisonSettings
+from guppy.frontend.visualization_page import OutputFolder, VisualizationPage
 
-DASHBOARD_TABS = ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates", "Significance"]
+DASHBOARD_TABS = ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates"]
 
 
 def field_labels(layout):
@@ -53,38 +49,6 @@ def single_folder_page(output_folders, panel_extension):
     return VisualizationPage(output_folders=output_folders[:1], x_min=-1.0, x_max=1.0)
 
 
-@pytest.fixture
-def comparison_folder(tmp_path):
-    """A drug vs. saline comparison holding one result."""
-    folder = tmp_path / "groups" / "treatment" / "drug_vs_saline_comparison"
-    folder.mkdir(parents=True)
-    write_comparison_manifest(
-        comparison_folder=str(folder),
-        group_folder_a=str(folder.parent / "drug_group"),
-        group_folder_b=str(folder.parent / "saline_group"),
-    )
-    timestamps = np.array([-1.0, 0.0, 1.0])
-    significance = pd.DataFrame(
-        {
-            "timestamps": timestamps,
-            "mean_a": [0.0, 2.0, 1.0],
-            "err_a": [0.1, 0.1, 0.1],
-            "mean_b": [0.0, 1.0, 1.0],
-            "err_b": [0.1, 0.1, 0.1],
-            "estimate": [0.0, 1.0, 0.0],
-            "ci_lower": [-0.5, 0.5, -0.5],
-            "ci_upper": [0.5, 1.5, 0.5],
-            "significant": [0, 1, 0],
-            "alpha": 0.05,
-            "n": 4,
-            "n_b": 4,
-            "paired": 1,
-        }
-    )
-    write_psth_significance_to_hdf5(filepath=folder, significance=significance, name="reward_dms_z_score_dms")
-    return str(folder)
-
-
 class TestVisualizationPage:
     def test_opens_on_the_first_folders_dashboard(self, page, output_folders):
         assert page.dashboard.filepath == output_folders[0].path
@@ -107,9 +71,6 @@ class TestVisualizationPage:
         assert select.options == {"mouse_01": output_folders[0].path, "mouse_02": output_folders[1].path}
         assert select.value == output_folders[0].path
 
-    def test_the_across_runs_tab_has_no_output_folder_dropdown(self, page, output_folders):
-        assert folder_selects(tab(page, "Across Runs"), output_folders) == []
-
     def test_one_folder_has_no_output_folder_dropdown(self, single_folder_page, output_folders):
         assert folder_selects(single_folder_page.layout, output_folders[:1]) == []
         assert "Output Folder" not in field_labels(single_folder_page.layout)
@@ -123,29 +84,30 @@ class TestVisualizationPage:
         (new_select,) = folder_selects(tab(page, "PSTH"), output_folders)
         assert new_select.value == output_folders[1].path
 
-    def test_the_across_runs_tab_follows_the_dashboards_own(self, page):
-        assert page.dashboard.tab_names == [
-            "PSTH",
-            "Heat Map",
-            "Tonic",
-            "Binned",
-            "Covariates",
-            "Significance",
-            "Across Runs",
-        ]
+    def test_without_comparison_runs_only_the_dashboards_own_tabs_show(self, page):
+        assert page.dashboard.tab_names == DASHBOARD_TABS
 
-    def test_group_comparisons_follow_the_across_runs_tab(self, output_folders, comparison_folder, panel_extension):
+    def test_the_psth_comparisons_tab_follows_the_dashboards_own(self, output_folders, panel_extension):
+        comparison_runs = [
+            ComparisonRun(
+                path=output_folder.path,
+                session=output_folder.label,
+                attributes={"run name": "1"},
+                events=output_folder.events,
+                available_metrics=output_folder.available_metrics,
+            )
+            for output_folder in output_folders
+        ]
         page = VisualizationPage(
-            output_folders=output_folders, x_min=-1.0, x_max=1.0, comparison_folders=[comparison_folder]
+            output_folders=output_folders,
+            x_min=-1.0,
+            x_max=1.0,
+            comparison_runs=comparison_runs,
+            comparison_settings=ComparisonSettings(significance_level=0.05, num_resamples=100, filter_window=1),
         )
 
-        assert page.dashboard.tab_names[-2:] == ["Across Runs", "Group Comparisons"]
-
-    def test_no_comparisons_have_no_group_comparisons_tab(self, page):
-        assert "Group Comparisons" not in page.dashboard.tab_names
-
-    def test_one_folder_has_no_across_runs_tab(self, single_folder_page):
-        assert "Across Runs" not in single_folder_page.dashboard.tab_names
+        assert page.dashboard.tab_names == [*DASHBOARD_TABS, "PSTH Comparisons"]
+        assert folder_selects(tab(page, "PSTH Comparisons"), output_folders) == []
 
     def test_choosing_a_folder_shows_its_dashboard(self, page, output_folders):
         page.choose_folder(path=output_folders[1].path)

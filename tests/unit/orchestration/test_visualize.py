@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from guppy.frontend.across_runs_view import OutputFolder
+from guppy.frontend.visualization_page import OutputFolder
 from guppy.orchestration.visualize import (
     _output_folder,
     _validate_results_exist,
@@ -185,6 +185,9 @@ class TestVisualizeResultsSelectionSources:
             "selectForTransientsComputation": "z_score",
             "nSecPrev": -1,
             "nSecPost": 1,
+            "psthSignificanceAlpha": 0.05,
+            "psthBootstrapResamples": 1000,
+            "filter_window": 100,
         }
 
     def test_a_group_alone_is_visualized_without_any_selected_runs(

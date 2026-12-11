@@ -3,21 +3,26 @@ from pathlib import Path
 
 import numpy as np
 
-from .group_comparison import group_pairs
 from .save_parameters import save_parameters
 from ..analysis.io_utils import is_continuous_label
-from ..frontend.across_runs_view import OutputFolder
-from ..frontend.group_comparison_view import comparison_psths
 from ..frontend.parameterized_plotter import available_psth_metrics
+from ..frontend.psth_comparisons_view import ComparisonRun, ComparisonSettings
 from ..frontend.visualization_dashboard import whole_session_result_tabs
-from ..frontend.visualization_page import VisualizationPage
+from ..frontend.visualization_page import OutputFolder, VisualizationPage
 from ..utils import page_links
-from ..utils.group_comparisons import comparison_folder_for
 from ..utils.group_definitions import existing_group_folders
+from ..utils.session_table import (
+    RUN_NAME_COLUMN,
+    SESSION_COLUMN,
+    read_session_table,
+    session_key,
+    session_table_path,
+)
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
     get_all_stores_for_combining_data,
+    parse_run_name,
     relative_output_labels,
     select_run_folders,
 )
@@ -161,32 +166,56 @@ def _validate_results_exist(inputParameters: dict[str, object]) -> None:
     )
 
 
-def _comparison_folders(*, group_folders: list[str]) -> list[str]:
-    """Return the comparison directories Group Analysis wrote between the groups, those holding results.
+def _comparison_runs(
+    *, run_folders: list[tuple[str, OutputFolder]], inputParameters: dict[str, object]
+) -> list[ComparisonRun]:
+    """Describe the selected session runs holding PSTH results for the PSTH Comparisons tab.
 
     Parameters
     ----------
-    group_folders : list of str
-        The groups being visualized.
+    run_folders : list of (str, OutputFolder)
+        Each selected run with its session folder.
+    inputParameters : dict
+        Full pipeline input parameters; uses ``input_root_folder`` and ``output_root_folder``.
 
     Returns
     -------
-    list of str
-        One comparison directory per compared pair of groups.
+    list of ComparisonRun
+        One per run holding PSTH results, carrying its session's values in the session table, which
+        are empty when the project has no session table or the table has no row for the session.
     """
-    comparison_folders = []
-    for group_folder_a, group_folder_b in group_pairs(group_folders):
-        comparison_folder = comparison_folder_for(group_folder_a=group_folder_a, group_folder_b=group_folder_b)
-        if Path(comparison_folder).is_dir() and comparison_psths(comparison_folder):
-            comparison_folders.append(comparison_folder)
-    return comparison_folders
+    output_root_folder = inputParameters["output_root_folder"]
+    table = (
+        read_session_table(output_root_folder=output_root_folder).set_index(SESSION_COLUMN)
+        if Path(session_table_path(output_root_folder=output_root_folder)).exists()
+        else None
+    )
+    runs = []
+    for session_folder, output_folder in run_folders:
+        if not output_folder.available_metrics:
+            continue
+        session = session_key(session_path=session_folder, input_root_folder=inputParameters["input_root_folder"])
+        values = table.loc[session].to_dict() if table is not None and session in table.index else {}
+        columns = list(table.columns) if table is not None else []
+        attributes = {column: values.get(column, "") for column in columns}
+        attributes[RUN_NAME_COLUMN] = parse_run_name(output_folder.path)
+        runs.append(
+            ComparisonRun(
+                path=output_folder.path,
+                session=session,
+                attributes=attributes,
+                events=output_folder.events,
+                available_metrics=output_folder.available_metrics,
+            )
+        )
+    return runs
 
 
 def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
     """Entry point for step-5 visualization: validate preconditions and offer the Visualization page.
 
     Every selected run and group is offered on one page, which shows one directory's
-    dashboard at a time, along with every comparison Group Analysis wrote between the groups.
+    dashboard at a time, along with a PSTH Comparisons tab over the selected session runs.
 
     Parameters
     ----------
@@ -237,6 +266,7 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
     if session_folders:
         save_parameters(inputParameters={**inputParameters, "session_folders": session_folders})
     output_folders = []
+    session_runs = []
     if combine_data == True:
         run_folders = []
         for i in range(len(session_folders)):
@@ -270,13 +300,14 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
             for j in range(len(run_folders)):
                 filepath = run_folders[j]
                 store_array = read_stores_list(run_folder=filepath)
-                output_folders.append(
-                    _output_folder(
-                        filepath=filepath,
-                        events=event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
-                        label=labels[str(filepath)],
-                    )
+                output_folder = _output_folder(
+                    filepath=filepath,
+                    events=event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
+                    label=labels[str(filepath)],
                 )
+                output_folders.append(output_folder)
+                if output_folder is not None:
+                    session_runs.append((session_folders[i], output_folder))
 
     # Groups are ordinary output directories to the visualizer, offered alongside any
     # selected session runs rather than instead of them.
@@ -301,7 +332,12 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
         # convention) so the traces fill the plot; users can still type/zoom beyond it.
         x_min=float(inputParameters["nSecPrev"]),
         x_max=float(inputParameters["nSecPost"]),
-        comparison_folders=_comparison_folders(group_folders=group_folders),
+        comparison_runs=_comparison_runs(run_folders=session_runs, inputParameters=inputParameters),
+        comparison_settings=ComparisonSettings(
+            significance_level=float(inputParameters["psthSignificanceAlpha"]),
+            num_resamples=int(inputParameters["psthBootstrapResamples"]),
+            filter_window=int(inputParameters["filter_window"]),
+        ),
     )
     page_links.offer_page(name=page.name, content=page.layout)
     return page
