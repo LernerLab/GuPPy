@@ -1,7 +1,7 @@
 """The PSTH Comparisons tab: every comparison of PSTHs, each at a chosen unit of analysis.
 
 Three cards share one metric. The first tests an event against baseline, the second compares two
-events over the same sessions, and the third compares one event between two sets of sessions that a
+events over the same sessions, and the third compares one event between two groups of sessions that a
 session-table column separates. Each card names its unit of analysis, how many units entered, whether
 the comparison is paired, and what its lines and bands are. Comparisons are computed when shown, from
 the selected runs' trials, and kept for the life of the page.
@@ -611,7 +611,7 @@ class _EventsCard(_Card):
 
 
 class _SessionSetsCard(_Card):
-    title = "Sessions A vs Sessions B"
+    title = "Group A vs Group B"
 
     def __init__(self, *, view: PsthComparisonsView) -> None:
         super().__init__(view=view)
@@ -623,9 +623,9 @@ class _SessionSetsCard(_Card):
 
     def fields(self) -> list[pn.viewable.Viewable]:
         return [
-            toolbar_field("Split By", self.column_select),
-            toolbar_field("Sessions A", self.value_a_select),
-            toolbar_field("Sessions B", self.value_b_select),
+            toolbar_field("Group By", self.column_select),
+            toolbar_field("Group A", self.value_a_select),
+            toolbar_field("Group B", self.value_b_select),
             toolbar_field("Event", self.event_select),
         ]
 
@@ -680,7 +680,7 @@ class _SessionSetsCard(_Card):
     def _render(self) -> None:
         value_a, value_b = self.value_a_select.value, self.value_b_select.value
         if value_a == value_b:
-            self._show_message("_Choose two different sets of sessions._")
+            self._show_message("_Choose two different groups._")
             return
         side_a, side_b = self._sides()
         event = self.event_select.value
@@ -690,10 +690,9 @@ class _SessionSetsCard(_Card):
         if isinstance(result, tuple):
             self._show_message(_too_few(result))
             return
-        column = self.column_select.value
         self._show_difference(
             result=result,
-            name_a=f"{column} = {value_a}",
-            name_b=f"{column} = {value_b}",
+            name_a=value_a,
+            name_b=value_b,
             sessions=len({run.session for run in side_a + side_b}),
         )
