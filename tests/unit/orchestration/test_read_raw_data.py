@@ -59,7 +59,7 @@ DEFAULT_ANALYSIS_PARAMETERS = {
     "computeBinnedMetrics": False,
     "binnedMetricsWidth": 120,
     "group_by": [],
-    "average_within": [],
+    "unit_of_analysis": "Session",
     "averageForGroup": False,
 }
 

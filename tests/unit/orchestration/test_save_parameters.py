@@ -57,7 +57,7 @@ PARAMETER_KEYS = {
     "computeBinnedMetrics",
     "binnedMetricsWidth",
     "group_by",
-    "average_within",
+    "unit_of_analysis",
 }
 
 EXPECTED_KEYS = PARAMETER_KEYS | ARTIFACT_PROVENANCE_KEYS | {"guppy_version"}
@@ -124,7 +124,7 @@ def base_input_parameters(tmp_path):
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
         "group_by": ["treatment"],
-        "average_within": ["subject"],
+        "unit_of_analysis": "subject",
         # orchestration-only keys that should not be saved
         "step": 0,
         "numberOfCores": 4,
@@ -237,7 +237,7 @@ def test_save_parameters_single_folder(tmp_path):
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
         "group_by": ["treatment"],
-        "average_within": ["subject"],
+        "unit_of_analysis": "subject",
     }
 
     save_parameters(input_parameters)

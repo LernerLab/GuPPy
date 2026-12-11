@@ -58,5 +58,5 @@ def base_input_parameters(tmp_path) -> dict[str, object]:
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
         "group_by": [],
-        "average_within": [],
+        "unit_of_analysis": "Session",
     }

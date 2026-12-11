@@ -8,7 +8,7 @@ mean PSTHs and, when PSTH significance is switched on, a bootstrap confidence in
 their difference.
 
 Whether a comparison is paired is read off the groups themselves: groups whose PSTH columns
-name the same units (subjects, once sessions are averaged within subjects) are compared
+name the same units (subjects, when the subject is the unit of analysis) are compared
 within those units, and groups with no unit in common are compared as independent samples.
 """
 

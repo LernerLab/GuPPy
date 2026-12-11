@@ -37,7 +37,7 @@ class TestSummarizeMemberTables:
     def test_mean_sem_and_count(self, member_tables):
         summary = summarize_member_tables(
             member_tables=member_tables,
-            member_keys={label: () for label in member_tables},
+            member_units={label: None for label in member_tables},
             value_columns=["mean_zscore", "mean_dff"],
         )
 
@@ -49,7 +49,9 @@ class TestSummarizeMemberTables:
 
     def test_nan_member_is_left_out(self, member_tables):
         summary = summarize_member_tables(
-            member_tables=member_tables, member_keys={label: () for label in member_tables}, value_columns=["mean_dff"]
+            member_tables=member_tables,
+            member_units={label: None for label in member_tables},
+            value_columns=["mean_dff"],
         )
 
         # baseline: (0.5, 1.5) -> mean 1.0, sem 0.5; drug: only 0.5 survives, so its sem is NaN
@@ -64,10 +66,10 @@ class TestSummarizeMemberTables:
             "run_a2": pd.DataFrame({"mean_zscore": [3.0]}, index=epochs),
             "run_b1": pd.DataFrame({"mean_zscore": [8.0]}, index=epochs),
         }
-        member_keys = {"run_a1": ("m1",), "run_a2": ("m1",), "run_b1": ("m2",)}
+        member_units = {"run_a1": "m1", "run_a2": "m1", "run_b1": "m2"}
 
         summary = summarize_member_tables(
-            member_tables=member_tables, member_keys=member_keys, value_columns=["mean_zscore"]
+            member_tables=member_tables, member_units=member_units, value_columns=["mean_zscore"]
         )
 
         # Units m1 = mean(1, 3) = 2 and m2 = 8: mean 5, sample std 4.2426, sem 4.2426 / sqrt(2) = 3, n = 2
@@ -85,7 +87,9 @@ class TestSummarizeMemberTables:
         }
 
         summary = summarize_member_tables(
-            member_tables=member_tables, member_keys={label: () for label in member_tables}, value_columns=["pearson_r"]
+            member_tables=member_tables,
+            member_units={label: None for label in member_tables},
+            value_columns=["pearson_r"],
         )
 
         assert list(summary.index) == [("mean_zscore", "akinesia"), ("mean_dff", "akinesia")]

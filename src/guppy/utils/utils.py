@@ -94,8 +94,8 @@ def write_group_members(
     *,
     group_folder: str,
     member_run_folders: list[str],
-    average_within: list[str] | None = None,
-    member_attributes: dict[str, dict[str, str]] | None = None,
+    unit_of_analysis: str,
+    member_units: dict[str, str] | None,
 ) -> None:
     """Persist the run folders a group was averaged from.
 
@@ -105,18 +105,16 @@ def write_group_members(
         Group output directory receiving the manifest.
     member_run_folders : list of str
         Absolute paths of the member run folders, in averaging order.
-    average_within : list of str, optional
-        Columns the members are averaged within before the group's mean and error, outermost
-        first. The first column names the independent unit, such as the subject. Empty
-        treats every member run as its own unit.
-    member_attributes : dict of str to dict of str to str, optional
-        Each member run folder's value of every ``average_within`` column. Required when
-        ``average_within`` is not empty.
+    unit_of_analysis : str
+        ``"Session"``, which keeps every member run as its own unit, or the session-table column,
+        such as the subject, whose values the members are averaged into before the group's mean
+        and error.
+    member_units : dict of str to str, or None
+        Each member run folder's value in the ``unit_of_analysis`` column; None for the session.
     """
-    manifest = {"member_run_folders": list(member_run_folders)}
-    if average_within:
-        manifest["average_within"] = list(average_within)
-        manifest["member_attributes"] = member_attributes
+    manifest = {"member_run_folders": list(member_run_folders), "unit_of_analysis": unit_of_analysis}
+    if member_units is not None:
+        manifest["member_units"] = member_units
     with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open("w") as file:
         json.dump(manifest, file, indent=4)
 
@@ -151,8 +149,8 @@ def read_group_members(*, group_folder: str) -> list[str]:
         return json.load(file)["member_run_folders"]
 
 
-def read_group_member_keys(*, group_folder: str) -> dict[str, tuple[str, ...]]:
-    """Return each member run's values of the group's "average within" columns.
+def read_group_member_units(*, group_folder: str) -> dict[str, str | None]:
+    """Return each member run's unit of analysis.
 
     Parameters
     ----------
@@ -161,38 +159,35 @@ def read_group_member_keys(*, group_folder: str) -> dict[str, tuple[str, ...]]:
 
     Returns
     -------
-    dict of str to tuple of str
-        For every member run folder, its value of each ``average_within`` column, outermost
-        first. The tuples are empty when the group averages its members without nesting.
+    dict of str to str or None
+        For every member run folder, its value in the group's unit-of-analysis column, or None for
+        every member when the unit of analysis is the session.
 
     Raises
     ------
     ValueError
-        If a member has no value for one of the ``average_within`` columns.
+        If a member has no value in the unit-of-analysis column.
     """
     with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open() as file:
         manifest = json.load(file)
-    average_within = manifest.get("average_within", [])
-    member_attributes = manifest.get("member_attributes", {})
+    if "member_units" not in manifest:
+        return {run_folder: None for run_folder in manifest["member_run_folders"]}
 
-    member_keys = {}
-    missing = []
-    for run_folder in manifest["member_run_folders"]:
-        attributes = member_attributes.get(run_folder, {})
-        values = tuple(str(attributes.get(column, "")).strip() for column in average_within)
-        missing.extend(
-            f"  - {run_folder}: {column}" for column, value in zip(average_within, values, strict=True) if value == ""
-        )
-        member_keys[run_folder] = values
+    member_units = {
+        run_folder: str(manifest["member_units"].get(run_folder, "")).strip()
+        for run_folder in manifest["member_run_folders"]
+    }
+    missing = [run_folder for run_folder, unit in member_units.items() if unit == ""]
     if missing:
         message = (
-            f"Group '{group_folder}' averages its members within {', '.join(average_within)}, but these members "
-            "have no value for that column:\n" + "\n".join(missing) + "\nFill in the value for every member, or "
-            "remove the run from the group."
+            f"Group '{group_folder}' averages its members into units of {manifest['unit_of_analysis']!r}, but these "
+            "members have no value in that column:\n"
+            + "\n".join(f"  - {run_folder}" for run_folder in missing)
+            + "\nFill in the value for every member, or remove the run from the group."
         )
         logger.error(message)
         raise ValueError(message)
-    return member_keys
+    return member_units
 
 
 def takeOnlyDirs(paths: list[str]) -> list[str]:

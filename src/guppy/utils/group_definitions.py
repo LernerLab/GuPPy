@@ -13,6 +13,7 @@ from pathlib import Path
 from .session_table import (
     RUN_NAME_COLUMN,
     SESSION_COLUMN,
+    SESSION_UNIT,
     read_session_table,
     session_key,
     session_table_path,
@@ -199,46 +200,46 @@ def _filled_session_values(
     return values
 
 
-def member_attributes(*, inputParameters: dict[str, object]) -> dict[str, dict[str, str]]:
-    """Return each selected run's values in the columns its group averages within.
+def selected_run_units(*, inputParameters: dict[str, object]) -> dict[str, str] | None:
+    """Return each selected run's unit of analysis.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``average_within`` (the session-table columns, outermost
-        first), ``group_by``, ``session_folders``, ``selected_runs``, ``input_root_folder`` and
+        Full pipeline input parameters; uses ``unit_of_analysis`` (``"Session"`` or a session-table
+        column), ``group_by``, ``session_folders``, ``selected_runs``, ``input_root_folder`` and
         ``output_root_folder``.
 
     Returns
     -------
-    dict of str to dict of str to str
-        For every selected run folder, its session's value in each ``average_within`` column. The inner
-        dictionaries are empty when no column is chosen.
+    dict of str to str, or None
+        For every selected run folder, its session's value in the ``unit_of_analysis`` column. None when
+        the unit of analysis is the session, so each run is its own unit.
 
     Raises
     ------
     ValueError
-        If a column is chosen both to group by and to average within, if a column is not a column of
-        the session table, or if a selected session is missing from the table or has no value in a column.
+        If the unit-of-analysis column is also chosen to group by, if it is not a column of the session
+        table, or if a selected session is missing from the table or has no value in it.
     """
-    average_within = list(inputParameters["average_within"])
-    both = [column for column in average_within if column in inputParameters["group_by"]]
-    if both:
+    unit_of_analysis = inputParameters["unit_of_analysis"]
+    if unit_of_analysis == SESSION_UNIT:
+        return None
+    if unit_of_analysis in inputParameters["group_by"]:
         raise ValueError(
-            f"{both} are chosen both to group by and to average within. Each group holds a single value of a "
-            "column it is compared by, so averaging within that column leaves one sample per group. Choose each "
-            "column for one or the other."
+            f"{unit_of_analysis!r} is chosen both to group by and as the unit of analysis. Each group holds a "
+            "single value of a column it is grouped by, so averaging into that column's values leaves one sample "
+            "per group. Choose another unit of analysis in the Home tab's Significance Testing section."
         )
     session_folders = list(inputParameters["session_folders"])
-    values_by_column = {
-        column: _filled_session_values(column=column, session_folders=session_folders, inputParameters=inputParameters)
-        for column in average_within
+    values = _filled_session_values(
+        column=unit_of_analysis, session_folders=session_folders, inputParameters=inputParameters
+    )
+    return {
+        run_folder: values[session_folder]
+        for session_folder in session_folders
+        for run_folder in select_run_folders(session_folder, inputParameters=inputParameters)
     }
-    attributes = {}
-    for session_folder in session_folders:
-        for run_folder in select_run_folders(session_folder, inputParameters=inputParameters):
-            attributes[run_folder] = {column: values_by_column[column][session_folder] for column in average_within}
-    return attributes
 
 
 def _members_by_column_value(

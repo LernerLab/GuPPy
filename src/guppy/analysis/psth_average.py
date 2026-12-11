@@ -9,8 +9,8 @@ from .io_utils import (
     make_dir_for_cross_correlation,
     recording_site_from_preprocessed_label,
 )
-from .nested_average import average_within_units
 from .psth_utils import create_Df_for_psth, getCorrCombinations
+from .unit_average import average_by_unit
 from ..utils.utils import output_label_under, read_Df
 
 logger = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 def average_psth_for_group(
     *,
     member_run_folders: list[str],
-    member_keys: dict[str, tuple[str, ...]],
+    member_units: dict[str, str | None],
     event: str,
     group_folder: str,
     inputParameters: dict[str, object],
@@ -31,11 +31,10 @@ def average_psth_for_group(
     ----------
     member_run_folders : list of str
         Output (run) directories holding the precomputed PSTH files to average.
-    member_keys : dict of str to tuple of str
-        Each member run folder's values of the group's "average within" columns, outermost
-        first. Members are averaged within these before the group mean and error, so the
-        written PSTH holds one column per independent unit. Empty tuples keep one column
-        per member run.
+    member_units : dict of str to str or None
+        Each member run folder's unit of analysis, such as its subject. Members are averaged
+        into their units before the group mean and error, so the written PSTH holds one column
+        per unit. None for every member keeps one column per member run.
     event : str
         Event label to average across the member runs.
     group_folder : str
@@ -63,7 +62,7 @@ def average_psth_for_group(
         str(folder): output_label_under(path=folder, root=inputParameters["output_root_folder"])
         for folder in member_run_folders
     }
-    keys_by_label = {member_labels[str(folder)]: member_keys[folder] for folder in member_run_folders}
+    units_by_label = {member_labels[str(folder)]: member_units[folder] for folder in member_run_folders}
 
     # combining paths to all the selected folders for doing average
     for i in range(len(member_run_folders)):
@@ -128,8 +127,8 @@ def average_psth_for_group(
             continue
 
         psth = psth_shape_check(psth)
-        units = average_within_units(
-            member_values=pd.DataFrame(np.asarray(psth).T, columns=columns), member_keys=keys_by_label
+        units = average_by_unit(
+            member_values=pd.DataFrame(np.asarray(psth).T, columns=columns), member_units=units_by_label
         )
         columns = list(units.columns)
         psth = units.to_numpy().T
@@ -137,9 +136,9 @@ def average_psth_for_group(
         if len(member_bins) > 0:
             bin_means, bin_errors = {}, {}
             for bin_column in bin_columns:
-                bin_units = average_within_units(
+                bin_units = average_by_unit(
                     member_values=pd.DataFrame({label: bins[bin_column] for label, bins in member_bins.items()}),
-                    member_keys=keys_by_label,
+                    member_units=units_by_label,
                 )
                 name_parts = bin_column.split("_")
                 bin_means[bin_column] = bin_units.mean(axis=1)
@@ -218,9 +217,9 @@ def average_psth_for_group(
         if not isinstance(df, pd.DataFrame):
             break
 
-        units = average_within_units(
+        units = average_by_unit(
             member_values=pd.DataFrame(np.array(corr).T, columns=columns),
-            member_keys={label: keys_by_label[label] for label in columns},
+            member_units={label: units_by_label[label] for label in columns},
         )
         columns = list(units.columns)
         corr = units.to_numpy().T

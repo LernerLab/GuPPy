@@ -1404,7 +1404,7 @@ def group_analysis(
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
     group_by: list[str],
-    average_within: Iterable[str] = (),
+    unit_of_analysis: str = SESSION_UNIT,
     select_for_compute_psth: str = "z_score",
     select_for_transients: str = "z_score",
     use_transients_as_events: bool = False,
@@ -1430,10 +1430,10 @@ def group_analysis(
     group_by : list of str
         Session-table columns the sessions are grouped by, or ``"run name"``. Chosen in the homepage's
         Significance Testing section.
-    average_within : iterable of str
-        The session-table column each group's runs are averaged within before the group mean and error,
-        its unit of analysis, or nothing to keep each session as its own unit. Chosen as the Unit of Analysis
-        in the homepage's Significance Testing section.
+    unit_of_analysis : str
+        ``"Session"``, which keeps each session as its own unit, or the session-table column whose values each
+        group's runs are averaged into before the group mean and error. Chosen in the homepage's Significance
+        Testing section.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1449,8 +1449,7 @@ def group_analysis(
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
     template._widgets["group_by"].value = list(group_by)
-    (unit,) = list(average_within) or [SESSION_UNIT]
-    template._widgets["unit_of_analysis"].value = unit
+    template._widgets["unit_of_analysis"].value = unit_of_analysis
     input_params = template._hooks["getInputParameters"]()
 
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)

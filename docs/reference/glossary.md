@@ -78,11 +78,13 @@ group_folder
 member_run
   One {term}`run` belonging to a group. Each member contributes a single column
   to the group's averaged outputs, so the number of members is the group's
-  statistical *n*, unless the group averages within units.
+  statistical *n*, unless the group's {term}`unit_of_analysis` is a
+  {term}`session_table` column.
 
-average_within
-  The ordered columns a group's members are averaged within before the group's
-  mean and error, such as `subject` or `subject` then `day`. The first column
-  names the independent unit, and the number of units becomes the group's
-  statistical *n*.
+unit_of_analysis
+  The level whose members a comparison treats as independent samples, so the
+  number of units is its statistical *n*. Within one run it is the trial. For a
+  group it is the session, or a {term}`session_table` column such as `subject`,
+  whose values the group's member runs are first averaged into. Chosen as Unit of
+  Analysis in the Home tab's Significance Testing section.
 ```

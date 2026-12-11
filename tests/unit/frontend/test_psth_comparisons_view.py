@@ -78,7 +78,7 @@ def group_folders(make_psth_output_folder):
         mean = [1.0, 2.0, 3.0] if name == "drug" else [0.0, 1.0, 2.0]
         folder = make_psth_output_folder(f"groups/treatment/{name}_group", events=["reward"], mean=mean)
         (folder / "group_members.json").write_text(
-            json.dumps({"member_run_folders": [], "average_within": ["subject"], "member_attributes": {}})
+            json.dumps({"member_run_folders": [], "unit_of_analysis": "subject", "member_units": {}})
         )
         write_significance(folder / PSTH_SIGNIFICANCE_DIRNAME, "reward_dms_z_score_dms", significance(n=5))
         folders[name] = folder
@@ -115,11 +115,13 @@ class TestFolderUnit:
     def test_a_run_folders_unit_is_the_trial(self, run_folder):
         assert folder_unit(str(run_folder)) == "Trial"
 
-    def test_a_groups_unit_is_the_column_it_averaged_within(self, group_folders):
+    def test_a_groups_unit_is_its_unit_of_analysis_column(self, group_folders):
         assert folder_unit(str(group_folders["drug"])) == "subject"
 
-    def test_a_group_averaged_within_nothing_has_the_session_unit(self, group_folders):
-        (group_folders["drug"] / "group_members.json").write_text(json.dumps({"member_run_folders": []}))
+    def test_a_group_with_the_session_unit_has_it(self, group_folders):
+        (group_folders["drug"] / "group_members.json").write_text(
+            json.dumps({"member_run_folders": [], "unit_of_analysis": "Session"})
+        )
 
         assert folder_unit(str(group_folders["drug"])) == "Session"
 

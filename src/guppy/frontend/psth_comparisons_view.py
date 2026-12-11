@@ -28,7 +28,6 @@ from ..analysis.io_utils import (
 from ..analysis.standard_io import read_psth_significance_from_hdf5
 from ..orchestration.psth_significance import comparison_name, psth_sample_columns
 from ..utils.group_comparisons import read_comparison_manifest
-from ..utils.session_table import SESSION_UNIT
 from ..utils.utils import (
     GROUP_MEMBERS_FILENAME,
     is_group_folder,
@@ -64,14 +63,13 @@ def folder_unit(path: str) -> str:
     Returns
     -------
     str
-        ``"Trial"`` for a run folder; for a group, the outermost column its members were averaged within, or
-        ``"Session"`` when they were not.
+        ``"Trial"`` for a run folder; for a group, the unit of analysis it was averaged into: ``"Session"`` or a
+        session-table column such as the subject.
     """
     if not is_group_folder(path):
         return TRIAL_UNIT
     with (Path(path) / GROUP_MEMBERS_FILENAME).open() as file:
-        average_within = json.load(file).get("average_within", [])
-    return average_within[0] if average_within else SESSION_UNIT
+        return json.load(file)["unit_of_analysis"]
 
 
 def folder_comparisons(*, path: str, events: list[str], metrics: list[str]) -> dict[tuple, str]:

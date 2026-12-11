@@ -56,7 +56,7 @@ EXPECTED_JSON_KEYS = {
     "computeBinnedMetrics",
     "binnedMetricsWidth",
     "group_by",
-    "average_within",
+    "unit_of_analysis",
 }
 
 

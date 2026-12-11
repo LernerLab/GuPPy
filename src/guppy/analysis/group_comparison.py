@@ -1,7 +1,7 @@
 """Compare the mean PSTHs of two groups.
 
-Each group's PSTH holds one column per independent unit: a subject once sessions are
-averaged within subjects, otherwise a member run. Units are named, and the names decide the
+Each group's PSTH holds one column per unit of analysis: a subject when the subject is the
+unit of analysis, otherwise a member run. Units are named, and the names decide the
 design. Two groups that share units hold the same animals measured twice, such as drug and
 control sessions of the same subjects, and are compared paired, on each unit's difference.
 Groups with no unit in common, such as males and females, are compared unpaired.

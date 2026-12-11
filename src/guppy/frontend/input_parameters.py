@@ -1802,7 +1802,7 @@ class ParameterForm:
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
             "group_by": list(self.group_by.value),
-            "average_within": [] if self.unit_of_analysis.value == SESSION_UNIT else [self.unit_of_analysis.value],
+            "unit_of_analysis": self.unit_of_analysis.value,
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,
         }
@@ -2048,8 +2048,8 @@ class ParameterForm:
             self.df_widget.value = df
         if "group_by" in parameters:
             self.group_by.value = list(parameters["group_by"])
-        if "average_within" in parameters:
-            self.unit_of_analysis.value = (parameters["average_within"] or [SESSION_UNIT])[0]
+        if "unit_of_analysis" in parameters:
+            self.unit_of_analysis.value = parameters["unit_of_analysis"]
         if "psthComparisonsA" in parameters and "psthComparisonsB" in parameters:
             # Rebuilt rather than assigned into: a saved run may hold any number of
             # comparisons, and assigning a longer list into the existing index raises.
@@ -2087,7 +2087,7 @@ class ParameterForm:
             "peak_startPoint",
             "peak_endPoint",
             "group_by",
-            "average_within",
+            "unit_of_analysis",
         ]
 
         def signature(params: dict[str, object]) -> str:

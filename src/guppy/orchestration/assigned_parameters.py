@@ -19,7 +19,7 @@ ASSIGNED_MODE = "assigned"
 
 # Recorded per run folder by the steps that act on it, not chosen by the user, and the grouping,
 # which describes how runs are combined across sessions, not how one run is analyzed.
-_NOT_ASSIGNED_KEYS = {"guppy_version", "removeArtifacts", "artifactsRemovalMethod", "group_by", "average_within"}
+_NOT_ASSIGNED_KEYS = {"guppy_version", "removeArtifacts", "artifactsRemovalMethod", "group_by", "unit_of_analysis"}
 
 
 def read_assigned_parameters(*, run_folder: str) -> dict[str, object] | None:

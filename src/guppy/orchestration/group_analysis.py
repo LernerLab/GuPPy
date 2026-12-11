@@ -37,7 +37,7 @@ from ..analysis.standard_io import (
 from ..analysis.transients_average import average_transients_for_group
 from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
-from ..utils.group_definitions import define_groups, member_attributes
+from ..utils.group_definitions import define_groups, selected_run_units
 from ..utils.progress import step_error_handler
 from ..utils.stores_list import read_stores_list, write_stores_list
 from ..utils.utils import (
@@ -46,7 +46,7 @@ from ..utils.utils import (
     output_label_under,
     parse_group_name,
     parse_session_basename,
-    read_group_member_keys,
+    read_group_member_units,
     read_group_members,
     write_group_members,
 )
@@ -282,7 +282,7 @@ def _validate_covariate_correlations_consistent_for_group(*, member_run_folders:
 
 
 def _write_group_tonic_tables(
-    *, member_labels: dict[str, str], member_keys: dict[str, tuple[str, ...]], sites: list[str], group_folder: str
+    *, member_labels: dict[str, str], member_units: dict[str, str | None], sites: list[str], group_folder: str
 ) -> None:
     """Write each recording site's per-member tonic means and their across-member summary.
 
@@ -290,14 +290,14 @@ def _write_group_tonic_tables(
     ----------
     member_labels : dict of str to str
         Label for each member run folder, keyed by the folder.
-    member_keys : dict of str to tuple of str
-        Each member run folder's values of the group's "average within" columns.
+    member_units : dict of str to str or None
+        Each member run folder's unit of analysis, or None when each member is its own unit.
     sites : list of str
         Recording sites every member holds tonic means for.
     group_folder : str
         Group output directory.
     """
-    keys_by_label = {label: member_keys[run_folder] for run_folder, label in member_labels.items()}
+    units_by_label = {label: member_units[run_folder] for run_folder, label in member_labels.items()}
     for site in sites:
         member_tables = {label: read_tonic_from_hdf5(run_folder, site) for run_folder, label in member_labels.items()}
         write_group_table(
@@ -307,7 +307,7 @@ def _write_group_tonic_tables(
             filepath=group_folder,
             table=summarize_member_tables(
                 member_tables=member_tables,
-                member_keys=keys_by_label,
+                member_units=units_by_label,
                 value_columns=["mean_zscore", "mean_dff"],
             ),
             name="group_tonic_summary_" + site,
@@ -315,7 +315,7 @@ def _write_group_tonic_tables(
 
 
 def _write_group_covariate_correlation_tables(
-    *, member_labels: dict[str, str], member_keys: dict[str, tuple[str, ...]], sites: list[str], group_folder: str
+    *, member_labels: dict[str, str], member_units: dict[str, str | None], sites: list[str], group_folder: str
 ) -> None:
     """Write each recording site's per-member covariate correlations and their across-member summary.
 
@@ -323,14 +323,14 @@ def _write_group_covariate_correlation_tables(
     ----------
     member_labels : dict of str to str
         Label for each member run folder, keyed by the folder.
-    member_keys : dict of str to tuple of str
-        Each member run folder's values of the group's "average within" columns.
+    member_units : dict of str to str or None
+        Each member run folder's unit of analysis, or None when each member is its own unit.
     sites : list of str
         Recording sites every member holds covariate correlations for.
     group_folder : str
         Group output directory.
     """
-    keys_by_label = {label: member_keys[run_folder] for run_folder, label in member_labels.items()}
+    units_by_label = {label: member_units[run_folder] for run_folder, label in member_labels.items()}
     for site in sites:
         member_tables = {
             label: read_covariate_correlations_from_hdf5(filepath=run_folder, recording_site=site).set_index(
@@ -347,7 +347,7 @@ def _write_group_covariate_correlation_tables(
             filepath=group_folder,
             table=summarize_member_tables(
                 member_tables=member_tables,
-                member_keys=keys_by_label,
+                member_units=units_by_label,
                 value_columns=["pearson_r", "spearman_rho"],
             ),
             name="group_covariate_correlations_summary_" + site,
@@ -464,13 +464,13 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     ValueError
         When the group holds no manifest, its members are unusable, the members
         were computed with different values of a must-agree parameter, they
-        disagree on their fiber recording sites, a member has no value for one of the
-        group's "average within" columns, only some members hold a tonic or
+        disagree on their fiber recording sites, a member has no value in the group's
+        unit-of-analysis column, only some members hold a tonic or
         covariate-correlation result, or those results are not comparable across members.
     """
     member_run_folders = read_group_members(group_folder=group_folder)
     validate_group_member_run_folders(member_run_folders=member_run_folders)
-    member_keys = read_group_member_keys(group_folder=group_folder)
+    member_units = read_group_member_units(group_folder=group_folder)
     _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
     group_name = parse_group_name(group_folder)
     _validate_fiber_recording_sites_consistent_for_group(group_name=group_name, member_run_folders=member_run_folders)
@@ -499,10 +499,10 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
         for run_folder in member_run_folders
     }
     _write_group_tonic_tables(
-        member_labels=member_labels, member_keys=member_keys, sites=tonic_sites, group_folder=group_folder
+        member_labels=member_labels, member_units=member_units, sites=tonic_sites, group_folder=group_folder
     )
     _write_group_covariate_correlation_tables(
-        member_labels=member_labels, member_keys=member_keys, sites=covariate_sites, group_folder=group_folder
+        member_labels=member_labels, member_units=member_units, sites=covariate_sites, group_folder=group_folder
     )
 
     store_array = _merge_group_stores_list(member_run_folders=member_run_folders)
@@ -510,7 +510,7 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     for event in _group_event_labels(store_array=store_array, inputParameters=inputParameters):
         if average_psth_for_group(
             member_run_folders=member_run_folders,
-            member_keys=member_keys,
+            member_units=member_units,
             event=event,
             group_folder=group_folder,
             inputParameters=inputParameters,
@@ -537,8 +537,8 @@ def save_group_definition(
     *,
     group_folder: str,
     member_run_folders: list[str],
-    average_within: list[str],
-    member_attributes: dict[str, dict[str, str]],
+    unit_of_analysis: str,
+    member_units: dict[str, str] | None,
 ) -> None:
     """Create a group directory holding its membership manifest.
 
@@ -548,17 +548,17 @@ def save_group_definition(
         Path of the group output directory.
     member_run_folders : list of str
         Output (run) directories to record as the group's members.
-    average_within : list of str
-        Session-table columns the members are averaged within, outermost first; empty to average them flat.
-    member_attributes : dict of str to dict of str to str
-        Each member run folder's value in every ``average_within`` column.
+    unit_of_analysis : str
+        ``"Session"``, or the session-table column whose values the members are averaged into.
+    member_units : dict of str to str, or None
+        Each member run folder's value in the ``unit_of_analysis`` column; None for the session.
     """
     Path(group_folder).mkdir(parents=True, exist_ok=True)
     write_group_members(
         group_folder=group_folder,
         member_run_folders=member_run_folders,
-        average_within=average_within,
-        member_attributes=member_attributes,
+        unit_of_analysis=unit_of_analysis,
+        member_units=member_units,
     )
 
 
@@ -570,19 +570,19 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``group_by``, ``average_within`` and the session and run
+        Full pipeline input parameters; uses ``group_by``, ``unit_of_analysis`` and the session and run
         selection.
 
     Raises
     ------
     ValueError
-        When no group-by column is chosen, when a column is chosen both to group by and to
-        average within, when the session table cannot place every selected session in a group or
-        give it a value in every average-within column, or when a group's members are unusable.
+        When no group-by column is chosen, when the unit-of-analysis column is also chosen to group
+        by, when the session table cannot place every selected session in a group or give it a value
+        in the unit-of-analysis column, or when a group's members are unusable.
     """
     validate_group_by_selected(group_by=inputParameters["group_by"])
     groups = define_groups(inputParameters=inputParameters)
-    attributes = member_attributes(inputParameters=inputParameters)
+    units = selected_run_units(inputParameters=inputParameters)
     # Snapshot the parameters into each selected run too, as every step does, so selecting
     # the runs again loads the grouping they were averaged with.
     save_parameters(inputParameters=inputParameters)
@@ -592,8 +592,10 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
         save_group_definition(
             group_folder=group_folder,
             member_run_folders=member_run_folders,
-            average_within=list(inputParameters["average_within"]),
-            member_attributes={run_folder: attributes[run_folder] for run_folder in member_run_folders},
+            unit_of_analysis=inputParameters["unit_of_analysis"],
+            member_units=(
+                None if units is None else {run_folder: units[run_folder] for run_folder in member_run_folders}
+            ),
         )
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
     compare_groups(group_folders=list(groups), inputParameters=inputParameters)
@@ -611,7 +613,7 @@ def run_group_analysis_step(input_parameters: dict[str, object]) -> None:
     """
     validate_group_by_selected(group_by=input_parameters["group_by"])
     groups = define_groups(inputParameters=input_parameters)
-    member_attributes(inputParameters=input_parameters)
+    selected_run_units(inputParameters=input_parameters)
 
     # One unit per event store per group, plus one per group for its transient average.
     total = 0

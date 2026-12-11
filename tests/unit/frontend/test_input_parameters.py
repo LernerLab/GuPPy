@@ -1447,16 +1447,16 @@ class TestGroupBy:
 
         assert bare_parameter_form.unit_of_analysis.options == ["Session", "sex"]
 
-    def test_a_column_unit_is_averaged_within(self, bare_parameter_form, grouped_sessions):
+    def test_a_column_unit_is_passed_on(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
         bare_parameter_form.unit_of_analysis.value = "sex"
 
-        assert bare_parameter_form.getInputParameters()["average_within"] == ["sex"]
+        assert bare_parameter_form.getInputParameters()["unit_of_analysis"] == "sex"
 
-    def test_the_session_unit_averages_within_nothing(self, bare_parameter_form, grouped_sessions):
+    def test_the_unit_defaults_to_the_session(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
 
-        assert bare_parameter_form.getInputParameters()["average_within"] == []
+        assert bare_parameter_form.getInputParameters()["unit_of_analysis"] == "Session"
 
     def test_selecting_a_saved_run_restores_the_grouping(
         self, bare_parameter_form, grouped_sessions, tmp_path, output_root_folder
@@ -1464,7 +1464,7 @@ class TestGroupBy:
         run_dir = _write_run_with_parameters(
             grouped_sessions[0],
             "1",
-            {"group_by": ["drug"], "average_within": ["sex"]},
+            {"group_by": ["drug"], "unit_of_analysis": "sex"},
             output_root_folder=output_root_folder,
             input_root_folder=tmp_path,
         )
@@ -1475,11 +1475,11 @@ class TestGroupBy:
         assert bare_parameter_form.group_by.value == ["drug"]
         assert bare_parameter_form.unit_of_analysis.value == "sex"
 
-    def test_a_saved_run_averaged_within_nothing_restores_the_session_unit(self, bare_parameter_form, grouped_sessions):
+    def test_a_saved_run_with_the_session_unit_restores_it(self, bare_parameter_form, grouped_sessions):
         bare_parameter_form.files_1.value = grouped_sessions
         bare_parameter_form.unit_of_analysis.value = "sex"
 
-        bare_parameter_form.setInputParameters({"group_by": [], "average_within": []})
+        bare_parameter_form.setInputParameters({"group_by": [], "unit_of_analysis": "Session"})
 
         assert bare_parameter_form.unit_of_analysis.value == "Session"
 
@@ -1672,7 +1672,7 @@ SAVED_PARAMETERS = {
     "psthBootstrapResamples": 500,
     "binnedMetricsWidth": 60,
     "group_by": [],
-    "average_within": [],
+    "unit_of_analysis": "Session",
 }
 
 
@@ -1979,7 +1979,7 @@ class TestSavedSelections:
 ASSIGNED_PARAMETERS = {
     key: value
     for key, value in SAVED_PARAMETERS.items()
-    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod", "group_by", "average_within"}
+    if key not in {"guppy_version", "removeArtifacts", "artifactsRemovalMethod", "group_by", "unit_of_analysis"}
 }
 
 

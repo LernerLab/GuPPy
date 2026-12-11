@@ -47,7 +47,7 @@ def default_parameters():
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
         "group_by": [],
-        "average_within": [],
+        "unit_of_analysis": "Session",
     }
 
 
