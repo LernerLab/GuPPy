@@ -105,7 +105,7 @@ the comparison of each pair of groups beside them. This experiment gets
     whether the comparison was paired.
 
 ```{image} ../_static/images/group_comparison.png
-:alt: The Group Comparisons tab for treatment drug vs saline. The caption reads drug minus saline, paired. The upper plot overlays the two groups' mean reward PSTHs, and the lower plot shows their difference with its confidence interval and a red bar over the stretch after the reward where the interval excludes zero.
+:alt: The Group Comparisons tab with treatment: drug vs saline and reward_dms_dff_dms chosen. The caption reads drug minus saline, paired, 4 units. The upper plot overlays the two groups' mean reward PSTHs, drug peaking near 5.4 and saline near 2.5. The lower plot shows their difference with its confidence interval and a red bar from just before the reward to about 3 seconds after it.
 :width: 100%
 ```
 
