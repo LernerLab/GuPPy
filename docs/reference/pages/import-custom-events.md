@@ -1,8 +1,8 @@
 # Import Custom Events
 
-Saves event timestamps you derived outside the acquisition system as event CSVs in a session folder, where **Step 1: Label Stores** offers each one as a store. For the task from start to finish, see [Import custom events](../../how-to/import-custom-events.md).
+Use this page to save event timestamps from outside the acquisition system as event CSVs in a session folder. **Step 1: Label Stores** then offers each one as a store.
 
-The page opens as a tab beside the homepage when you click **Import Custom Events** in the sidebar, above **Step 1: Label Stores**. It has one in-page tab per selected session, named after the session folder, and each tab saves into its own session.
+To open it, click **Import Custom Events** in the sidebar. It has one in-page tab per selected session, named after the session folder, and each tab saves into its own session.
 
 ```{image} ../../_static/images/import_custom_events.png
 :alt: The Import Custom Events page with event rows under Event Name and Timestamps (s) headings, each with a name field, a paste box of one-per-row timestamps and a delete button, above the Add Event button, the overwrite checkbox and Save
