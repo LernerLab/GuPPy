@@ -289,6 +289,21 @@ def test_group_analysis_step_records_itself_in_each_member_run(saline_group):
         assert "group_analysis" in read_completed_steps(folder=run_folder)
 
 
+def test_group_analysis_step_saves_its_parameters_in_each_member_run(processed_sessions, saline_group):
+    base_dir, selected_folders = processed_sessions
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs={folder: ["1"] for folder in selected_folders},
+        group_by=["treatment"],
+    )
+
+    for run_folder in saline_group:
+        with (Path(run_folder) / "GuPPyParamtersUsed.json").open() as parameters_file:
+            parameters = json.load(parameters_file)
+        assert (parameters["group_by"], parameters["average_within"]) == (["treatment"], [])
+
+
 @pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.parametrize(
     ("subject_column", "subjects", "expected_columns"),

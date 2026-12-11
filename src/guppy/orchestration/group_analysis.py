@@ -21,7 +21,11 @@ import numpy as np
 
 from .group_comparison import compare_groups, group_pairs
 from .psth_significance import execute_compute_psth_significance
-from .save_parameters import build_analysis_parameters, write_analysis_parameters
+from .save_parameters import (
+    build_analysis_parameters,
+    save_parameters,
+    write_analysis_parameters,
+)
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
 from ..analysis.io_utils import is_continuous_label, read_fiber_stores
 from ..analysis.psth_average import average_psth_for_group
@@ -579,6 +583,9 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     validate_group_by_selected(group_by=inputParameters["group_by"])
     groups = define_groups(inputParameters=inputParameters)
     attributes = member_attributes(inputParameters=inputParameters)
+    # Snapshot the parameters into each selected run too, as every step does, so selecting
+    # the runs again loads the grouping they were averaged with.
+    save_parameters(inputParameters=inputParameters)
     grouped_run_folders = sorted({run_folder for members in groups.values() for run_folder in members})
     clear_step_completion(folders=grouped_run_folders, step="group_analysis")
     for group_folder, member_run_folders in groups.items():
