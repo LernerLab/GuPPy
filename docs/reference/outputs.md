@@ -301,7 +301,7 @@ See [Fiber photometry data in NWB](../explanation/nwb.md) for what each object h
 
 ## Group analysis: group directories
 
-*Written by: the Group Analysis step, which records its completion in `completed_steps.json`.*
+*Written by: the Group Analysis step, which records its completion in each member run's `completed_steps.json`.*
 
 A group directory is named `<value>_group` after a value of the session-table column the groups were made by, and sits in `groups/<column>/` under the output root folder. It holds the same filename patterns as a run folder, with the per-member values combined:
 
@@ -309,7 +309,6 @@ A group directory is named `<value>_group` after a value of the session-table co
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
-| `completed_steps.json` | When Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
 | `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run, or per unit when the group averages within units |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
@@ -378,9 +377,9 @@ The parameters assigned to one run folder, with the same keys as `GuPPyParamters
 
 *Written by: every step except Import Custom Events and Visualization.*
 
-A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `group_analysis` in a group directory.
+A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `label_groups`, `group_analysis`, `input_metadata` and `export_nwb`.
 
-The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
+The sidebar reads this file from the selected run folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did, so editing the session table after Group Analysis marks Group Analysis out of date. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
 
 ---
 
@@ -456,7 +455,6 @@ The sidebar reads this file from the selected run and group folders to show whic
   <value>_group/                                   Group Analysis step
     group_members.json
     GuPPyParamtersUsed.json
-    completed_steps.json
     storesList.csv
     <event>_<site>_<metric>.h5
     peak_AUC_<event>_<site>_<metric>.h5 and .csv
