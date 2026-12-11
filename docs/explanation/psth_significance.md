@@ -77,7 +77,7 @@ Averaging has costs. The spread between a subject's sessions is discarded, and e
 
 ## Comparing two groups
 
-When a Compare By column has two or more values, Group Analysis also compares every pair of their groups, asking whether one group's mean PSTH differs from the other's. The interval is a BCa bootstrap interval on the difference between the two group means, computed at every timepoint and filtered by the same minimum duration as above. How the groups are resampled depends on whether they hold the same units.
+When the column you group by has two or more values, Group Analysis also compares every pair of its groups, asking whether one group's mean PSTH differs from the other's. The interval is a BCa bootstrap interval on the difference between the two group means, computed at every timepoint and filtered by the same minimum duration as above. How the groups are resampled depends on whether they hold the same units.
 
 A group's units are the columns its PSTH holds: one per member session, or one per subject once sessions are averaged within each subject. Groups such as males and females hold different animals, so no unit appears in both. Their comparison is unpaired: each group is resampled on its own, and the interval reflects how much the group means vary given the spread of units within each group.
 
