@@ -9,10 +9,12 @@ from guppy.frontend.plot_card import toolbar_field
 from guppy.frontend.tonic_epochs import (
     TonicEpochConfig,
     TonicResultsView,
+    build_tonic_epoch_page,
     build_tonic_results_view,
     epoch_color,
 )
 from guppy.utils._hdf5_io import write_hdf5
+from guppy.utils.completed_steps import read_completed_steps
 
 
 @pytest.fixture
@@ -35,7 +37,7 @@ def site_traces():
 class TestTonicEpochConfig:
     @pytest.fixture
     def config(self, panel_extension, run_folder, site_traces):
-        config = TonicEpochConfig(str(run_folder), site_traces, run_field=pn.Column())
+        config = TonicEpochConfig(str(run_folder), site_traces, run_folders=[str(run_folder)], run_field=pn.Column())
         # Adding, removing, and the live preview act on the selected site; pin it so the
         # tests do not depend on dict iteration order.
         config.site_select.value = "DMS"
@@ -65,7 +67,7 @@ class TestTonicEpochConfig:
             run_folder / "tonic_epochs_DMS.csv", index=False
         )
 
-        config = TonicEpochConfig(str(run_folder), site_traces, run_field=pn.Column())
+        config = TonicEpochConfig(str(run_folder), site_traces, run_folders=[str(run_folder)], run_field=pn.Column())
 
         assert config.epochs_for("DMS") == [("baseline", 0.0, 2.0)]
         assert config.epochs_for("DLS") == []
@@ -174,6 +176,191 @@ class TestTonicEpochConfig:
         assert config.spans_pipe.data == [(0.0, 4.0, "#6E56CF")]
         # The traces are density-shaded server-side, so a bound edit must not re-aggregate them.
         assert config.plot_pane.object is plot
+
+
+def _write_preprocessed_site(filepath, site, *, end):
+    """Write one recording site's Step-3 outputs over ``t = 0, 1, ..., end``, with z-score = t and dF/F = t / 10."""
+    timestamps = np.arange(0.0, end + 1.0, 1.0)
+    write_hdf5(timestamps, "timeCorrection_" + site, str(filepath), "timestampNew")
+    write_hdf5(timestamps.copy(), "z_score_" + site, str(filepath), "data")
+    write_hdf5(timestamps / 10.0, "dff_" + site, str(filepath), "data")
+
+
+class TestSaveToAllRuns:
+    @pytest.fixture
+    def other_run_folder(self, tmp_path):
+        """A second session's run that records the same two sites, for 20 s."""
+        folder = tmp_path / "session_b" / "output_1"
+        folder.mkdir(parents=True)
+        _write_preprocessed_site(folder, "DMS", end=20.0)
+        _write_preprocessed_site(folder, "DLS", end=20.0)
+        return folder
+
+    @pytest.fixture
+    def config(self, panel_extension, run_folder, other_run_folder, site_traces):
+        config = TonicEpochConfig(
+            str(run_folder),
+            site_traces,
+            run_folders=[str(run_folder), str(other_run_folder)],
+            run_field=pn.Column(),
+        )
+        config.site_select.value = "DMS"
+        return config
+
+    def test_button_is_hidden_when_the_page_offers_one_run(self, panel_extension, run_folder, site_traces):
+        config = TonicEpochConfig(str(run_folder), site_traces, run_folders=[str(run_folder)], run_field=pn.Column())
+
+        assert config.save_to_all_runs_button.visible is False
+
+    def test_button_is_shown_when_the_page_offers_several_runs(self, config):
+        assert config.save_to_all_runs_button.visible is True
+
+    def test_page_over_several_runs_offers_the_button(self, panel_extension, run_folder, other_run_folder):
+        _write_preprocessed_site(run_folder, "DMS", end=10.0)
+
+        page = build_tonic_epoch_page(run_folders=[str(run_folder), str(other_run_folder)])
+
+        [button] = [button for button in page.select(pn.widgets.Button) if button.name == "Save to All Runs"]
+        assert button.visible is True
+
+    def test_writes_each_sites_windows_and_means_into_the_other_run(self, config, run_folder, other_run_folder):
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0), ("post", 8.0, 10.0)])
+        config.set_epochs("DLS", [("baseline", 4.0, 6.0)])
+
+        config.save_to_all_runs()
+
+        expected_dms = pd.DataFrame({"label": ["baseline", "post"], "start": [0.0, 8.0], "end": [2.0, 10.0]})
+        expected_dls = pd.DataFrame({"label": ["baseline"], "start": [4.0], "end": [6.0]})
+        for folder in (run_folder, other_run_folder):
+            pd.testing.assert_frame_equal(pd.read_csv(folder / "tonic_epochs_DMS.csv"), expected_dms)
+            pd.testing.assert_frame_equal(pd.read_csv(folder / "tonic_epochs_DLS.csv"), expected_dls)
+
+        # The other run's own traces are averaged: its z-score is t and dF/F is t / 10 on
+        # both sites, so [0, 2] -> 1.0 / 0.1, [8, 10] -> 9.0 / 0.9, and [4, 6] -> 5.0 / 0.5.
+        dms_means = pd.read_hdf(other_run_folder / "tonic_DMS.h5", key="df")
+        np.testing.assert_allclose(dms_means["mean_zscore"], [1.0, 9.0])
+        np.testing.assert_allclose(dms_means["mean_dff"], [0.1, 0.9])
+        dls_means = pd.read_hdf(other_run_folder / "tonic_DLS.h5", key="df")
+        np.testing.assert_allclose(dls_means["mean_zscore"], [5.0])
+        np.testing.assert_allclose(dls_means["mean_dff"], [0.5])
+
+    def test_records_the_step_in_every_run_written(self, config, run_folder, other_run_folder):
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+
+        config.save_to_all_runs()
+
+        assert "tonic_analysis" in read_completed_steps(folder=str(run_folder))
+        assert "tonic_analysis" in read_completed_steps(folder=str(other_run_folder))
+
+    def test_a_site_cleared_here_is_cleared_in_the_other_run(self, config, other_run_folder):
+        pd.DataFrame({"label": ["old"], "start": [1.0], "end": [3.0]}).to_csv(
+            other_run_folder / "tonic_epochs_DLS.csv", index=False
+        )
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+
+        config.save_to_all_runs()
+
+        assert not (other_run_folder / "tonic_epochs_DLS.csv").exists()
+
+    def test_other_runs_sites_absent_here_are_left_alone(self, panel_extension, tmp_path, run_folder, site_traces):
+        other_run_folder = tmp_path / "session_c" / "output_1"
+        other_run_folder.mkdir(parents=True)
+        _write_preprocessed_site(other_run_folder, "DMS", end=10.0)
+        _write_preprocessed_site(other_run_folder, "VTA", end=10.0)
+        own_windows = pd.DataFrame({"label": ["own"], "start": [1.0], "end": [3.0]})
+        own_windows.to_csv(other_run_folder / "tonic_epochs_VTA.csv", index=False)
+        config = TonicEpochConfig(
+            str(run_folder), site_traces, run_folders=[str(run_folder), str(other_run_folder)], run_field=pn.Column()
+        )
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+
+        config.save_to_all_runs()
+
+        pd.testing.assert_frame_equal(pd.read_csv(other_run_folder / "tonic_epochs_VTA.csv"), own_windows)
+        pd.testing.assert_frame_equal(
+            pd.read_csv(other_run_folder / "tonic_epochs_DMS.csv"),
+            pd.DataFrame({"label": ["baseline"], "start": [0.0], "end": [2.0]}),
+        )
+
+    def test_returns_runs_that_share_no_site(self, panel_extension, tmp_path, run_folder, site_traces):
+        unmatched_run_folder = tmp_path / "session_d" / "output_1"
+        unmatched_run_folder.mkdir(parents=True)
+        _write_preprocessed_site(unmatched_run_folder, "VTA", end=10.0)
+        config = TonicEpochConfig(
+            str(run_folder),
+            site_traces,
+            run_folders=[str(run_folder), str(unmatched_run_folder)],
+            run_field=pn.Column(),
+        )
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+
+        unmatched_runs = config.save_to_all_runs()
+
+        assert unmatched_runs == [str(unmatched_run_folder)]
+        assert not (unmatched_run_folder / "tonic_epochs_VTA.csv").exists()
+        assert "tonic_analysis" not in read_completed_steps(folder=str(unmatched_run_folder))
+
+    def test_runs_sharing_no_site_are_listed_on_the_page(self, panel_extension, tmp_path, run_folder, site_traces):
+        unmatched_run_folders = []
+        for session in ("session_f", "session_g"):
+            folder = tmp_path / session / "output_1"
+            folder.mkdir(parents=True)
+            _write_preprocessed_site(folder, "VTA", end=10.0)
+            unmatched_run_folders.append(str(folder))
+        config = TonicEpochConfig(
+            str(run_folder),
+            site_traces,
+            run_folders=[str(run_folder)] + unmatched_run_folders,
+            run_field=pn.Column(),
+        )
+        assert config.unmatched_runs_panel.visible is False
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+
+        config._on_save_to_all_runs(None)
+
+        assert config.unmatched_runs_panel.visible is True
+        panel_html = config.unmatched_runs_panel.object
+        assert "2 runs left unchanged" in panel_html
+        # This run's sites are shown as tags, and each skipped run by its Run Folder label.
+        assert ">DMS</code>" in panel_html
+        assert ">DLS</code>" in panel_html
+        assert ">session_f/output_1</li>" in panel_html
+        assert ">session_g/output_1</li>" in panel_html
+
+    def test_unmatched_runs_note_hides_once_every_run_matches(self, panel_extension, tmp_path, run_folder, site_traces):
+        other_run_folder = tmp_path / "session_h" / "output_1"
+        other_run_folder.mkdir(parents=True)
+        _write_preprocessed_site(other_run_folder, "VTA", end=10.0)
+        config = TonicEpochConfig(
+            str(run_folder), site_traces, run_folders=[str(run_folder), str(other_run_folder)], run_field=pn.Column()
+        )
+        config.set_epochs("DMS", [("baseline", 0.0, 2.0)])
+        config._on_save_to_all_runs(None)
+        assert config.unmatched_runs_panel.visible is True
+
+        _write_preprocessed_site(other_run_folder, "DMS", end=10.0)
+        config._on_save_to_all_runs(None)
+
+        assert config.unmatched_runs_panel.visible is False
+        assert config.unmatched_runs_panel.object == ""
+
+    def test_a_window_outside_another_runs_recording_writes_nothing(
+        self, panel_extension, tmp_path, run_folder, site_traces
+    ):
+        short_run_folder = tmp_path / "session_e" / "output_1"
+        short_run_folder.mkdir(parents=True)
+        _write_preprocessed_site(short_run_folder, "DMS", end=5.0)
+        config = TonicEpochConfig(
+            str(run_folder), site_traces, run_folders=[str(run_folder), str(short_run_folder)], run_field=pn.Column()
+        )
+        # [8, 10] fits this run's 0-10 s recording but not the other run's 0-5 s one.
+        config.set_epochs("DMS", [("post", 8.0, 10.0)])
+
+        with pytest.raises(ValueError, match=f"In run {short_run_folder}: epoch 'post' window"):
+            config.save_to_all_runs()
+
+        assert not (run_folder / "tonic_epochs_DMS.csv").exists()
+        assert not (short_run_folder / "tonic_epochs_DMS.csv").exists()
 
 
 class TestEpochColor:
