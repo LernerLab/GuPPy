@@ -3,13 +3,16 @@ from pathlib import Path
 
 import numpy as np
 
+from .group_comparison import group_pairs
 from .save_parameters import save_parameters
 from ..analysis.io_utils import is_continuous_label
 from ..frontend.across_runs_view import OutputFolder
+from ..frontend.group_comparison_view import comparison_psths
 from ..frontend.parameterized_plotter import available_psth_metrics
 from ..frontend.visualization_dashboard import whole_session_result_tabs
 from ..frontend.visualization_page import VisualizationPage
 from ..utils import page_links
+from ..utils.group_comparisons import comparison_folder_for
 from ..utils.group_definitions import compared_group_folders
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
@@ -158,11 +161,32 @@ def _validate_results_exist(inputParameters: dict[str, object]) -> None:
     )
 
 
+def _comparison_folders(*, group_folders: list[str]) -> list[str]:
+    """Return the comparison directories Group Analysis wrote between the groups, those holding results.
+
+    Parameters
+    ----------
+    group_folders : list of str
+        The groups being visualized.
+
+    Returns
+    -------
+    list of str
+        One comparison directory per compared pair of groups.
+    """
+    comparison_folders = []
+    for group_folder_a, group_folder_b in group_pairs(group_folders):
+        comparison_folder = comparison_folder_for(group_folder_a=group_folder_a, group_folder_b=group_folder_b)
+        if Path(comparison_folder).is_dir() and comparison_psths(comparison_folder):
+            comparison_folders.append(comparison_folder)
+    return comparison_folders
+
+
 def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
     """Entry point for step-5 visualization: validate preconditions and offer the Visualization page.
 
     Every selected run and group is offered on one page, which shows one directory's
-    dashboard at a time.
+    dashboard at a time, along with every comparison Group Analysis wrote between the groups.
 
     Parameters
     ----------
@@ -277,6 +301,7 @@ def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
         # convention) so the traces fill the plot; users can still type/zoom beyond it.
         x_min=float(inputParameters["nSecPrev"]),
         x_max=float(inputParameters["nSecPost"]),
+        comparison_folders=_comparison_folders(group_folders=group_folders),
     )
     page_links.offer_page(name=page.name, content=page.layout)
     return page

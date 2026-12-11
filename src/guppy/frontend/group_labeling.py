@@ -45,7 +45,8 @@ _INTRODUCTION = (
 
 _AVERAGE_WITHIN_HELP = (
     "Average each group's runs within these columns first, so a subject recorded in many sessions counts once. "
-    "List the outermost column first, such as subject then day."
+    "List the outermost column first, such as subject then day. Groups that share subjects are then compared "
+    "within each subject, as a paired comparison."
 )
 
 # The swatches match the flagged cells' colors in spreadsheet.css.

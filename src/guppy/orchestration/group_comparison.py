@@ -243,19 +243,24 @@ def compare_two_groups(*, group_folder_a: str, group_folder_b: str, inputParamet
 
 
 def group_pairs(group_folders: list[str]) -> list[tuple[str, str]]:
-    """Return every pair of groups to compare, in selection order.
+    """Return every pair of groups made by the same compare-by column.
 
     Parameters
     ----------
     group_folders : list of str
-        The groups analyzed together.
+        The groups analyzed together, ``groups/<column>/<value>_group``.
 
     Returns
     -------
     list of tuple of str
-        Each unordered pair once, the earlier-selected group first.
+        Each unordered pair of groups sharing a parent directory once, the group whose name sorts first leading,
+        so Group Analysis and Step 5 name a pair's comparison directory the same way.
     """
-    return list(combinations(group_folders, 2))
+    return [
+        (group_folder_a, group_folder_b)
+        for group_folder_a, group_folder_b in combinations(sorted(group_folders, key=parse_group_name), 2)
+        if Path(group_folder_a).parent == Path(group_folder_b).parent
+    ]
 
 
 def compare_groups(*, group_folders: list[str], inputParameters: dict[str, object]) -> None:

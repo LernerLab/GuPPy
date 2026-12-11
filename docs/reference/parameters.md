@@ -250,7 +250,7 @@ If the thing measured on its own schedule was recorded as data rather than watch
 | Bootstrap Resamples | How many resamples each interval is built from. | int | `1000` | positive |
 | Event A / Event B | Pairs of events to compare against each other. | table | one blank row | event labels from Step 1 |
 
-**Compute PSTH Significance?** turns on bootstrap significance testing. With it on, every event is tested against zero — "is there a response at all, and when?" — for each recording site and metric. The results are written into `psth_significance_output/` and shown on the **Significance** tab in Step 5. Off by default, since the test adds several seconds per comparison. See the [explainer](../explanation/psth_significance.md) for what the test does and how to read it.
+**Compute PSTH Significance?** turns on bootstrap significance testing. With it on, every event is tested against zero — "is there a response at all, and when?" — for each recording site and metric. The results are written into `psth_significance_output/` and shown on the **Significance** tab in Step 5. In Group Analysis it also puts a confidence interval on the difference between each pair of groups, shown on the **Group Comparisons** tab. Off by default, since the test adds several seconds per comparison. See the [explainer](../explanation/psth_significance.md) for what the test does and how to read it.
 
 **Significance Level (α)** is the two-sided threshold: `0.05` gives a 95% interval, `0.01` a 99% one. A stricter alpha widens the interval, so fewer stretches clear zero. The value is recorded in each result file alongside the significance flags, since the flags mean nothing without it.
 

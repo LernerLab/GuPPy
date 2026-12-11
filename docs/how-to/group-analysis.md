@@ -52,14 +52,17 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
    also edit that file in a spreadsheet program while the page is closed.
 7. Click **Group by** in the `treatment` heading. It changes to show how many groups the selected
    sessions make, two in this experiment: `drug` and `saline`.
+8. Choose `subject` in the **Average Within** box above the table. Each group then counts each mouse
+   once, and drug and saline are compared within each mouse.
 
 ```{image} ../_static/images/group_session_table.png
-:alt: The Label Groups page. A table lists the eight sessions, mouse1/day1 through mouse4/day2, with columns for run name, recording sites, subject, and treatment. The treatment heading reads 2 groups.
+:alt: The Label Groups page. The Average Within box above the table holds subject. The table lists the eight sessions, mouse1/day1 through mouse4/day2, with columns for run name, recording sites, subject, and treatment. The treatment heading reads 2 groups.
 :width: 100%
 ```
 
-Every selected session needs a value in each column you group by. Until it has one, its cell is
-highlighted in red and a legend under the table counts the sessions still missing a value:
+Every selected session needs a value in each column you group by or average within. Until it has
+one, its cell is highlighted in red and a legend under the table counts the sessions still missing
+a value:
 
 ```{image} ../_static/images/group_missing_value.png
 :alt: The last rows of the table, with mouse4/day2's empty treatment cell highlighted in red, and a legend below reading 1 session needs a value for Group Analysis
@@ -75,70 +78,55 @@ A value becomes the name of its group's folder, so it may not contain path separ
 
 ## Run Group Analysis
 
-8. Click **Group Analysis** in the sidebar.
+9. On the **Home** tab, turn on **Compute PSTH Significance?**, so that the comparison between the
+   groups gets a confidence interval.
+10. Click **Group Analysis** in the sidebar.
 
-Group Analysis writes each group to `groups/<column>/<value>_group/` in the output root folder, so
-this experiment gets `groups/treatment/drug_group/` and `groups/treatment/saline_group/`.
+Group Analysis writes each group to `groups/<column>/<value>_group/` in the output root folder, and
+the comparison of each pair of groups beside them. This experiment gets
+`groups/treatment/drug_group/`, `groups/treatment/saline_group/`, and
+`groups/treatment/drug_vs_saline_comparison/`.
 
 ## Compare the groups
 
-9. In the **Output Folder Selection** card, deselect the session runs, so that only the groups are
-   shown, and click **Open Visualization**.
-10. Choose the **Across Runs** tab. It draws the mean PSTH of one event from each group, with its
-    standard error across the group's sessions.
+11. In the **Output Folder Selection** card, deselect the session runs, so that only the groups are
+    shown, and click **Open Visualization**.
+12. Choose the **Across Runs** tab. It draws the mean PSTH of one event from each group, with its
+    standard error across the group's mice.
 
 ```{image} ../_static/images/group_across_runs.png
 :alt: The Across Runs tab overlaying the mean reward PSTH of the drug group and the saline group. The drug group's peak z-score is about 2.4 and the saline group's about 1.4.
 :width: 100%
 ```
 
+13. Choose the **Group Comparisons** tab and pick an event in the **PSTH** dropdown. It draws both
+    groups' mean PSTHs, and below them the drug minus saline difference with its confidence interval
+    and a bar over the stretches where the interval excludes zero. The line above the plots says
+    whether the comparison was paired.
+
+```{image} ../_static/images/group_comparison.png
+:alt: The Group Comparisons tab for treatment drug vs saline. The caption reads drug minus saline, paired. The upper plot overlays the two groups' mean reward PSTHs, and the lower plot shows their difference with its confidence interval and a red bar over the stretch after the reward where the interval excludes zero.
+:width: 100%
+```
+
 The other tabs show one group at a time, chosen with the **Output Folder** dropdown at the start of
-each tab's toolbar. A group's results have one column per member session where a session's results
-have one column per trial, so its heat map has one row per session.
+each tab's toolbar. A group's results have one column per mouse where a session's results have one
+column per trial, so its heat map has one row per mouse.
 
 ## Other ways to group
 
-Each column you choose makes its own groups. Choosing both `subject` and `treatment` makes one group
-per mouse and one per treatment, written to `groups/subject/` and `groups/treatment/`.
+Each column you choose makes its own groups. Choosing both `sex` and `treatment` makes one group per
+sex and one per treatment, written to `groups/sex/` and `groups/treatment/`. Groups are compared
+only with the other groups of the same column.
+
+**Average Within** takes more than one column, outermost first. With `subject` then `day`, sessions
+recorded on the same day are averaged first, then each subject's days, then the subjects. A column
+you group by cannot also be averaged within.
 
 To compare two analyses of the same sessions, such as two parameter sets, click **Group by** in the
 **run name** heading. Group Analysis then makes one group for each run name selected in the
 **Output Folder Selection** card, written to `groups/run name/<run name>_group/`. Grouping by any
 other column takes one run from each session, so select only one run per session for it.
-
-## Count each animal once
-
-Group Analysis treats each column of a group's PSTH as an independent sample. That holds when every
-session comes from a different animal, but an animal's sessions resemble each other more than they
-resemble another animal's. When one animal contributes several sessions to a group, averaging them as
-separate samples overstates the group's *n*, narrows its error band, and makes the significance test
-report effects more often than it should. This is pseudoreplication: the replicates are sessions,
-while the question is about animals.
-
-To count each animal once, choose `subject` in the **Average Within** box above the table on the
-Label Groups page. Group Analysis then averages each subject's sessions into one response per
-subject, and computes the group mean, standard error and significance test across subjects. A group
-of five animals with ten sessions each has an *n* of five. The group's PSTH has one column per
-subject, labeled by its value, and the tonic and covariate-correlation summaries count subjects.
-
-Further columns nest inside the first. With `subject` then `day`, sessions recorded on the same day
-are averaged first, then each subject's days, then the subjects. Each level counts equally in the
-level above it, so a day with three sessions weighs the same as a day with one. Every selected
-session needs a value in each Average Within column, and its empty cells are flagged in the table
-like those of a column you group by. A column you group by cannot also be averaged within, since each
-of its groups holds a single value of it.
-
-In this guide's experiment each mouse has one saline and one drug session, so every group already
-holds one session per mouse and averaging within `subject` changes nothing. It matters when a group
-holds several sessions of the same mouse, such as a group made by genotype over many days.
-
-Averaging has costs. The spread between a subject's sessions is discarded, and every subject counts
-equally whether it contributed one session or ten. Lazic (2010) lists averaging as a remedy for
-pseudoreplication and names both drawbacks. McNabb and Murayama (2021) found in simulation that a
-test on subject averages controls false positives for two-level data, and that it stays close to a
-mixed-effects model when the number of sessions per subject varies moderately. When it varies
-substantially they suggest weighting each subject's average by its inverse variance, which GuPPy
-does not do. Their results cover two levels only.
 
 ## Re-running
 
@@ -148,13 +136,6 @@ a value in the table, click **Group Analysis** again.
 
 Each group folder holds the same kinds of results as a run folder, plus `group_members.json`, which
 lists the run folders the group averaged. See
-[Output data model](../reference/outputs.md#group-analysis-group-directories) for the file layout.
-
-## Further reading
-
-Lazic SE (2010). The problem of pseudoreplication in neuroscientific studies: is it affecting your
-analysis? *BMC Neuroscience* 11:5. [doi:10.1186/1471-2202-11-5](https://doi.org/10.1186/1471-2202-11-5)
-
-McNabb CB, Murayama K (2021). Unnecessary reliance on multilevel modelling to analyse nested data
-in neuroscience: When a traditional summary-statistics approach suffices. *Current Research in
-Neurobiology* 2:100024. [doi:10.1016/j.crneur.2021.100024](https://doi.org/10.1016/j.crneur.2021.100024)
+[Output data model](../reference/outputs.md#group-analysis-group-directories) for the file layout,
+and [PSTH significance](../explanation/psth_significance.md#counting-each-animal-once) for why each
+mouse should count once and when a comparison is paired.

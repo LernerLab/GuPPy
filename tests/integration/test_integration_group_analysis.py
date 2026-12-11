@@ -29,7 +29,6 @@ from guppy.testing.api import (
 from guppy.testing.covariate_session import RECORDING_SITE as COVARIATE_RECORDING_SITE
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
-from guppy.utils import page_links
 from guppy.utils.utils import (
     output_label_under,
     parse_run_name,
@@ -433,7 +432,7 @@ def test_group_analysis_by_run_name_makes_one_group_per_run(copied_sessions):
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
-    """Two values of the compare-by column are compared unpaired, and Step 5 opens their comparison."""
+    """Two values of the compare-by column are compared unpaired, and Step 5 shows their comparison."""
     base_dir, selected_folders = processed_sessions
     selected_runs = {folder: ["1"] for folder in selected_folders}
     set_session_table_column(
@@ -441,7 +440,7 @@ def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
     )
 
     group_analysis(
-        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="condition"
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by=["condition"]
     )
 
     drug_group = _group_folder(base_dir=base_dir, column="condition", group_name="drug")
@@ -458,9 +457,37 @@ def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
     assert result["paired"].iloc[0] == 0
     assert (result["n"].iloc[0], result["n_b"].iloc[0]) == (1, 1)
 
-    with page_links.collect() as pages:
-        step5(base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by="condition")
-    assert pages[-1].name == "drug_vs_saline_comparison"
+    page = step5(
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by=["condition"]
+    )
+    assert page.dashboard.tab_names[-1] == "Group Comparisons"
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_analysis_pairs_groups_averaged_within_a_shared_subject(processed_sessions):
+    """Averaged within subject, two groups of one mouse's sessions share that mouse and are compared paired."""
+    base_dir, selected_folders = processed_sessions
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    set_session_table_column(
+        base_dir=base_dir, column="dose", values={selected_folders[0]: "high", selected_folders[1]: "low"}
+    )
+    set_session_table_column(base_dir=base_dir, column="mouse", values={folder: "m1" for folder in selected_folders})
+
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs=selected_runs,
+        compare_by=["dose"],
+        average_within=["mouse"],
+    )
+
+    comparison_folder = _group_folder(base_dir=base_dir, column="dose", group_name="high").parent / (
+        "high_vs_low_comparison"
+    )
+    name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}"
+    result = read_psth_significance_from_hdf5(filepath=comparison_folder, name=name)
+    assert result["paired"].iloc[0] == 1
+    assert (result["n"].iloc[0], result["n_b"].iloc[0]) == (1, 1)
 
 
 # The covariate sample session runs 600 s; one epoch in each half.

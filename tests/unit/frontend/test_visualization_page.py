@@ -1,8 +1,12 @@
+import numpy as np
+import pandas as pd
 import panel as pn
 import pytest
 
+from guppy.analysis.standard_io import write_psth_significance_to_hdf5
 from guppy.frontend.across_runs_view import OutputFolder
 from guppy.frontend.visualization_page import VisualizationPage
+from guppy.utils.group_comparisons import write_comparison_manifest
 
 DASHBOARD_TABS = ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates", "Significance"]
 
@@ -47,6 +51,38 @@ def page(output_folders, panel_extension):
 @pytest.fixture
 def single_folder_page(output_folders, panel_extension):
     return VisualizationPage(output_folders=output_folders[:1], x_min=-1.0, x_max=1.0)
+
+
+@pytest.fixture
+def comparison_folder(tmp_path):
+    """A drug vs. saline comparison holding one result."""
+    folder = tmp_path / "groups" / "treatment" / "drug_vs_saline_comparison"
+    folder.mkdir(parents=True)
+    write_comparison_manifest(
+        comparison_folder=str(folder),
+        group_folder_a=str(folder.parent / "drug_group"),
+        group_folder_b=str(folder.parent / "saline_group"),
+    )
+    timestamps = np.array([-1.0, 0.0, 1.0])
+    significance = pd.DataFrame(
+        {
+            "timestamps": timestamps,
+            "mean_a": [0.0, 2.0, 1.0],
+            "err_a": [0.1, 0.1, 0.1],
+            "mean_b": [0.0, 1.0, 1.0],
+            "err_b": [0.1, 0.1, 0.1],
+            "estimate": [0.0, 1.0, 0.0],
+            "ci_lower": [-0.5, 0.5, -0.5],
+            "ci_upper": [0.5, 1.5, 0.5],
+            "significant": [0, 1, 0],
+            "alpha": 0.05,
+            "n": 4,
+            "n_b": 4,
+            "paired": 1,
+        }
+    )
+    write_psth_significance_to_hdf5(filepath=folder, significance=significance, name="reward_dms_z_score_dms")
+    return str(folder)
 
 
 class TestVisualizationPage:
@@ -97,6 +133,16 @@ class TestVisualizationPage:
             "Significance",
             "Across Runs",
         ]
+
+    def test_group_comparisons_follow_the_across_runs_tab(self, output_folders, comparison_folder, panel_extension):
+        page = VisualizationPage(
+            output_folders=output_folders, x_min=-1.0, x_max=1.0, comparison_folders=[comparison_folder]
+        )
+
+        assert page.dashboard.tab_names[-2:] == ["Across Runs", "Group Comparisons"]
+
+    def test_no_comparisons_have_no_group_comparisons_tab(self, page):
+        assert "Group Comparisons" not in page.dashboard.tab_names
 
     def test_one_folder_has_no_across_runs_tab(self, single_folder_page):
         assert "Across Runs" not in single_folder_page.dashboard.tab_names

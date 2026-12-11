@@ -75,6 +75,19 @@ class TestGroupPairs:
             ("b_group", "c_group"),
         ]
 
+    def test_pairs_only_groups_of_the_same_column(self):
+        group_folders = [
+            "groups/treatment/drug_group",
+            "groups/treatment/saline_group",
+            "groups/subject/m1_group",
+            "groups/subject/m2_group",
+        ]
+
+        assert group_pairs(group_folders) == [
+            ("groups/treatment/drug_group", "groups/treatment/saline_group"),
+            ("groups/subject/m1_group", "groups/subject/m2_group"),
+        ]
+
 
 class TestPlanGroupComparison:
     def test_plans_only_the_events_both_groups_hold(self, tmp_path, comparison_parameters):

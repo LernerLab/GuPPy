@@ -1,7 +1,7 @@
-"""Step-5 page comparing two groups.
+"""The Group Comparisons tab of the Visualization page.
 
-Reads the tables Group Analysis writes into a ``<name_a>_vs_<name_b>_comparison`` directory.
-For the selected event, recording site and metric it draws both groups' mean PSTHs together
+Reads the tables Group Analysis writes into each ``<name_a>_vs_<name_b>_comparison`` directory.
+For the selected comparison, event, recording site and metric it draws both groups' mean PSTHs together
 and, when the comparison was tested, the difference between them with its bootstrap
 confidence interval and the stretches where it excludes zero.
 """
@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import panel as pn
+import param
 
 from .plot_card import CONTROL_MARGIN, plot_page, toolbar_field
 from .psth_significance_view import metric_label_for
@@ -66,29 +67,61 @@ def describe_group_comparison(*, name_a: str, name_b: str, paired: bool, n: int,
     return f"**{name_a}** minus **{name_b}**. {design}"
 
 
-class GroupComparisonView:
-    """A PSTH selector over the results of one group comparison.
+def comparison_label(comparison_folder: str) -> str:
+    """Name a comparison by its compare-by column and its two groups, e.g. ``treatment: drug vs saline``.
 
     Parameters
     ----------
     comparison_folder : str
-        A group comparison directory holding at least one result.
+        A group comparison directory, ``groups/<column>/<a>_vs_<b>_comparison``.
+
+    Returns
+    -------
+    str
+        The label shown in the Comparison dropdown.
+    """
+    manifest = read_comparison_manifest(comparison_folder=comparison_folder)
+    column = Path(comparison_folder).parent.name
+    return f"{column}: {parse_group_name(manifest['group_a'])} vs {parse_group_name(manifest['group_b'])}"
+
+
+class GroupComparisonView:
+    """A comparison and PSTH selector over the results of the group comparisons Group Analysis wrote.
+
+    Parameters
+    ----------
+    comparison_folders : list of str
+        Group comparison directories, each holding at least one result.
     """
 
-    def __init__(self, comparison_folder: str) -> None:
-        self.comparison_folder = comparison_folder
-        manifest = read_comparison_manifest(comparison_folder=comparison_folder)
-        self.name_a = parse_group_name(manifest["group_a"])
-        self.name_b = parse_group_name(manifest["group_b"])
-        psths = comparison_psths(comparison_folder)
-
-        self.psth_select = pn.widgets.Select(options=psths, value=psths[0], width=520, margin=CONTROL_MARGIN)
+    def __init__(self, comparison_folders: list[str]) -> None:
+        self.comparison_select = pn.widgets.Select(
+            options={comparison_label(folder): folder for folder in comparison_folders},
+            value=comparison_folders[0],
+            width=320,
+            margin=CONTROL_MARGIN,
+        )
+        self.psth_select = pn.widgets.Select(width=520, margin=CONTROL_MARGIN)
         self.caption = pn.pane.Markdown(width=720)
         self.overlay_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
         self.difference_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
-        self._render()
+        self._choose_comparison()
 
-        self.psth_select.param.watch(self._on_psth_change, "value")
+        self.comparison_select.param.watch(lambda event: self._choose_comparison(), "value")
+        self.psth_select.param.watch(lambda event: self._render(), "value")
+
+    def _choose_comparison(self) -> None:
+        self.comparison_folder = self.comparison_select.value
+        manifest = read_comparison_manifest(comparison_folder=self.comparison_folder)
+        self.name_a = parse_group_name(manifest["group_a"])
+        self.name_b = parse_group_name(manifest["group_b"])
+        psths = comparison_psths(self.comparison_folder)
+        previous = self.psth_select.value
+        # Render once here rather than once per change the PSTH watcher would see.
+        with param.discard_events(self.psth_select):
+            self.psth_select.options = psths
+            self.psth_select.value = previous if previous in psths else psths[0]
+        self._render()
 
     def _render(self) -> None:
         result = read_psth_significance_from_hdf5(filepath=self.comparison_folder, name=self.psth_select.value)
@@ -125,33 +158,11 @@ class GroupComparisonView:
                 title=f"{self.name_a} - {self.name_b}",
             )
 
-    def _on_psth_change(self, event: object) -> None:
-        self._render()
-
     @property
     def widget(self) -> pn.Column:
-        """The composed selector, caption and plots."""
+        """The composed selectors, caption and plots."""
         return plot_page(
             note="Two groups' mean PSTHs, and where the difference between them departs from zero.",
-            fields=[toolbar_field("PSTH", self.psth_select)],
+            fields=[toolbar_field("Comparison", self.comparison_select), toolbar_field("PSTH", self.psth_select)],
             body=[self.caption, self.overlay_pane, self.difference_pane],
         )
-
-
-def build_group_comparison_view(comparison_folder: str) -> pn.Column:
-    """Build the page for one group comparison.
-
-    Parameters
-    ----------
-    comparison_folder : str
-        A group comparison directory.
-
-    Returns
-    -------
-    pn.Column
-        The selector and plots, or a short note when the groups share no PSTH.
-    """
-    if not comparison_psths(comparison_folder):
-        return pn.Column(pn.pane.Markdown("_These two groups share no PSTH to compare._"))
-
-    return GroupComparisonView(comparison_folder).widget
