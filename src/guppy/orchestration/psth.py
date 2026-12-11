@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal as ss
 
+from .assigned_parameters import split_by_assigned_parameters
 from .psth_significance import execute_compute_psth_significance
 from .save_parameters import read_artifact_provenance, save_parameters
 from .transients import executeFindFreqAndAmp
@@ -34,6 +35,7 @@ from ..utils import progress
 from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.process_pool import run_starmap
 from ..utils.progress import step_error_handler
+from ..utils.session_failures import run_for_each_session
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
@@ -488,6 +490,8 @@ def _validate_events_overlap_signal(inputParameters: dict[str, object]) -> None:
 def psthForEachStore(inputParameters: dict[str, object]) -> None:
     """Entry point for step-4 PSTH computation: validates parameters and dispatches to the appropriate sub-routine.
 
+    When the card is set to Run From Assignments, each run is computed with the parameters assigned to it.
+
     Parameters
     ----------
     inputParameters : dict
@@ -496,11 +500,12 @@ def psthForEachStore(inputParameters: dict[str, object]) -> None:
     logger.info("Computing PSTH, Peak and Area for each event...")
     inputParameters = inputParameters
 
-    _validate_psth_window_parameters(inputParameters)
-    _validate_psth_significance_parameters(inputParameters)
-    _validate_events_overlap_signal(inputParameters)
+    parameter_set_inputs_list = split_by_assigned_parameters(inputParameters=inputParameters)
+    for parameter_set_inputs in parameter_set_inputs_list:
+        _validate_psth_window_parameters(parameter_set_inputs)
+        _validate_psth_significance_parameters(parameter_set_inputs)
+        _validate_events_overlap_signal(parameter_set_inputs)
 
-    combine_data = inputParameters["combine_data"]
     numProcesses = inputParameters["numberOfCores"]
 
     # Snapshot the parameters being executed into each selected output dir so the
@@ -517,10 +522,11 @@ def psthForEachStore(inputParameters: dict[str, object]) -> None:
         )
         numProcesses = mp.cpu_count() - 1
 
-    if combine_data == True:
-        execute_psth_combined(inputParameters)
-    else:
-        orchestrate_psth(inputParameters)
+    for parameter_set_inputs in parameter_set_inputs_list:
+        if parameter_set_inputs["combine_data"] == True:
+            execute_psth_combined(parameter_set_inputs)
+        else:
+            orchestrate_psth(parameter_set_inputs)
     record_step_completion(folders=selected_run_folders(inputParameters=inputParameters), step="psth")
     logger.info("PSTH, Area and Peak are computed for all events.")
 
@@ -546,7 +552,30 @@ def _start_step4_progress(input_parameters: dict[str, object]) -> None:
 
 @step_error_handler
 def run_psth_step(input_parameters: dict[str, object]) -> None:
-    """Run step-4 transient analysis, then PSTH computation, with failure reporting attached.
+    """Run step-4 session by session, with failure reporting attached.
+
+    The parameter checks run once up front; each session then runs transient analysis and
+    PSTH computation on its own.
+
+    Parameters
+    ----------
+    input_parameters : dict
+        Full pipeline input parameters.
+    """
+    parameter_sets = split_by_assigned_parameters(inputParameters=input_parameters)
+    for parameter_set_inputs in parameter_sets:
+        _validate_psth_window_parameters(parameter_set_inputs)
+        _validate_psth_significance_parameters(parameter_set_inputs)
+    run_for_each_session(
+        step_name="PSTH Computation",
+        function=_compute_transients_and_psth,
+        input_parameters=input_parameters,
+        combine_data=any(parameter_set_inputs["combine_data"] for parameter_set_inputs in parameter_sets),
+    )
+
+
+def _compute_transients_and_psth(input_parameters: dict[str, object]) -> None:
+    """Run step-4 transient analysis, then PSTH computation, over the given sessions.
 
     Transients run first because ``useTransientsAsEvents`` turns their timestamps into the
     event train the PSTH is computed against.
@@ -556,9 +585,8 @@ def run_psth_step(input_parameters: dict[str, object]) -> None:
     input_parameters : dict
         Full pipeline input parameters.
     """
-    _validate_psth_window_parameters(input_parameters)
-    _validate_psth_significance_parameters(input_parameters)
-    _validate_events_overlap_signal(input_parameters)
+    for parameter_set_inputs in split_by_assigned_parameters(inputParameters=input_parameters):
+        _validate_events_overlap_signal(parameter_set_inputs)
     # Cleared before the transients run, since they are the first outputs this step replaces.
     clear_step_completion(folders=selected_run_folders(inputParameters=input_parameters), step="psth")
     _start_step4_progress(input_parameters)

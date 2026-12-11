@@ -5,6 +5,7 @@ import panel as pn
 import pytest
 
 from guppy.analysis.standard_io import write_tonic_to_hdf5
+from guppy.frontend.plot_card import toolbar_field
 from guppy.frontend.tonic_epochs import (
     TonicEpochConfig,
     TonicResultsView,
@@ -203,6 +204,22 @@ class TestTonicResultsView:
         panel_column = build_tonic_results_view(str(run_folder))
         markdown = panel_column.objects[0]
         assert "No tonic" in markdown.object
+
+    def test_a_leading_field_opens_the_toolbar(self, panel_extension, run_folder):
+        _write_tonic_results(run_folder, "DMS")
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_tonic_results_view(str(run_folder), run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+
+    def test_a_leading_field_sits_above_the_empty_state_note(self, panel_extension, run_folder):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_tonic_results_view(str(run_folder), run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+        assert len(result.select(pn.pane.Markdown)) == 1
 
     def test_diff_table_is_relative_to_selected_baseline(self, panel_extension, run_folder):
         _write_tonic_results(run_folder, "DMS")

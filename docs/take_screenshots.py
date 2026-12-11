@@ -17,7 +17,6 @@ asset's header are unauthenticated (only streaming an asset's bulk data authenti
 
 from __future__ import annotations
 
-import math
 import os
 import re
 import shutil
@@ -33,6 +32,7 @@ import panel as pn
 
 from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
+from guppy.frontend.across_runs_view import OutputFolder
 from guppy.frontend.artifact_windows_page import ArtifactWindowSelector
 from guppy.frontend.covariate_correlation_view import build_covariate_correlation_view
 from guppy.frontend.custom_events_config import CustomEventsConfig
@@ -48,6 +48,7 @@ from guppy.frontend.raw_data_view import build_raw_data_view_page
 from guppy.frontend.store_labeling_selector import StoreLabelingSelector
 from guppy.frontend.tonic_epochs import TonicEpochConfig, TonicResultsView
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
+from guppy.frontend.visualization_page import VisualizationPage
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.metadata import (
     MetadataSession,
@@ -56,7 +57,16 @@ from guppy.orchestration.metadata import (
 )
 from guppy.orchestration.store_labeling import build_store_labeling_template
 from guppy.settings import SETTINGS_PATH_VARIABLE
-from guppy.testing.api import locate_run_folder, step1, step2
+from guppy.testing.api import (
+    default_output_root_folder,
+    group_analysis,
+    locate_run_folder,
+    set_session_table_column,
+    step1,
+    step2,
+    step3,
+    step4,
+)
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
 from guppy.utils._hdf5_io import write_hdf5
@@ -503,7 +513,7 @@ def screenshot_label_stores(page: Page, tmp_path: Path) -> None:
     template = build_store_labeling_template(
         events=["Sample_Control_Channel", "Sample_Signal_Channel", "Sample_TTL"],
         flags=[],
-        folder_path=str(SAMPLE_DATA_DIR),
+        session_folders=[str(SAMPLE_DATA_DIR)],
         inputParameters={"input_root_folder": str(SAMPLE_DATA_DIR.parent), "output_root_folder": str(tmp_path)},
     )
     url = _serve(template)
@@ -531,7 +541,7 @@ def screenshot_data_selection(page: Page, tmp_path: Path) -> None:
     url = _serve(template)
     page.set_viewport_size(WIDE_VIEWPORT)
     page.goto(url)
-    page.get_by_text("Pick the sessions to analyze").first.wait_for()
+    page.get_by_text("Move the session folders to analyze").first.wait_for()
     page.wait_for_timeout(1000)
     page.screenshot(
         path=OUTPUT_DIR / "02_data_selection.png",
@@ -576,119 +586,196 @@ def screenshot_parameters(page: Page, tmp_path: Path) -> None:
     pn.state.kill_all_servers()
 
 
-def screenshot_label_groups_page(page: Page) -> None:
-    """How-to: the Label Groups page, showing its member-runs and destination sections."""
-    labeling_page = GroupLabelingPage(
-        start_path=str(SAMPLE_DATA_DIR.parent), selected_group_folders=[]
-    )
-    url = _serve(labeling_page.build_template())
-    # The page lays out two 640px columns side by side, so it needs a wide viewport.
-    page.set_viewport_size({"width": 1600, "height": 1300})
+GROUP_EXPERIMENT_STORE_LABELS = {"Isosbestic_405": "control_dms", "Calcium_465": "signal_dms", "Reward": "reward"}
+
+
+def _write_group_experiment(*, input_root: Path) -> dict[str, dict[str, str]]:
+    """Write a small drug-versus-saline experiment in GuPPy's CSV format and return what a lab knows about it.
+
+    Four mice are recorded on two days each, from the dorsomedial striatum, with ten rewards per session. Each mouse
+    gets saline one day and the drug the other, counterbalanced, and the drug doubles the response to reward.
+
+    Returns
+    -------
+    dict of str to dict of str to str
+        The ``subject`` and ``treatment`` of each session folder.
+    """
+    sampling_rate = 100.0
+    timestamps = np.arange(0.0, 300.0, 1.0 / sampling_rate)
+    reward_times = 40.0 + 25.0 * np.arange(10)
+    after_reward = np.maximum(timestamps[None, :] - reward_times[:, None], 0.0)
+    kernel = np.exp(-after_reward / 2.0) - np.exp(-after_reward / 0.2)
+    response_shape = (kernel / kernel.max()).sum(axis=0)
+    rng = np.random.default_rng(0)
+
+    facts = {"subject": {}, "treatment": {}}
+    for mouse in range(1, 5):
+        for day in (1, 2):
+            session = input_root / f"mouse{mouse}" / f"day{day}"
+            session.mkdir(parents=True)
+            treatment = "drug" if (mouse + day) % 2 == 1 else "saline"
+            amplitude = (6.0 if treatment == "drug" else 3.0) * rng.uniform(0.8, 1.2)
+            control = 100.0 + 20.0 * np.exp(-timestamps / 150.0) + rng.normal(0.0, 0.4, timestamps.size)
+            # Slow drift and noise, not the response, set each session's spread, so z-scoring keeps the drug effect.
+            drift = sum(
+                rng.uniform(1.0, 2.0) * np.sin(2.0 * np.pi * frequency * timestamps + rng.uniform(0.0, 2.0 * np.pi))
+                for frequency in (0.01, 0.023, 0.051)
+            )
+            signal = 0.8 * control + 12.0 + amplitude * response_shape + drift + rng.normal(0.0, 1.0, timestamps.size)
+            for store_id, data in (("Isosbestic_405", control), ("Calcium_465", signal)):
+                sampling_rate_column = np.full(timestamps.size, np.nan)
+                sampling_rate_column[0] = sampling_rate
+                pd.DataFrame({"timestamps": timestamps, "data": data, "sampling_rate": sampling_rate_column}).to_csv(
+                    session / f"{store_id}.csv", index=False, float_format="%.4f"
+                )
+            pd.DataFrame({"timestamps": reward_times}).to_csv(session / "Reward.csv", index=False)
+            facts["subject"][str(session)] = f"mouse{mouse}"
+            facts["treatment"][str(session)] = treatment
+    return facts
+
+
+def _group_experiment(tmp_path: Path) -> tuple[str, list[str]]:
+    """Run the drug-versus-saline experiment through Steps 1-4 and Group Analysis by treatment, once per script run.
+
+    Returns
+    -------
+    tuple of (str, list of str)
+        The input root folder and its session folders.
+    """
+    input_root = tmp_path / "group_experiment"
+    sessions = sorted(str(path.parent) for path in input_root.glob("mouse*/day*/Reward.csv"))
+    if sessions:
+        return str(input_root), sessions
+
+    facts = _write_group_experiment(input_root=input_root)
+    sessions = sorted(facts["treatment"])
+    common_kwargs = dict(base_dir=str(input_root), selected_folders=sessions)
+    selected_runs = {session: ["1"] for session in sessions}
+    step1(**common_kwargs, store_id_to_store_label=GROUP_EXPERIMENT_STORE_LABELS)
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    step4(**common_kwargs, selected_runs=selected_runs)
+    for column, values in facts.items():
+        set_session_table_column(base_dir=str(input_root), column=column, values=values)
+    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["treatment"])
+    return str(input_root), sessions
+
+
+def _group_labeling_template(*, input_root: str, sessions: list[str]) -> BasicTemplate:
+    """The Label Groups page over the experiment's sessions, grouping by treatment."""
+    return GroupLabelingPage(
+        input_root_folder=input_root,
+        output_root_folder=default_output_root_folder(base_dir=input_root),
+        session_folders=sessions,
+        selected_runs={session: ["1"] for session in sessions},
+        compare_by=pn.widgets.MultiChoice(name="Compare By", options=[], value=["treatment"]),
+    ).build_template()
+
+
+def screenshot_group_session_table(page: Page, tmp_path: Path) -> None:
+    """How-to: the Label Groups page with every session's subject and treatment filled in, grouped by treatment."""
+    input_root, sessions = _group_experiment(tmp_path)
+    url = _serve(_group_labeling_template(input_root=input_root, sessions=sessions))
+
+    page.set_viewport_size(WIDE_VIEWPORT)
     page.goto(url)
-    page.get_by_text("Group Name").first.wait_for()
+    table = page.locator(".guppy-spreadsheet").first
+    table.wait_for()
     page.wait_for_timeout(1500)
+    box = table.bounding_box()
+    # Start below the page's own header, which the homepage replaces with its tab bar.
+    header = page.locator("#header").bounding_box()
+    top = header["y"] + header["height"]
     page.screenshot(
-        path=OUTPUT_DIR / "label_groups_page.png",
-        clip={"x": 0, "y": 0, "width": 1600, "height": 1050},
+        path=OUTPUT_DIR / "group_session_table.png",
+        clip={"x": 0, "y": top, "width": WIDE_VIEWPORT["width"], "height": box["y"] + box["height"] + 20 - top},
     )
-    print("Saved label_groups_page.png")
+    print("Saved group_session_table.png")
+
     page.set_viewport_size(VIEWPORT)
     pn.state.kill_all_servers()
 
 
-def screenshot_group_psth_plot(page: Page, tmp_path: Path) -> None:
-    """How-to: the Visualization dashboard's PSTH plot for a group.
+def screenshot_group_missing_value(page: Page, tmp_path: Path) -> None:
+    """How-to: the table's highlight and legend for a session with no treatment yet."""
+    input_root, sessions = _group_experiment(tmp_path)
+    url = _serve(_group_labeling_template(input_root=input_root, sessions=sessions))
 
-    Mirrors screenshot_visualization, but names the data columns after session folders
-    the way a group-averaged PSTH file does, and synthesizes event-evoked traces so the
-    figure shows a real response shape with its across-session error band.
-    """
-    events = ["RewardPort"]
-    sessions = ["session_1", "session_2", "session_3"]
-    n_timepoints = 600
-    timestamps = np.linspace(-10.0, 20.0, n_timepoints)
-    # bin_1 / bin_err_1 keep the column count and trailing order the same shape the
-    # dashboard's default-selection logic expects (mirrors screenshot_visualization);
-    # they do not represent real group-average output, which has no bin_* columns.
-    columns = [*sessions, "bin_1", "timestamps", "mean", "err", "bin_err_1"]
-
-    def session_trace(*, amplitude: float, latency: float, seed: int) -> np.ndarray:
-        """One session's averaged z-score: flat baseline, then an event-evoked transient."""
-        random_generator = np.random.default_rng(seed)
-        # Rise into the peak just after the event, then an exponential return to baseline.
-        response = amplitude * np.exp(-(((timestamps - latency) / 1.4) ** 2))
-        decay = (
-            0.45 * amplitude * np.exp(-np.clip(timestamps - latency, 0.0, None) / 6.0)
-        )
-        decay[timestamps < latency] = 0.0
-        return response + decay + random_generator.normal(0.0, 0.16, n_timepoints)
-
-    traces = {
-        "session_1": session_trace(amplitude=2.6, latency=1.1, seed=0),
-        "session_2": session_trace(amplitude=1.9, latency=1.5, seed=1),
-        "session_3": session_trace(amplitude=3.1, latency=0.9, seed=2),
-    }
-    stacked = np.vstack([traces[name] for name in sessions])
-
-    def make_df() -> pd.DataFrame:
-        data = dict(traces)
-        data["timestamps"] = timestamps
-        # The group's mean and error bar are computed across member runs, as they are on disk.
-        data["mean"] = stacked.mean(axis=0)
-        data["err"] = stacked.std(axis=0) / math.sqrt(stacked.shape[0])
-        data["bin_1"] = data["mean"]
-        data["bin_err_1"] = data["err"]
-        return pd.DataFrame({column: data[column] for column in columns})
-
-    df_new = pd.concat([make_df() for _ in events], keys=events, axis=1)
-
-    plotter = ParameterizedPlotter(
-        event_selector_objects=events,
-        event_selector_heatmap_objects=events,
-        selector_for_multipe_events_plot_objects=events,
-        color_map_objects=["plasma", "viridis"],
-        x_objects=["timestamps"],
-        y_objects=["All", *sessions, "mean"],
-        heatmap_y_objects=[f"1 - {sessions[0]}", "All"],
-        psth_y_objects=None,
-        filepath=str(tmp_path),
-        columns_dict={e: columns for e in events},
-        df_new=df_new,
-        x_min=-10.0,
-        x_max=20.0,
-    )
-    dashboard = VisualizationDashboard(
-        filepath=plotter.filepath,
-        plotter=plotter,
-        basename="average",
-        events=events,
-        metric="z_score",
-        available_metrics=["z_score", "dff"],
-    )
-    template = dashboard.build_template()
-    url = _serve(template)
-
-    page.set_viewport_size({"width": 1280, "height": 1600})
+    page.set_viewport_size(WIDE_VIEWPORT)
     page.goto(url)
-    page.get_by_text("PSTH").first.wait_for()
-    page.wait_for_timeout(2500)
-    # Clip to the rendered trace rather than the controls above it: the point of the
-    # figure is the per-member-run curves, not the dashboard chrome.
-    plot = page.locator("canvas").first
-    plot.wait_for(timeout=15000)
-    box = plot.bounding_box()
+    page.locator(".guppy-spreadsheet").first.wait_for()
+    page.wait_for_timeout(1500)
+    # Clear mouse4/day2's treatment the way a user would, so the page flags it.
+    cell = page.locator('.guppy-spreadsheet td[data-x="4"][data-y="7"]')
+    cell.click()
+    page.keyboard.press("Delete")
+    legend = page.get_by_text(re.compile("needs a value for Group Analysis"))
+    legend.wait_for()
+    page.wait_for_timeout(500)
+    table_box = page.locator(".guppy-spreadsheet").first.bounding_box()
+    legend_box = legend.bounding_box()
+    top = table_box["y"] + table_box["height"] - 130
     page.screenshot(
-        path=OUTPUT_DIR / "group_psth_plot.png",
+        path=OUTPUT_DIR / "group_missing_value.png",
         clip={
-            "x": box["x"] - 60,
-            "y": box["y"] - 20,
-            "width": box["width"] + 90,
-            "height": box["height"] + 60,
+            "x": table_box["x"] - 10,
+            "y": top,
+            "width": table_box["width"] + 20,
+            "height": legend_box["y"] + legend_box["height"] + 14 - top,
         },
     )
-    print("Saved group_psth_plot.png")
-    page.set_viewport_size(VIEWPORT)
+    print("Saved group_missing_value.png")
 
+    page.set_viewport_size(VIEWPORT)
+    pn.state.kill_all_servers()
+
+
+def _group_visualization_url(tmp_path: Path) -> str:
+    """Serve the Visualization page over the experiment's drug and saline groups, as Step 5 opens it for them."""
+    input_root, _ = _group_experiment(tmp_path)
+    groups_folder = Path(default_output_root_folder(base_dir=input_root)) / "groups" / "treatment"
+    output_folders = [
+        OutputFolder(
+            path=str(groups_folder / f"{treatment}_group"),
+            label=f"groups/treatment/{treatment}_group",
+            events=["reward"],
+            available_metrics=["z_score"],
+        )
+        for treatment in ("drug", "saline")
+    ]
+
+    def build_template() -> BasicTemplate:
+        template = pn.template.BootstrapTemplate(title="GuPPy — Visualization")
+        template.main.append(VisualizationPage(output_folders=output_folders, x_min=-10.0, x_max=20.0).layout)
+        return template
+
+    port = scanPortsAndFind()
+    pn.serve({"/": build_template}, port=port, show=False, threaded=True)
+    _wait_for_port(port)
+    return f"http://localhost:{port}"
+
+
+def screenshot_group_across_runs(page: Page, tmp_path: Path) -> None:
+    """How-to: the Across Runs tab overlaying the drug and saline group means."""
+    url = _group_visualization_url(tmp_path)
+
+    page.set_viewport_size(WIDE_VIEWPORT)
+    page.goto(url)
+    page.get_by_text("Across Runs").first.wait_for()
+    page.get_by_text("Across Runs").first.click()
+    page.wait_for_timeout(3000)
+    plot = page.locator("canvas").last
+    plot.wait_for(timeout=15000)
+    box = plot.bounding_box()
+    header = page.locator("#header").bounding_box()
+    top = header["y"] + header["height"]
+    page.screenshot(
+        path=OUTPUT_DIR / "group_across_runs.png",
+        clip={"x": 0, "y": top, "width": WIDE_VIEWPORT["width"], "height": box["y"] + box["height"] + 70 - top},
+    )
+    print("Saved group_across_runs.png")
+
+    page.set_viewport_size(VIEWPORT)
     pn.state.kill_all_servers()
 
 
@@ -1262,7 +1349,7 @@ def main() -> None:
                 page,
                 "06_psth_progress.png",
                 top_label="Step 4: PSTH Computation",
-                bottom_label="Label Groups (optional)",
+                bottom_label="Run Steps 2–4 (optional)",
                 running="psth_computation",
                 viewport_height=1200,
             ),
@@ -1279,7 +1366,7 @@ def main() -> None:
                 page,
                 "tonic_analysis_button.png",
                 top_label="Step 3: Preprocess",
-                bottom_label="Label Groups (optional)",
+                bottom_label="Run Steps 2–4 (optional)",
                 viewport_height=1200,
             ),
             lambda page: screenshot_tonic_analysis(page, tmp_path),
@@ -1292,8 +1379,16 @@ def main() -> None:
             ),
             lambda page: screenshot_run_name_section(page, run_name="1", filename="combine_data_run_name.png"),
             lambda page: screenshot_compare_parameters_existing_runs(page),
-            lambda page: screenshot_label_groups_page(page),
-            lambda page: screenshot_group_psth_plot(page, tmp_path),
+            lambda page: screenshot_sidebar(
+                page,
+                "group_analysis_button.png",
+                top_label="Label Groups (optional)",
+                bottom_label="Step 5: Visualization",
+                viewport_height=1800,
+            ),
+            lambda page: screenshot_group_session_table(page, tmp_path),
+            lambda page: screenshot_group_missing_value(page, tmp_path),
+            lambda page: screenshot_group_across_runs(page, tmp_path),
             lambda page: screenshot_sidebar(
                 page,
                 "export_to_nwb_button.png",

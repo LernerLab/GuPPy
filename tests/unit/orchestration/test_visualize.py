@@ -5,15 +5,16 @@ Unit tests for guppy.orchestration.visualize.
 import logging
 import re
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
+from guppy.frontend.across_runs_view import OutputFolder
 from guppy.orchestration.visualize import (
+    _output_folder,
     _validate_results_exist,
-    helper_plots,
     visualizeResults,
 )
+from guppy.utils import page_links
 
 
 @pytest.fixture
@@ -36,13 +37,13 @@ def make_session():
 def make_parameters():
     """Return a factory for the minimal inputParameters the validator reads."""
 
-    def _make(session_dir, *, selected_runs=("1",), selected_group_folders=()):
+    def _make(session_dir, *, selected_runs=("1",), compare_by=()):
         parent = str(Path(session_dir).parent)
         return {
             "session_folders": [str(session_dir)],
             "combine_data": False,
             "selected_runs": {str(session_dir): list(selected_runs)},
-            "selected_group_folders": list(selected_group_folders),
+            "compare_by": list(compare_by),
             "input_root_folder": parent,
             "output_root_folder": parent,
         }
@@ -129,7 +130,7 @@ class TestValidateResultsExist:
                 "selected_runs": {str(session1_dir): ["1"], str(session2_dir): ["1"]},
                 "input_root_folder": str(tmp_path),
                 "output_root_folder": str(tmp_path),
-                "selected_group_folders": [],
+                "compare_by": [],
             }
         )
 
@@ -147,31 +148,28 @@ class TestValidateResultsExist:
 
     def test_group_folder_with_results_passes(self, tmp_path, make_session, make_parameters):
         session_dir, _ = make_session(tmp_path)
-        group_folder = tmp_path / "saline_group"
-        group_folder.mkdir()
+        group_folder = tmp_path / "groups" / "drug" / "saline_group"
+        group_folder.mkdir(parents=True)
         (group_folder / "ttl_region_z_score_region.h5").write_bytes(b"")
 
-        _validate_results_exist(make_parameters(session_dir, selected_group_folders=[str(group_folder)]))
+        _validate_results_exist(make_parameters(session_dir, compare_by=["drug"]))
 
     def test_group_folder_without_results_is_named(self, tmp_path, make_session, make_parameters):
         session_dir, _ = make_session(tmp_path)
-        group_folder = tmp_path / "saline_group"
-        group_folder.mkdir()
+        group_folder = tmp_path / "groups" / "drug" / "saline_group"
+        group_folder.mkdir(parents=True)
 
         with pytest.raises(ValueError, match=re.escape(str(group_folder))):
-            _validate_results_exist(make_parameters(session_dir, selected_group_folders=[str(group_folder)]))
+            _validate_results_exist(make_parameters(session_dir, compare_by=["drug"]))
 
 
 class TestVisualizeResultsSelectionSources:
     """Step 5 runs on whatever is selected: session runs, groups, or both."""
 
     @pytest.fixture
-    def group_with_results(self, tmp_path):
-        group_folder = tmp_path / "saline_group"
-        group_folder.mkdir()
+    def group_with_results(self, make_psth_output_folder):
+        group_folder = make_psth_output_folder("groups/drug/saline_group", events=["reward"], mean=[0.0, 1.0, 2.0])
         (group_folder / "group_members.json").write_text('{"member_run_folders": []}')
-        (group_folder / "storesList.csv").write_text("LNRW\nport_entries\n")
-        (group_folder / "ttl_region_z_score_region.h5").write_bytes(b"")
         return group_folder
 
     @pytest.fixture
@@ -180,45 +178,39 @@ class TestVisualizeResultsSelectionSources:
             "session_folders": [],
             "combine_data": False,
             "selected_runs": {},
-            "selected_group_folders": [],
+            "compare_by": [],
+            "input_root_folder": str(tmp_path),
+            "output_root_folder": str(tmp_path),
             "useTransientsAsEvents": False,
             "selectForTransientsComputation": "z_score",
+            "nSecPrev": -1,
+            "nSecPost": 1,
         }
 
     def test_a_group_alone_is_visualized_without_any_selected_runs(
-        self, monkeypatch, parameters, group_with_results, tmp_path, make_session
+        self, parameters, group_with_results, tmp_path, make_session, panel_extension
     ):
         """Sessions with no selected run are skipped, not fatal."""
         session_dir, _ = make_session(tmp_path)
-        plotted = []
-        monkeypatch.setattr(
-            "guppy.orchestration.visualize.createPlots",
-            lambda filepath, event, inputParameters, *, label: plotted.append(filepath),
-        )
         parameters["session_folders"] = [str(session_dir)]
-        parameters["selected_group_folders"] = [str(group_with_results)]
+        parameters["compare_by"] = ["drug"]
 
-        visualizeResults(parameters)
+        page = visualizeResults(parameters)
 
-        assert plotted == [str(group_with_results)]
+        assert list(page.output_folders) == [str(group_with_results)]
 
     def test_saving_parameters_is_skipped_when_only_groups_are_selected(
-        self, monkeypatch, parameters, group_with_results, tmp_path, make_session
+        self, parameters, group_with_results, tmp_path, make_session, panel_extension
     ):
         """A group-only run has no individual output dir to snapshot into."""
-        session_dir, _ = make_session(tmp_path)
-        saved = []
-        monkeypatch.setattr("guppy.orchestration.visualize.createPlots", lambda *a, **k: None)
-        monkeypatch.setattr(
-            "guppy.orchestration.visualize.save_parameters",
-            lambda *, inputParameters: saved.append(inputParameters),
-        )
+        session_dir, run_folder = make_session(tmp_path)
         parameters["session_folders"] = [str(session_dir)]
-        parameters["selected_group_folders"] = [str(group_with_results)]
+        parameters["compare_by"] = ["drug"]
 
         visualizeResults(parameters)
 
-        assert saved == []
+        assert not (run_folder / "GuPPyParamtersUsed.json").exists()
+        assert not (group_with_results / "GuPPyParamtersUsed.json").exists()
 
     def test_raises_when_nothing_at_all_is_selected(self, parameters, tmp_path, make_session):
         session_dir, _ = make_session(tmp_path)
@@ -227,8 +219,33 @@ class TestVisualizeResultsSelectionSources:
         with pytest.raises(ValueError, match="Nothing is selected to visualize"):
             visualizeResults(parameters)
 
+    def test_every_run_and_group_is_offered_on_one_page(
+        self, base_input_parameters, group_with_results, make_psth_output_folder, panel_extension
+    ):
+        parameters = {**base_input_parameters, "nSecPrev": -1, "nSecPost": 1, "combine_data": False}
+        sessions = []
+        for name in ("mouse_01", "mouse_02"):
+            run_folder = make_psth_output_folder(f"{name}/output_1", events=["reward"], mean=[0.0, 1.0, 2.0])
+            sessions.append(str(run_folder.parent))
+        parameters["session_folders"] = sessions
+        parameters["selected_runs"] = {session: ["1"] for session in sessions}
+        parameters["compare_by"] = ["drug"]
+        parameters["input_root_folder"] = str(group_with_results.parents[2])
+        parameters["output_root_folder"] = str(group_with_results.parents[2])
 
-class TestHelperPlots:
+        with page_links.collect() as pages:
+            page = visualizeResults(parameters)
+
+        assert [offered.name for offered in pages] == ["3 Output Folders"]
+        assert pages[0].content is page.layout
+        assert [output_folder.label for output_folder in page.output_folders.values()] == [
+            "mouse_01/output_1",
+            "mouse_02/output_1",
+            "groups/drug/saline_group",
+        ]
+
+
+class TestOutputFolder:
     """A directory the visualizer cannot plot is skipped, so the rest still open."""
 
     @pytest.fixture
@@ -238,41 +255,37 @@ class TestHelperPlots:
         (run_folder / "storesList.csv").write_text("Dv1A,Dv2A,PrtN\ncontrol_region,signal_region,ttl\n")
         return run_folder
 
-    def test_no_dashboard_is_opened_without_any_results(self, run_folder_without_psth):
-        with patch("guppy.orchestration.visualize.VisualizationDashboard") as dashboard_class:
-            helper_plots(
-                str(run_folder_without_psth), ["ttl_region"], {"nSecPrev": -10, "nSecPost": 20}, label="output_1"
-            )
-
-        dashboard_class.assert_not_called()
+    def test_a_folder_without_any_results_is_skipped(self, run_folder_without_psth):
+        assert _output_folder(filepath=str(run_folder_without_psth), events=["ttl"], label="output_1") is None
 
     def test_the_skipped_directory_is_named_in_a_warning(self, run_folder_without_psth, caplog):
         with caplog.at_level(logging.WARNING, logger="guppy.orchestration.visualize"):
-            helper_plots(
-                str(run_folder_without_psth), ["ttl_region"], {"nSecPrev": -10, "nSecPost": 20}, label="output_1"
-            )
+            _output_folder(filepath=str(run_folder_without_psth), events=["ttl"], label="output_1")
 
         assert str(run_folder_without_psth) in caplog.text
         assert "Nothing to visualize was found" in caplog.text
 
-    def test_no_dashboard_is_opened_without_behavior_events_or_whole_session_results(self, run_folder_without_psth):
-        with patch("guppy.orchestration.visualize.VisualizationDashboard") as dashboard_class:
-            helper_plots(str(run_folder_without_psth), [], {"nSecPrev": -10, "nSecPost": 20}, label="output_1")
-
-        dashboard_class.assert_not_called()
-
-    def test_a_dashboard_without_a_plotter_is_opened_for_tonic_results_alone(self, run_folder_without_psth):
+    def test_a_folder_with_tonic_results_alone_is_offered_without_events(self, run_folder_without_psth):
         (run_folder_without_psth / "tonic_region.h5").write_bytes(b"")
 
-        with patch("guppy.orchestration.visualize.VisualizationDashboard") as dashboard_class:
-            dashboard_class.return_value.build_template.return_value.main.objects = []
-            helper_plots(str(run_folder_without_psth), [], {"nSecPrev": -10, "nSecPost": 20}, label="output_1")
+        output_folder = _output_folder(filepath=str(run_folder_without_psth), events=["ttl"], label="output_1")
 
-        dashboard_class.assert_called_once_with(
-            filepath=str(run_folder_without_psth),
-            plotter=None,
-            basename="output_1",
-            events=[],
-            metric=None,
-            available_metrics=[],
+        assert output_folder == OutputFolder(
+            path=str(run_folder_without_psth), label="output_1", events=[], available_metrics=[]
         )
+
+    def test_a_folder_with_psth_results_names_its_events_and_metrics(self, make_psth_output_folder):
+        run_folder = make_psth_output_folder("session1/output_1", events=["reward", "cue"], mean=[0.0, 1.0, 2.0])
+
+        output_folder = _output_folder(filepath=str(run_folder), events=["reward", "cue"], label="output_1")
+
+        assert output_folder == OutputFolder(
+            path=str(run_folder), label="output_1", events=["reward", "cue"], available_metrics=["z_score"]
+        )
+
+    def test_path_separators_in_event_names_are_replaced(self, make_psth_output_folder):
+        run_folder = make_psth_output_folder("session1/output_1", events=["port_in"], mean=[0.0, 1.0, 2.0])
+
+        output_folder = _output_folder(filepath=str(run_folder), events=["port/in"], label="output_1")
+
+        assert output_folder.events == ["port_in"]

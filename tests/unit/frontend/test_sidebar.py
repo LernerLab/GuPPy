@@ -68,6 +68,7 @@ class TestSidebar:
             "preprocess",
             "remove_artifacts",
             "psth_computation",
+            "run_steps_2_to_4",
             "group_analysis",
             "export_nwb",
         ]
@@ -120,6 +121,18 @@ class TestSidebar:
             < sidebar_position(objects, sidebar.select_artifact_windows)
             < sidebar_position(objects, sidebar.remove_artifacts)
             < sidebar_position(objects, sidebar.psth_computation)
+        )
+
+    def test_label_groups_sits_between_psth_and_group_analysis(self, panel_extension):
+        template = pn.template.BootstrapTemplate(title="Test")
+        sidebar = Sidebar(template=template)
+        sidebar.add_to_template()
+
+        objects = template.sidebar.objects
+        assert (
+            sidebar_position(objects, sidebar.psth_computation)
+            < sidebar_position(objects, sidebar.label_groups)
+            < sidebar_position(objects, sidebar.group_analysis)
         )
 
     def test_save_input_parameters_button_removed(self, sidebar):
@@ -230,14 +243,10 @@ class TestShowCompletedSteps:
         group_folder = tmp_path / "control_group"
         group_folder.mkdir()
         write_group_members(group_folder=str(group_folder), member_run_folders=run_folders[:1])
-        write_record(
-            group_folder,
-            {"label_groups": "2026-11-30T08:00:00+00:00", "group_analysis": "2026-11-30T12:30:00+00:00"},
-        )
+        write_record(group_folder, {"group_analysis": "2026-11-30T12:30:00+00:00"})
 
         sidebar.show_completed_steps(run_folders=[], group_folders=[str(group_folder)])
 
         # The member run's Preprocess finished after the group was averaged.
         assert status_text(sidebar, "group_analysis") == "⚠ Out of date: Preprocess ran after it"
-        assert status_text(sidebar, "label_groups").startswith("✓ Done ")
         assert status_text(sidebar, "read_rawData") == "Not run yet"

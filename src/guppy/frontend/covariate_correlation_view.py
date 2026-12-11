@@ -65,8 +65,9 @@ class CovariateCorrelationView:
         Session output directory holding the covariate tables.
     """
 
-    def __init__(self, filepath: str) -> None:
+    def __init__(self, filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> None:
         self.filepath = filepath
+        self.run_fields = list(run_fields)
         self.sites = covariate_correlation_sites(filepath)
         self.covariate_series = read_covariate_series(filepath)
 
@@ -181,6 +182,7 @@ class CovariateCorrelationView:
         return plot_page(
             note="How one binned metric tracks a behavioral covariate, bin by bin.",
             fields=[
+                *self.run_fields,
                 toolbar_field("Recording Site", self.site_select),
                 toolbar_field("Metric", self.metric_select),
                 toolbar_field("Covariate", self.covariate_select),
@@ -189,13 +191,15 @@ class CovariateCorrelationView:
         )
 
 
-def build_covariate_correlation_view(filepath: str) -> pn.Column:
+def build_covariate_correlation_view(filepath: str, *, run_fields: list[pn.viewable.Viewable] = ()) -> pn.Column:
     """Build the Covariates tab for one session.
 
     Parameters
     ----------
     filepath : str
         Session output directory.
+    run_fields : list of pn.viewable.Viewable, optional
+        Toolbar fields placed first, such as the page's Output Folder dropdown.
 
     Returns
     -------
@@ -204,6 +208,7 @@ def build_covariate_correlation_view(filepath: str) -> pn.Column:
         no behavioral covariate.
     """
     if not covariate_correlation_sites(filepath):
-        return pn.Column(pn.pane.Markdown("_No behavioral covariates in this session._"))
+        message = pn.pane.Markdown("_No behavioral covariates in this session._")
+        return plot_page(fields=list(run_fields), body=[message]) if run_fields else pn.Column(message)
 
-    return CovariateCorrelationView(filepath).widget
+    return CovariateCorrelationView(filepath, run_fields=run_fields).widget

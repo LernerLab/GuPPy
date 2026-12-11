@@ -8,11 +8,11 @@ from .header import LOGO_GRADIENT
 from ..utils.completed_steps import StepSummary
 
 _TEXT_STYLE = "font-size: 12px;"
-_NOT_RUN_COLOR = "#6C757D"
+NOT_RUN_COLOR = "#6C757D"
 _RUNNING_COLOR = "#6C757D"
-_DONE_COLOR = "#1e7e34"
+DONE_COLOR = "#1e7e34"
 _FAILED_COLOR = "#c0392b"
-_OUT_OF_DATE_COLOR = "#b26a00"
+OUT_OF_DATE_COLOR = "#b26a00"
 
 # The View Results button reads as a link continuing the status line, set off from it by a dot.
 # The rules are marked important because the app's theme styles every button after this sheet.
@@ -92,7 +92,7 @@ class StepStatus:
         if self.results_button is not None:
             status_row.append(self.results_button)
         self.layout = pn.Column(*([self.progress] if has_progress else []), status_row, margin=0)
-        self._show(text="Not run yet", color=_NOT_RUN_COLOR)
+        self._show(text="Not run yet", color=NOT_RUN_COLOR)
 
     def _repaint_progress(self, *events: object) -> None:
         self.progress.stylesheets = [_progress_stylesheet(value=self.progress.value, maximum=self.progress.max)]
@@ -110,12 +110,22 @@ class StepStatus:
         self.progress.visible = True
         self._show(text="Running…", color=_RUNNING_COLOR)
 
+    def show_stage(self, *, stage: str) -> None:
+        """Say which part of a multi-step run is in progress.
+
+        Parameters
+        ----------
+        stage : str
+            The part that is running, e.g. ``"Preprocess (2 of 4)"``.
+        """
+        self._show(text=f"Running {stage}…", color=_RUNNING_COLOR)
+
     def set_done(self) -> None:
         """Hide any progress bar and say when the step finished."""
         self.running = False
         if self.progress is not None:
             self.progress.visible = False
-        self._show(text=f"✓ Done at {self._now()}", color=_DONE_COLOR)
+        self._show(text=f"✓ Done at {self._now()}", color=DONE_COLOR)
 
     def set_failed(self) -> None:
         """Hide the progress bar and say when the step failed."""
@@ -125,7 +135,7 @@ class StepStatus:
 
     def set_opened(self) -> None:
         """Say when the step's page was last opened."""
-        self._show(text=f"✓ Opened at {self._now()}", color=_DONE_COLOR)
+        self._show(text=f"✓ Opened at {self._now()}", color=DONE_COLOR)
 
     def show_summary(self, *, summary: StepSummary, folder_noun: str, newer_upstream_title: str | None) -> None:
         """Say how far the step has got across the selected folders, as recorded on disk.
@@ -140,13 +150,13 @@ class StepStatus:
             The name shown for ``summary.newer_upstream_step``, or None when there is none.
         """
         if summary.completed_count == 0:
-            self._show(text="Not run yet", color=_NOT_RUN_COLOR)
+            self._show(text="Not run yet", color=NOT_RUN_COLOR)
         elif newer_upstream_title is not None:
-            self._show(text=f"⚠ Out of date: {newer_upstream_title} ran after it", color=_OUT_OF_DATE_COLOR)
+            self._show(text=f"⚠ Out of date: {newer_upstream_title} ran after it", color=OUT_OF_DATE_COLOR)
         elif summary.completed_count < summary.folder_count:
             self._show(
                 text=f"Done for {summary.completed_count} of {summary.folder_count} {folder_noun}",
-                color=_NOT_RUN_COLOR,
+                color=NOT_RUN_COLOR,
             )
         else:
             finished_at = summary.finished_at.astimezone()
@@ -154,4 +164,4 @@ class StepStatus:
                 text = f"✓ Done at {finished_at:%H:%M}"
             else:
                 text = f"✓ Done {finished_at:%b} {finished_at.day} at {finished_at:%H:%M}"
-            self._show(text=text, color=_DONE_COLOR)
+            self._show(text=text, color=DONE_COLOR)

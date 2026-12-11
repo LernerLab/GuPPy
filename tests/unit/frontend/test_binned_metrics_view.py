@@ -10,6 +10,7 @@ from guppy.frontend.binned_metrics_view import (
     binned_metrics_sites,
     build_binned_metrics_view,
 )
+from guppy.frontend.plot_card import toolbar_field
 
 
 def write_site_outputs(filepath, site, count_columns=("transient_count_z_score",)):
@@ -143,3 +144,18 @@ class TestBuildBinnedMetricsView:
 
         assert isinstance(result[0], pn.pane.Markdown)
         assert "No binned metrics" in result[0].object
+
+    def test_a_leading_field_opens_the_toolbar(self, session):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_binned_metrics_view(session, run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+
+    def test_a_leading_field_sits_above_the_empty_state_note(self, tmp_path, panel_extension):
+        leading_field = toolbar_field("Output Folder", pn.widgets.TextInput())
+
+        result = build_binned_metrics_view(str(tmp_path), run_fields=[leading_field])
+
+        assert result.select(pn.FlexBox)[0][0] is leading_field
+        assert len(result.select(pn.pane.Markdown)) == 1

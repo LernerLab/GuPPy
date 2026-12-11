@@ -8,6 +8,7 @@ from threading import Thread
 import panel as pn
 
 from .artifact_view import open_artifact_view
+from .assigned_parameters import ASSIGN_MODE
 from .export_nwb import run_export_nwb_step
 from .group_analysis import run_group_analysis_step
 from .group_labeling import orchestrate_group_labeling_page
@@ -18,8 +19,8 @@ from .preprocess_view import open_preprocess_view
 from .psth import run_psth_step
 from .raw_data_view import open_raw_data_view
 from .read_raw_data import run_read_raw_data_step
+from .run_through import run_steps_2_to_4
 from .select_artifact_windows import orchestrate_select_artifact_windows
-from .session_table import orchestrate_session_table_page
 from .store_labeling import orchestrate_store_labeling_page
 from .tonic_analysis import orchestrate_tonic_analysis
 from .transients_view import open_transients_view
@@ -27,8 +28,10 @@ from .visualize import visualizeResults
 from ..frontend.header import guppy_header_template
 from ..frontend.input_parameters import ParameterForm
 from ..frontend.page_area import PageArea
-from ..frontend.sidebar import RECORDED_STEPS, Sidebar
+from ..frontend.session_status import SessionStatusTable
+from ..frontend.sidebar import GROUP_STEPS, RECORDED_STEPS, Sidebar
 from ..utils import page_links
+from ..utils.group_definitions import compared_group_folders
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
 
@@ -88,7 +91,15 @@ def build_homepage(
         use_bundled_dandi_cache=use_bundled_dandi_cache,
     )
     sidebar = Sidebar(template=template)
-    page_area = PageArea(home=pn.Column(*template.main.objects, sizing_mode="stretch_width"))
+    session_status = SessionStatusTable(
+        step_titles={
+            step: getattr(sidebar, button_name).name
+            for button_name, step in RECORDED_STEPS.items()
+            if step not in GROUP_STEPS
+        },
+        styles=parameter_form.styles,
+    )
+    page_area = PageArea(home=pn.Column(*template.main.objects, session_status.card, sizing_mode="stretch_width"))
     template.main[:] = [page_area.tabs]
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -144,13 +155,23 @@ def build_homepage(
 
         return open_results
 
+    def _show_session_status(event: object = None) -> None:
+        session_status.show(
+            run_folders_by_session=parameter_form.run_folders_by_session(),
+            selected_run_folders=list(parameter_form.outputs_selector.value or []),
+            input_root_folder=parameter_form.input_root_folder,
+        )
+
     def _show_completed_steps(event: object = None) -> None:
         # Read back what the selected folders record, so a reopened homepage shows how far the
         # pipeline got, and offer the results of every step finished in all of them.
         summaries = sidebar.show_completed_steps(
             run_folders=list(parameter_form.outputs_selector.value or []),
-            group_folders=list(parameter_form.group_folders_selector.value or []),
+            group_folders=compared_group_folders(
+                compare_by=parameter_form.compare_by.value, output_root_folder=parameter_form.output_root_folder
+            ),
         )
+        _show_session_status()
         for button_name in sidebar.results_buttons:
             if sidebar.statuses[button_name].running:
                 continue
@@ -162,7 +183,7 @@ def build_homepage(
             )
 
     def _on_folder_saved(button_name: str) -> Callable[[], None]:
-        # Label Stores and Label Groups create a folder the selection may not include yet, so the
+        # Label Stores creates a folder the selection may not include yet, so the
         # step is marked done for this session whatever the selected folders record.
         def on_saved() -> None:
             _show_completed_steps()
@@ -223,9 +244,14 @@ def build_homepage(
         # heartbeats and the browser tab would drop its connection and never recover.
         poller: dict[str, object] = {}
 
+        shown_stage = {"stage": None}
+
         def poll() -> None:
             status.progress.max = max(step.total, 1)
             status.progress.value = min(step.value, status.progress.max)
+            if step.stage is not None and step.stage != shown_stage["stage"]:
+                shown_stage["stage"] = step.stage
+                status.show_stage(stage=step.stage)
             # Completion is the worker thread finishing, never the counter reaching its
             # total: a step whose declared total undercounts its real work would otherwise
             # report success partway through and open its result view against half-written
@@ -235,12 +261,15 @@ def build_homepage(
                 step_running["active"] = False
                 for warning in step.warnings:
                     pn.state.notifications.warning(warning, duration=0)
+                # Refreshed on failure too: a step that failed for some sessions still finished the
+                # rest, and steps downstream of this one may now be out of date.
+                _show_completed_steps()
                 if step.error_message:
                     status.set_failed()
-                    pn.state.notifications.error(step.error_message, duration=0)
+                    # A multi-step run names the part that failed.
+                    error_message = step.error_message if step.stage is None else f"{step.stage}: {step.error_message}"
+                    pn.state.notifications.error(error_message, duration=0)
                 else:
-                    # Steps downstream of this one may now be out of date.
-                    _show_completed_steps()
                     status.set_done()
                     if on_success is not None:
                         # e.g. offer the step's result view once compute succeeded.
@@ -248,14 +277,18 @@ def build_homepage(
 
         poller["callback"] = pn.state.add_periodic_callback(poll, period=100)
 
-    def _open_session_table() -> page_links.Page | None:
-        # The table belongs to the project, so it needs the root folders but no selected sessions.
+    def _open_label_groups() -> page_links.Page | None:
+        inputParameters = _getInputParametersOrNotify()
+        if inputParameters is None:
+            return None
         try:
             return _collect_page(
-                lambda: orchestrate_session_table_page(
-                    input_root_folder=parameter_form.input_root_folder,
-                    output_root_folder=parameter_form.output_root_folder,
-                    on_saved=sidebar.statuses["session_table"].set_done,
+                lambda: orchestrate_group_labeling_page(
+                    input_root_folder=inputParameters["input_root_folder"],
+                    output_root_folder=inputParameters["output_root_folder"],
+                    session_folders=list(inputParameters["session_folders"]),
+                    selected_runs=inputParameters["selected_runs"],
+                    compare_by=parameter_form.compare_by,
                 )
             )
         except ValueError as e:
@@ -283,11 +316,15 @@ def build_homepage(
             parameter_form.refresh_individual_outputs()
             mark_saved()
 
-        return _collect_page(
+        # Each in-page tab labels a group of sessions, so the step's tab carries no session count or name.
+        page = _collect_page(
             lambda: orchestrate_store_labeling_page(inputParameters, on_saved=on_saved),
             title="Label Stores",
-            plural_noun="sessions",
+            plural_noun="pages",
         )
+        if page is None:
+            return None
+        return page_links.Page(name="Label Stores", content=page.content)
 
     def _open_visualization() -> page_links.Page | None:
         # Unlike steps 2-4, visualization can run on groups alone, so it does not require
@@ -297,11 +334,7 @@ def build_homepage(
         if inputParameters is None:
             return None
         try:
-            return _collect_page(
-                lambda: visualizeResults(inputParameters),
-                title="Visualization",
-                plural_noun="dashboards",
-            )
+            return _collect_page(lambda: visualizeResults(inputParameters), title="Visualization")
         except ValueError as e:
             pn.state.notifications.error(str(e), duration=0)
             return None
@@ -328,25 +361,6 @@ def build_homepage(
             pn.state.notifications.error(str(e), duration=0)
             return None
 
-    def _open_label_groups() -> page_links.Page | None:
-        inputParameters = _getInputParametersOrNotify()
-        if inputParameters is None:
-            return None
-        mark_saved = _on_folder_saved("label_groups")
-
-        def on_saved() -> None:
-            parameter_form.refresh_group_folders()
-            mark_saved()
-
-        page = None
-        try:
-            page = _collect_page(lambda: orchestrate_group_labeling_page(inputParameters, on_saved=on_saved))
-        except ValueError as e:
-            pn.state.notifications.error(str(e), duration=0)
-        # A group defined just now becomes selectable without re-navigating the browser.
-        parameter_form.refresh_group_folders()
-        return page
-
     def _open_metadata() -> page_links.Page | None:
         inputParameters = _getInputParametersOrNotify(require_selected_outputs=True)
         if inputParameters is None:
@@ -361,14 +375,13 @@ def build_homepage(
             pn.state.notifications.error(str(e), duration=0)
             return None
 
-    onclickSessionTable = _opens_page("session_table", _open_session_table)
     onclickImportCustomEvents = _opens_page("import_custom_events", _open_custom_events)
     onclickLabelStores = _opens_page("open_label_stores", _open_label_stores)
     onclickVisualization = _opens_page("open_visualization", _open_visualization)
     onclickSelectArtifactWindows = _opens_page("select_artifact_windows", _open_select_artifact_windows)
     onclickTonicAnalysis = _opens_page("tonic_analysis", _open_tonic_analysis)
-    onclickLabelGroups = _opens_page("label_groups", _open_label_groups)
     onclickMetadata = _opens_page("open_metadata", _open_metadata)
+    onclickLabelGroups = _opens_page("label_groups", _open_label_groups)
 
     def _open_results(
         *, button_name: str, open_view: Callable[[list, dict[str, object]], None]
@@ -417,19 +430,19 @@ def build_homepage(
         )
 
     def onclickGroupAnalysis(event: object = None) -> None:
-        def _list_new_group(inputParameters: dict[str, object]) -> None:
-            # Make the group just written selectable for visualization without
-            # requiring the user to re-pick the destination directory.
-            parameter_form.refresh_group_folders()
+        def _notify_grouped(inputParameters: dict[str, object]) -> None:
+            # The groups just written are read back so the sidebar reports them as done.
+            _show_completed_steps()
             pn.state.notifications.success("Group Analysis complete.")
 
-        # The group step reads the group selectors, not files_1's selected runs.
-        _run_worker_with_progress(
-            run_group_analysis_step,
-            "group_analysis",
-            require_selected_outputs=False,
-            on_success=_list_new_group,
-        )
+        _run_worker_with_progress(run_group_analysis_step, "group_analysis", on_success=_notify_grouped)
+
+    def onclickRunSteps2To4(event: object = None) -> None:
+        def _notify_finished(inputParameters: dict[str, object]) -> None:
+            # Each step's status and View Results button already show the outcome.
+            pn.state.notifications.success("Steps 2–4 complete for every selected run.")
+
+        _run_worker_with_progress(run_steps_2_to_4, "run_steps_2_to_4", add_curr_dir=True, on_success=_notify_finished)
 
     def onclickExportNwb(event: object = None) -> None:
         def _notify_exported(inputParameters: dict[str, object]) -> None:
@@ -443,7 +456,6 @@ def build_homepage(
     # ------------------------------------------------------------------------------------------------------------------
 
     button_name_to_onclick_fn = {
-        "session_table": onclickSessionTable,
         "import_custom_events": onclickImportCustomEvents,
         "open_label_stores": onclickLabelStores,
         "read_rawData": onclickreaddata,
@@ -454,14 +466,31 @@ def build_homepage(
         "psth_computation": onclickpsth,
         "label_groups": onclickLabelGroups,
         "group_analysis": onclickGroupAnalysis,
+        "run_steps_2_to_4": onclickRunSteps2To4,
         "open_visualization": onclickVisualization,
         "open_metadata": onclickMetadata,
         "export_nwb": onclickExportNwb,
     }
     sidebar.attach_callbacks(button_name_to_onclick_fn=button_name_to_onclick_fn)
     sidebar.add_to_template()
+
+    def _turn_steps_off_while_assigning(event: object) -> None:
+        # Assigning is setting parameters aside for later, so nothing runs until the card
+        # leaves Assign to Runs.
+        for button_name in button_name_to_onclick_fn:
+            getattr(sidebar, button_name).disabled = event.new == ASSIGN_MODE
+
+    parameter_form.parameter_mode.param.watch(_turn_steps_off_while_assigning, "value")
     parameter_form.outputs_selector.param.watch(_show_completed_steps, "value")
-    parameter_form.group_folders_selector.param.watch(_show_completed_steps, "value")
+    # The status table lists every run of the selected sessions, so a change of sessions or roots
+    # re-reads it even when the run selection itself stays the same.
+    parameter_form.files_1.param.watch(_show_session_status, "value")
+    parameter_form.dandi_file_panel.attach_asset_selection_watcher(callback=_show_session_status)
+    parameter_form.source_mode.param.watch(_show_session_status, "value")
+    parameter_form.input_root_selector.param.watch(_show_session_status, "value")
+    parameter_form.output_root_selector.param.watch(_show_session_status, "value")
+    parameter_form.same_root_checkbox.param.watch(_show_session_status, "value")
+    parameter_form.compare_by.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
 
     # Expose minimal hooks and widgets to enable programmatic testing
@@ -469,7 +498,6 @@ def build_homepage(
         "onclickVisualization": onclickVisualization,
         "onclickMetadata": onclickMetadata,
         "onclickExportNwb": onclickExportNwb,
-        "onclickSessionTable": onclickSessionTable,
         "onclickImportCustomEvents": onclickImportCustomEvents,
         "onclickLabelStores": onclickLabelStores,
         "onclickreaddata": onclickreaddata,
@@ -480,20 +508,24 @@ def build_homepage(
         "onclickpsth": onclickpsth,
         "onclickLabelGroups": onclickLabelGroups,
         "onclickGroupAnalysis": onclickGroupAnalysis,
+        "onclickRunSteps2To4": onclickRunSteps2To4,
         "getInputParameters": parameter_form.getInputParameters,
     }
     template._widgets = {
         "files_1": parameter_form.files_1,
         "outputs_selector": parameter_form.outputs_selector,
+        "parameter_mode": parameter_form.parameter_mode,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
-        "group_folders_selector": parameter_form.group_folders_selector,
+        "compare_by": parameter_form.compare_by,
         "same_root_checkbox": parameter_form.same_root_checkbox,
         "output_root_selector": parameter_form.output_root_selector,
         "input_root_selector": parameter_form.input_root_selector,
         "statuses": sidebar.statuses,
         "results_buttons": sidebar.results_buttons,
         "page_area": page_area,
+        "session_status": session_status,
+        "sidebar": sidebar,
     }
 
     return template

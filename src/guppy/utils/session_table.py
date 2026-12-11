@@ -2,13 +2,13 @@
 
 A project is a pair of root folders: the input root that holds the session folders and the
 output root that GuPPy writes into. The session table is a CSV in the output root with one row
-per session folder found under the input root. Its ``session`` column names each session by its
+per session folder of the project. Its ``session`` column names each session by its
 path below the input root; every other column is the user's, holding facts such as the subject,
 its sex, or the condition a session was recorded under.
 
-The CSV is the source of truth. GuPPy adds a row for every session it finds and never removes
-one, so the file can be edited in a spreadsheet program, in the app, or through this module, and
-the edits are kept.
+The CSV is the source of truth. GuPPy adds a row for each session folder selected for the project
+and removes a row only when the user deletes it, so the file can be edited in a spreadsheet
+program, in the app, or through this module, and the edits are kept.
 """
 
 from collections.abc import Sequence
@@ -16,13 +16,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from .utils import is_group_folder, is_run_folder, session_relative_path
-from ..extractors.detect_acquisition_formats import detect_acquisition_formats
+from .utils import session_relative_path
 
 SESSION_TABLE_FILENAME = "guppy_session_table.csv"
 
 # The one column GuPPy manages. Every other column belongs to the user.
 SESSION_COLUMN = "session"
+# Groups can be made by each session's selected run names, offered beside the table's columns under this name,
+# so no column of the table may take it.
+RUN_NAME_COLUMN = "run name"
+# Each session's recording sites, read from its selected runs' store labels, are shown beside the table under
+# this name, so no column of the table may take it either.
+RECORDING_SITES_COLUMN = "recording sites"
 
 
 def session_table_path(*, output_root_folder: str) -> str:
@@ -82,61 +87,6 @@ def session_folder(*, session: str, input_root_folder: str) -> str:
     return str(Path(input_root_folder) / Path(session))
 
 
-def _contains_session(*, folder: Path, excluded_folders: set[Path], sessions: list[Path]) -> bool:
-    # Depth first, so a folder is judged only after everything below it: a folder holding data is a
-    # session only when no deeper folder is one. A subject folder that keeps a notes CSV beside its
-    # session folders is therefore never read, and never taken for a session itself.
-    found_below = False
-    for child in sorted(folder.iterdir()):
-        if not child.is_dir() or child.name.startswith(".") or child in excluded_folders:
-            continue
-        if is_run_folder(str(child)) or is_group_folder(str(child)):
-            continue
-        found_below = (
-            _contains_session(folder=child, excluded_folders=excluded_folders, sessions=sessions) or found_below
-        )
-    if found_below:
-        return True
-    if detect_acquisition_formats(str(folder)):
-        sessions.append(folder)
-        return True
-    return False
-
-
-def discover_sessions(*, input_root_folder: str, output_root_folder: str) -> list[str]:
-    """Find every session folder below a project's input root folder.
-
-    A folder is a session when it holds acquisition data that GuPPy reads and no folder below it
-    does. That covers subjects nested in folders of their own, sessions sitting directly in the
-    input root, and folders that hold the sessions of several subjects, all in one tree. Hidden
-    folders, run folders, group folders, and an output root folder nested inside the input root
-    are not searched.
-
-    Parameters
-    ----------
-    input_root_folder : str
-        The project's input root folder. It is never a session itself.
-    output_root_folder : str
-        The project's output root folder.
-
-    Returns
-    -------
-    list of str
-        Absolute paths of the session folders, sorted.
-    """
-    input_root = Path(input_root_folder).resolve()
-    output_root = Path(output_root_folder).resolve()
-    excluded_folders = set() if output_root == input_root else {output_root}
-    sessions = []
-    for child in sorted(input_root.iterdir()):
-        if not child.is_dir() or child.name.startswith(".") or child in excluded_folders:
-            continue
-        if is_run_folder(str(child)) or is_group_folder(str(child)):
-            continue
-        _contains_session(folder=child, excluded_folders=excluded_folders, sessions=sessions)
-    return sorted(str(session) for session in sessions)
-
-
 def _validate_session_table(*, table: pd.DataFrame, source: str) -> None:
     columns = list(table.columns)
     if SESSION_COLUMN not in columns:
@@ -144,6 +94,12 @@ def _validate_session_table(*, table: pd.DataFrame, source: str) -> None:
             f"The session table {source} has no {SESSION_COLUMN!r} column; its columns are {columns}. "
             f"Add a {SESSION_COLUMN!r} column naming each session folder by its path below the input root folder."
         )
+    for reserved in (RUN_NAME_COLUMN, RECORDING_SITES_COLUMN):
+        if reserved in columns:
+            raise ValueError(
+                f"The session table {source} has a {reserved!r} column, a name GuPPy keeps for a column it fills "
+                "in itself. Rename the column."
+            )
     if any(not str(column).strip() for column in columns):
         raise ValueError(f"The session table {source} has a column with no name. Name every column.")
     sessions = table[SESSION_COLUMN]
@@ -236,13 +192,15 @@ def add_sessions(*, table: pd.DataFrame, sessions: Sequence[str]) -> pd.DataFram
     return pd.concat([table, new_rows], ignore_index=True)
 
 
-def update_session_table(*, input_root_folder: str, output_root_folder: str) -> pd.DataFrame:
-    """Create or extend a project's session table from the sessions below its input root.
+def update_session_table(
+    *, input_root_folder: str, output_root_folder: str, session_folders: Sequence[str]
+) -> pd.DataFrame:
+    """Create or extend a project's session table with the given session folders.
 
     The table is created with a single ``session`` column when the project has none. Each
-    session found by :func:`discover_sessions` that the table does not list gets a new row.
-    Rows are never removed, so a session folder that has moved or been deleted keeps its row
-    and everything entered in it.
+    session folder the table does not list yet gets a new row. Rows are never removed, so a
+    session left out of ``session_folders``, or whose folder has moved or been deleted, keeps its
+    row and everything entered in it.
 
     Parameters
     ----------
@@ -250,23 +208,27 @@ def update_session_table(*, input_root_folder: str, output_root_folder: str) -> 
         The project's input root folder.
     output_root_folder : str
         The project's output root folder. Created if it does not exist.
+    session_folders : sequence of str
+        Paths to session folders below ``input_root_folder``.
 
     Returns
     -------
     pandas.DataFrame
         The table as written to disk.
+
+    Raises
+    ------
+    ValueError
+        If a session folder does not sit below ``input_root_folder``.
     """
+    sessions = [
+        session_key(session_path=session_path, input_root_folder=input_root_folder) for session_path in session_folders
+    ]
     Path(output_root_folder).mkdir(parents=True, exist_ok=True)
     if Path(session_table_path(output_root_folder=output_root_folder)).exists():
         table = read_session_table(output_root_folder=output_root_folder)
     else:
         table = pd.DataFrame({SESSION_COLUMN: pd.Series([], dtype=str)})
-    discovered = [
-        session_key(session_path=session_path, input_root_folder=input_root_folder)
-        for session_path in discover_sessions(
-            input_root_folder=input_root_folder, output_root_folder=output_root_folder
-        )
-    ]
-    table = add_sessions(table=table, sessions=discovered)
+    table = add_sessions(table=table, sessions=sessions)
     write_session_table(output_root_folder=output_root_folder, table=table)
     return table

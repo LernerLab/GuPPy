@@ -17,6 +17,7 @@ from guppy.orchestration.group_analysis import (
     _recording_sites_with_results,
     _validate_covariate_correlations_consistent_for_group,
     _validate_fiber_recording_sites_consistent_for_group,
+    _validate_member_parameters_agree_for_group,
     _validate_tonic_epochs_consistent_for_group,
 )
 from guppy.utils.utils import GROUP_MEMBERS_FILENAME
@@ -44,7 +45,9 @@ class TestValidateFiberRecordingSitesConsistentForGroup:
             tmp_path / "session2" / "session2_output_1", ["control_DMS", "signal_DMS", "port_entries"]
         )
 
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+        _validate_fiber_recording_sites_consistent_for_group(
+            group_name="group_2", member_run_folders=[member_1, member_2]
+        )
 
     def test_allows_reordered_stores(self, tmp_path, write_stores_list):
         member_1 = write_stores_list(
@@ -54,7 +57,9 @@ class TestValidateFiberRecordingSitesConsistentForGroup:
             tmp_path / "session2" / "session2_output_1", ["signal_DMS", "port_entries", "control_DMS"]
         )
 
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+        _validate_fiber_recording_sites_consistent_for_group(
+            group_name="group_2", member_run_folders=[member_1, member_2]
+        )
 
     def test_allows_same_recording_site_with_different_events(self, tmp_path, write_stores_list):
         # Issue #368: runs from the same fiber recording site (DMS) but under different
@@ -66,7 +71,9 @@ class TestValidateFiberRecordingSitesConsistentForGroup:
             tmp_path / "session2" / "session2_output_1", ["control_DMS", "signal_DMS", "novelfemale1"]
         )
 
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+        _validate_fiber_recording_sites_consistent_for_group(
+            group_name="group_2", member_run_folders=[member_1, member_2]
+        )
 
     def test_raises_for_non_overlapping_fibers(self, tmp_path, write_stores_list):
         member_1 = write_stores_list(
@@ -76,8 +83,10 @@ class TestValidateFiberRecordingSitesConsistentForGroup:
             tmp_path / "session2" / "session2_output_1", ["control_DMS_B", "signal_DMS_B", "port_entries_B"]
         )
 
-        with pytest.raises(ValueError, match="mismatched control/signal store_ids"):
-            _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+        with pytest.raises(ValueError, match="members record from different sites"):
+            _validate_fiber_recording_sites_consistent_for_group(
+                group_name="group_2", member_run_folders=[member_1, member_2]
+            )
 
     def test_raises_for_mismatched_recording_site_labels(self, tmp_path, write_stores_list):
         member_1 = write_stores_list(
@@ -87,31 +96,32 @@ class TestValidateFiberRecordingSitesConsistentForGroup:
             tmp_path / "session2" / "session2_output_1", ["control_region2", "signal_region2", "port_entries2"]
         )
 
-        with pytest.raises(ValueError, match="mismatched control/signal store_ids"):
-            _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+        with pytest.raises(ValueError, match="members record from different sites"):
+            _validate_fiber_recording_sites_consistent_for_group(
+                group_name="group_2", member_run_folders=[member_1, member_2]
+            )
 
-    def test_error_message_lists_session_name_and_store_ids(self, tmp_path, write_stores_list):
-        member_1 = write_stores_list(tmp_path / "session1" / "session1_output_1", ["control_region1", "signal_region1"])
-        member_2 = write_stores_list(tmp_path / "session2" / "session2_output_1", ["control_region2", "signal_region2"])
+    def test_error_message_summarizes_each_set_of_stores_once(self, tmp_path, write_stores_list):
+        members = [
+            write_stores_list(tmp_path / f"session{i}" / f"session{i}_output_1", ["control_region1", "signal_region1"])
+            for i in (1, 2, 3)
+        ] + [write_stores_list(tmp_path / "session4" / "session4_output_1", ["control_region2", "signal_region2"])]
 
         with pytest.raises(ValueError) as exception_info:
-            _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member_1, member_2])
+            _validate_fiber_recording_sites_consistent_for_group(group_name="group_2", member_run_folders=members)
 
-        message = str(exception_info.value)
-        for expected in [
-            "session1",
-            "session2",
-            "control_region1",
-            "signal_region1",
-            "control_region2",
-            "signal_region2",
-        ]:
-            assert expected in message
+        assert str(exception_info.value) == (
+            "Group 'group_2' cannot be averaged because its members record from different sites: "
+            "3 members, such as session1, have control_region1, signal_region1; "
+            "1 member, such as session4, has control_region2, signal_region2. "
+            "Every member needs the same control and signal stores. Relabel the stores on the Label Stores page "
+            "(Step 1), or leave the mismatched sessions out of this group."
+        )
 
     def test_single_member_does_not_raise(self, tmp_path, write_stores_list):
         member = write_stores_list(tmp_path / "session1" / "session1_output_1", ["control_DMS", "signal_DMS"])
 
-        _validate_fiber_recording_sites_consistent_for_group(member_run_folders=[member])
+        _validate_fiber_recording_sites_consistent_for_group(group_name="group_2", member_run_folders=[member])
 
 
 class TestMergeGroupStoresList:
@@ -285,3 +295,37 @@ class TestValidateCovariateCorrelationsConsistentForGroup:
 
         with pytest.raises(ValueError, match="covariates akinesia, grooming"):
             _validate_covariate_correlations_consistent_for_group(member_run_folders=member_run_folders, sites=["DMS"])
+
+
+def write_parameters_used(run_folder, **parameters):
+    """Write a member's GuPPyParamtersUsed.json with the must-agree keys at shared defaults."""
+    recorded = {
+        "nSecPrev": -10,
+        "nSecPost": 20,
+        "use_time_or_trials": "Time (min)",
+        "bin_psth_trials": 0,
+        "computeBinnedMetrics": False,
+        "binnedMetricsWidth": 120,
+        "useTransientsAsEvents": False,
+        "timeInterval": 2,
+        "timeForLightsTurnOn": 1,
+        **parameters,
+    }
+    (Path(run_folder) / "GuPPyParamtersUsed.json").write_text(json.dumps(recorded))
+
+
+class TestValidateMemberParametersAgreeForGroup:
+    def test_members_differing_only_in_preprocessing_pass(self, member_run_folders):
+        write_parameters_used(member_run_folders[0], timeForLightsTurnOn=1)
+        write_parameters_used(member_run_folders[1], timeForLightsTurnOn=5)
+
+        _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+
+    def test_members_with_different_psth_windows_raise_naming_the_key(self, member_run_folders):
+        write_parameters_used(member_run_folders[0], nSecPost=20)
+        write_parameters_used(member_run_folders[1], nSecPost=30)
+
+        with pytest.raises(ValueError, match="'nSecPost'") as error:
+            _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+
+        assert f"{member_run_folders[1]}: 30" in str(error.value)

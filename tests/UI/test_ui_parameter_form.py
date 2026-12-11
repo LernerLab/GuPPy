@@ -31,7 +31,7 @@ def test_input_folder_selection_card_visible_on_load(page, live_server_url):
 def test_input_folder_selection_card_shows_the_session_browser(page, live_server_url):
     # The card is open on load, so its heading is already on screen.
     page.goto(live_server_url)
-    expect(page.get_by_text("Pick the sessions to analyze.").first).to_be_visible()
+    expect(page.get_by_text("Move the session folders to analyze").first).to_be_visible()
 
 
 @pytest.mark.ui
@@ -82,11 +82,3 @@ def test_output_folder_selection_card_shows_its_contents(page, live_server_url):
     page.get_by_text("Output Folder Selection").first.click()
     expect(page.get_by_text("Run Names for All Sessions").first).to_be_visible()
     expect(page.get_by_text("Selected files").first).to_be_visible()
-
-
-@pytest.mark.ui
-def test_group_output_folder_selection_card_expands_on_click(page, live_server_url):
-    page.goto(live_server_url)
-    expect(page.get_by_text("Group Output Folder Selection").first).to_be_visible()
-    page.get_by_text("Group Output Folder Selection").first.click()
-    expect(page.get_by_text("Existing groups:").first).to_be_visible()

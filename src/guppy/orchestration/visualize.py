@@ -5,12 +5,12 @@ import numpy as np
 
 from .save_parameters import save_parameters
 from ..analysis.io_utils import is_continuous_label
-from ..frontend.parameterized_plotter import available_psth_metrics, build_plotter
-from ..frontend.visualization_dashboard import (
-    VisualizationDashboard,
-    whole_session_result_tabs,
-)
+from ..frontend.across_runs_view import OutputFolder
+from ..frontend.parameterized_plotter import available_psth_metrics
+from ..frontend.visualization_dashboard import whole_session_result_tabs
+from ..frontend.visualization_page import VisualizationPage
 from ..utils import page_links
+from ..utils.group_definitions import compared_group_folders
 from ..utils.stores_list import read_stores_list
 from ..utils.utils import (
     event_labels_for_analysis,
@@ -34,93 +34,48 @@ NOTHING_TO_VISUALIZE_HINT = (
 )
 
 
-def helper_plots(filepath: str, event: list[str], inputParameters: dict[str, object], *, label: str) -> None:
-    """Build and display the interactive visualization dashboard for one output directory.
+def _output_folder(*, filepath: str, events: list[str], label: str) -> OutputFolder | None:
+    """Describe one output directory for the Visualization page, or skip it when it holds nothing to show.
 
     A directory without PSTH results, for example a session with no behavioral events,
-    still gets a dashboard when it holds Tonic Analysis results or binned metrics.
-
-    Parameters
-    ----------
-    filepath : str
-        Path to the session output directory.
-    event : list of str
-        Event names.
-    inputParameters : dict
-        Full pipeline input parameters.
-    """
-    available_metrics = available_psth_metrics(filepath=filepath, events=list(event)) if len(event) > 0 else []
-    if not available_metrics:
-        if not whole_session_result_tabs(filepath=filepath):
-            logger.warning(
-                "Nothing to visualize was found in %s, so no dashboard is opened for it. %s",
-                filepath,
-                NOTHING_TO_VISUALIZE_HINT,
-            )
-            return
-        dashboard = VisualizationDashboard(
-            filepath=filepath,
-            plotter=None,
-            basename=label,
-            events=[],
-            metric=None,
-            available_metrics=[],
-        )
-        page_links.offer_template(name=label, template=dashboard.build_template())
-        return
-
-    metric = available_metrics[0]
-    plotter = build_plotter(
-        filepath=filepath,
-        events=event,
-        metric=metric,
-        # Default the x-axis to the actual PSTH window (nSecPrev is negative by
-        # convention) so the traces fill the plot; users can still type/zoom beyond it.
-        x_min=float(inputParameters["nSecPrev"]),
-        x_max=float(inputParameters["nSecPost"]),
-    )
-    dashboard = VisualizationDashboard(
-        filepath=filepath,
-        plotter=plotter,
-        basename=label,
-        events=list(event),
-        metric=metric,
-        available_metrics=available_metrics,
-    )
-    page_links.offer_template(name=label, template=dashboard.build_template())
-
-
-def createPlots(filepath: str, event: list[str], inputParameters: dict[str, object], *, label: str) -> None:
-    """Assemble PSTH data from an output directory and delegate to ``helper_plots``.
+    is still shown when it holds Tonic Analysis results or binned metrics.
 
     Parameters
     ----------
     filepath : str
         Path to an output directory: a session run folder or a group folder.
-    event : list of str
+    events : list of str
         Store labels (row 1 of store_array) to include in the visualization.
-    inputParameters : dict
-        Full pipeline input parameters.
+    label : str
+        What tells the directory apart from the others on the page.
+
+    Returns
+    -------
+    OutputFolder or None
+        None, with a warning naming the directory, when it holds nothing step 5 can show.
     """
-    for i in range(len(event)):
-        event[i] = event[i].replace("\\", "_")
-        event[i] = event[i].replace("/", "_")
-
-    index = []
-    for i in range(len(event)):
-        if is_continuous_label(event[i]):
-            index.append(i)
-
-    event = np.delete(event, index)
-
-    helper_plots(filepath, event, inputParameters, label=label)
+    events = [name.replace("\\", "_").replace("/", "_") for name in events if not is_continuous_label(name)]
+    available_metrics = available_psth_metrics(filepath=filepath, events=events) if len(events) > 0 else []
+    if not available_metrics and not whole_session_result_tabs(filepath=filepath):
+        logger.warning(
+            "Nothing to visualize was found in %s, so it is left off the Visualization page. %s",
+            filepath,
+            NOTHING_TO_VISUALIZE_HINT,
+        )
+        return None
+    return OutputFolder(
+        path=str(filepath),
+        label=label,
+        events=events if available_metrics else [],
+        available_metrics=available_metrics,
+    )
 
 
 def _output_directories(inputParameters: dict[str, object]) -> list[str]:
-    """Return every output directory step 5 will open a dashboard for.
+    """Return every output directory step 5 offers.
 
-    The selected session runs plus the selected groups, which are visualized the
-    same way.
+    The selected session runs plus the groups of the chosen compare-by column, which are
+    visualized the same way.
 
     Parameters
     ----------
@@ -132,7 +87,9 @@ def _output_directories(inputParameters: dict[str, object]) -> list[str]:
     list of str
         Paths to the run folders and group folders being visualized.
     """
-    run_folders = list(inputParameters.get("selected_group_folders") or [])
+    run_folders = compared_group_folders(
+        compare_by=inputParameters["compare_by"], output_root_folder=inputParameters["output_root_folder"]
+    )
     selected_runs = inputParameters.get("selected_runs") or {}
     for filepath in inputParameters["session_folders"]:
         if not selected_runs.get(filepath):
@@ -201,24 +158,33 @@ def _validate_results_exist(inputParameters: dict[str, object]) -> None:
     )
 
 
-def visualizeResults(inputParameters: dict[str, object]) -> None:
-    """Entry point for step-5 visualization: validate preconditions and open dashboards.
+def visualizeResults(inputParameters: dict[str, object]) -> VisualizationPage:
+    """Entry point for step-5 visualization: validate preconditions and offer the Visualization page.
+
+    Every selected run and group is offered on one page, which shows one directory's
+    dashboard at a time.
 
     Parameters
     ----------
     inputParameters : dict
         Full pipeline input parameters.
 
+    Returns
+    -------
+    VisualizationPage
+        The page offered.
+
     Raises
     ------
     ValueError
-        When a selected group directory is not usable, or when no selected output
+        When a group directory is not usable, or when no selected output
         directory holds PSTH results, Tonic Analysis results, or binned metrics.
     """
-    inputParameters = inputParameters
 
     _validate_results_exist(inputParameters)
-    group_folders = list(inputParameters.get("selected_group_folders") or [])
+    group_folders = compared_group_folders(
+        compare_by=inputParameters["compare_by"], output_root_folder=inputParameters["output_root_folder"]
+    )
     validate_group_definitions(group_folders=group_folders)
 
     combine_data = inputParameters["combine_data"]
@@ -230,12 +196,13 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
     if not session_folders and not group_folders:
         message = (
             "Nothing is selected to visualize. Pick at least one output directory in the Output "
-            "Folder Selection panel, or at least one group in the Group Output Folder Selection panel."
+            "Folder Selection panel, or a Compare By column on the Label Groups page whose groups Group "
+            "Analysis has written."
         )
         logger.error(message)
         raise ValueError(message)
 
-    # One label per dashboard, built over every directory being opened, so each names
+    # One label per directory, built over every directory being offered, so each names
     # its run by the path that distinguishes it from the others on screen.
     labels = relative_output_labels(_output_directories(inputParameters))
 
@@ -245,6 +212,7 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
     # how it was averaged.
     if session_folders:
         save_parameters(inputParameters={**inputParameters, "session_folders": session_folders})
+    output_folders = []
     if combine_data == True:
         run_folders = []
         for i in range(len(session_folders)):
@@ -264,11 +232,12 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
                 )
             store_array = np.unique(store_array, axis=1)
             filepath = combined_output_groups[i][0]
-            createPlots(
-                filepath,
-                event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
-                inputParameters,
-                label=labels[str(filepath)],
+            output_folders.append(
+                _output_folder(
+                    filepath=filepath,
+                    events=event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
+                    label=labels[str(filepath)],
+                )
             )
     else:
         for i in range(len(session_folders)):
@@ -277,21 +246,37 @@ def visualizeResults(inputParameters: dict[str, object]) -> None:
             for j in range(len(run_folders)):
                 filepath = run_folders[j]
                 store_array = read_stores_list(run_folder=filepath)
-
-                createPlots(
-                    filepath,
-                    event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
-                    inputParameters,
-                    label=labels[str(filepath)],
+                output_folders.append(
+                    _output_folder(
+                        filepath=filepath,
+                        events=event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
+                        label=labels[str(filepath)],
+                    )
                 )
 
-    # Groups are ordinary output directories to the visualizer: one dashboard each,
-    # opened alongside any selected session runs rather than instead of them.
+    # Groups are ordinary output directories to the visualizer, offered alongside any
+    # selected session runs rather than instead of them.
     for group_folder in group_folders:
         store_array = read_stores_list(run_folder=group_folder)
-        createPlots(
-            group_folder,
-            event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
-            inputParameters,
-            label=labels[str(group_folder)],
+        output_folders.append(
+            _output_folder(
+                filepath=group_folder,
+                events=event_labels_for_analysis(store_array=store_array, inputParameters=inputParameters),
+                label=labels[str(group_folder)],
+            )
         )
+
+    output_folders = [output_folder for output_folder in output_folders if output_folder is not None]
+    if not output_folders:
+        raise ValueError(
+            f"None of the selected output directories hold complete results to visualize. {NOTHING_TO_VISUALIZE_HINT}"
+        )
+    page = VisualizationPage(
+        output_folders=output_folders,
+        # Default the x-axis to the actual PSTH window (nSecPrev is negative by
+        # convention) so the traces fill the plot; users can still type/zoom beyond it.
+        x_min=float(inputParameters["nSecPrev"]),
+        x_max=float(inputParameters["nSecPost"]),
+    )
+    page_links.offer_page(name=page.name, content=page.layout)
+    return page

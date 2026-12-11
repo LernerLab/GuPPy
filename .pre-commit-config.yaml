@@ -1,3 +1,6 @@
+# Vendored and compiled spreadsheet files are shipped byte for byte.
+exclude: ^src/guppy/frontend/spreadsheet_assets/(spreadsheet\.bundle\.js|jspreadsheet\.css|jsuites\.css)$
+
 repos:
 -   repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from guppy.orchestration.assigned_parameters import ASSIGNED_PARAMETERS_FILENAME
 from guppy.orchestration.save_parameters import (
     read_artifact_provenance,
     save_parameters,
@@ -70,7 +71,7 @@ ORCHESTRATION_ONLY_KEYS = {
     "group_member_run_folders",
     "group_destination_directories",
     "group_name",
-    "selected_group_folders",
+    "compare_by",
 }
 
 
@@ -131,7 +132,7 @@ def base_input_parameters(tmp_path):
         "group_member_run_folders": [],
         "group_destination_directories": [],
         "group_name": "",
-        "selected_group_folders": [],
+        "compare_by": [],
     }
 
 
@@ -326,3 +327,41 @@ class TestArtifactProvenance:
         save_parameters(base_input_parameters, remove_artifacts=True)
 
         assert read_artifact_provenance(destination=folder) == (True, "concatenate")
+
+
+class TestAssignedMode:
+    """In assigned mode each run's snapshot records the parameters assigned to it."""
+
+    def test_each_run_records_its_assigned_parameters(self, tmp_path, base_input_parameters):
+        first_session = base_input_parameters["session_folders"][0]
+        second_session = tmp_path / "session2"
+        second_session.mkdir()
+        default_run = _make_output_dir(first_session, "default")
+        long_drop_run = _make_output_dir(second_session, "long_drop")
+        base_input_parameters["session_folders"].append(str(second_session))
+        base_input_parameters["selected_runs"] = {first_session: ["default"], str(second_session): ["long_drop"]}
+        for run_folder, time_for_lights_turn_on in ((default_run, 1.0), (long_drop_run, 8.0)):
+            (Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME).write_text(
+                json.dumps({"timeForLightsTurnOn": time_for_lights_turn_on, "combine_data": False})
+            )
+        base_input_parameters["parameter_mode"] = "assigned"
+
+        # The card holds timeForLightsTurnOn=5.0, which neither run was assigned.
+        save_parameters(base_input_parameters)
+
+        with (Path(default_run) / "GuPPyParamtersUsed.json").open() as file:
+            assert json.load(file)["timeForLightsTurnOn"] == 1.0
+        with (Path(long_drop_run) / "GuPPyParamtersUsed.json").open() as file:
+            assert json.load(file)["timeForLightsTurnOn"] == 8.0
+
+    def test_leaves_the_assigned_file_untouched(self, base_input_parameters):
+        session = base_input_parameters["session_folders"][0]
+        run_folder = _make_output_dir(session, "default")
+        base_input_parameters["selected_runs"] = {session: ["default"]}
+        assigned_path = Path(run_folder) / ASSIGNED_PARAMETERS_FILENAME
+        assigned_path.write_text(json.dumps({"timeForLightsTurnOn": 1.0, "combine_data": False}))
+        base_input_parameters["parameter_mode"] = "assigned"
+
+        save_parameters(base_input_parameters)
+
+        assert json.loads(assigned_path.read_text()) == {"timeForLightsTurnOn": 1.0, "combine_data": False}

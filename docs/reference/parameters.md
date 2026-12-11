@@ -1,6 +1,6 @@
 # Input parameter reference
 
-Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the five cards (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**, **Group Output Folder Selection**) and the titled sections inside each card. The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
+Every parameter the GuPPy GUI exposes, organized to match what you see on screen. The page mirrors the homepage top to bottom: the four cards that hold parameters (**Root Folder Selection**, **Input Folder Selection**, **Output Folder Selection**, **Parameter Selection**) and the titled sections inside each card. The **Session Status** card after them holds no parameters; it shows which steps each run has finished, read from [`completed_steps.json`](outputs.md#step-record-completed_stepsjson). The GUI answers what a single parameter does, through the **?** beside each control; this page is where they are documented together, in relation to each other and in more detail. Each row gives the parameter as it appears in the GUI, a one-line description of what it does, the data type, the default value, and the accepted values or range. Prose paragraphs underneath cover the parameters that need more than a single line. If this is your first time using GuPPy, follow the [Your First Analysis](../tutorials/first_analysis.md) tutorial instead.
 
 The pipeline-step numbering used in this page matches the steps in [Your First Analysis](../tutorials/first_analysis.md): Step 2 (Load the raw data), Step 3 (Preprocess the signal), Step 4 (Compute the PSTH), Step 5 (Visualize the results).
 
@@ -39,13 +39,22 @@ The second card on the homepage, open by default. Selects the session data the p
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
 | Data Source | Local-folder mode vs DANDI streaming. | radio | `Local Folder` | `Local Folder`, `DANDI Archive` |
+| Saved Selection / Load Selection | Replaces Selected files with a saved selection. | dropdown | first saved selection | selections saved in the output root folder |
 | (session folders browser) | Session folders to analyze. | list of paths | empty | absolute paths to session directories under the input root folder |
+| Smart Select Filter (❯❯+) | Limits Smart Select to sessions whose path contains this text. | text | empty | plain text, or a pattern with `*` |
+| Smart Select (❯❯+) | Adds the session folders inside the highlighted folders to Selected files. | button | | |
+| ❮❮❮ | Empties Selected files. | button | | |
+| Save Selection As / Save Selection | Saves Selected files under a name. | text | empty | a plain file name |
 | (DANDI selector) | DANDI assets to materialize as sessions. | dict | `None` (local mode) | per-session mapping of `dandi://` URIs |
 | Combine Data? | Concatenate two split files into one trace. | bool | `False` | `True`, `False` |
 
 **Data Source** is the pair of tiles at the top of the card. It picks between selecting local session folders from the file browser (the common case) and streaming NWB sessions directly from DANDI, and swaps the card's browser to match. See [Analyze data streamed from the DANDI Archive](../how-to/analyze-dandi-data.md) for the DANDI workflow.
 
 **Session folders** holds the list of session folder paths the pipeline will analyze. Multiple folders are allowed for batch runs, and they do not have to sit side by side: sessions kept in different sub-directories of the input root folder can be analyzed together in a single run, and their differing depths carry straight through into the output tree.
+
+**Smart Select** (`❯❯+`) adds every session folder inside the folders highlighted in File Browser, at any depth, to Selected files; a highlighted folder with no session folder inside it is added as it is. A session folder holds a `.tsq`, `.doric`, `.ppd`, `.nwb`, or `.csv` file and has no session folder inside it; run, group, and hidden folders are not searched. **Smart Select Filter** limits what it adds to sessions whose path below the input root folder contains the text, or matches it when the text has a `*`. `❮❮❮` empties Selected files.
+
+**Save Selection** and **Load Selection** keep named lists of session folders as text files in `guppy_input_folder_selections/` in the output root folder, one session path per line. Loading one replaces Selected files. See [Select many sessions at once](../how-to/select-many-sessions.md).
 
 **DANDI selector** replaces the session-folder browser in DANDI mode. Each selected DANDI asset URI is materialized into a session directory inside the output root folder, and the pipeline records the URI that backed each session.
 
@@ -70,7 +79,7 @@ The third card on the homepage, collapsed by default. Selects which existing per
 
 Changing which sessions are selected does not discard these choices: sessions that stay selected keep the runs you picked for them, and a session you add picks up the run names currently named above.
 
-Steps 2-4 need at least one run per session that has output directories on disk, or they raise a descriptive error before any work starts. Step 5 is the exception: it can visualize groups on their own, so it accepts an empty selection here as long as a group is selected. This is a UI selector, not a saved analysis parameter, so it has no internal name in the index below. To analyze one session under two different parameter sets and compare the results, see [Comparing Two Parameter Sets](../tutorials/compare_parameters.md).
+Steps 2-4 need at least one run per session that has output directories on disk, or they raise a descriptive error before any work starts. Step 5 is the exception: it can visualize groups on their own, so it accepts an empty selection here as long as a column is chosen to group by on the Label Groups page. This is a UI selector, not a saved analysis parameter, so it has no internal name in the index below. To analyze one session under two different parameter sets and compare the results, see [Comparing Two Parameter Sets](../tutorials/compare_parameters.md).
 
 ---
 
@@ -121,7 +130,7 @@ The fourth card on the homepage, and the largest, collapsed by default. It holds
 | Eliminate First Few Seconds (s) | Drop the LED-warmup transient at the start. | int | `1` | non-negative seconds |
 | Window for Moving Average Filter | Width of the smoothing kernel. | int | `100` | positive integer, in samples (not seconds) |
 
-**Eliminate First Few Seconds (s)** drops this many seconds from the start of every recording. The first second or two of fiber-photometry data is usually contaminated by the bright transient when the LED first turns on; this parameter exists to discard that. Default `1` is conservative. It applies the same trim to every session in the batch; to cut deeper into a single recording, mark its opening as an artifact period instead — see [Remove artifacts from a recording](../how-to/artifact-removal.md#trimming-extra-time-from-the-start).
+**Eliminate First Few Seconds (s)** drops this many seconds from the start of every recording. The first second or two of fiber-photometry data is usually contaminated by the bright transient when the LED first turns on; this parameter exists to discard that. Default `1` is conservative. It applies the same trim to every session in the batch; to cut deeper into a single recording, mark its opening as an artifact period instead, as described in [Select Artifact Windows](pages/select-artifact-windows.md#period-rows).
 
 **Window for Moving Average Filter** is the width of the moving-average smoothing kernel applied to both control and signal traces during preprocessing, expressed in **samples**, not seconds. The default `100` is appropriate for recordings sampled around 1 kHz; lower it proportionally for slower acquisition rates (for example use `10` for a 100 Hz recording).
 
@@ -265,20 +274,6 @@ Both settings still appear in `GuPPyParamtersUsed.json` as a record of what was 
 | `artifactsRemovalMethod` | How the marked periods were applied. | Select Artifact Windows records the method chosen on the page. |
 
 `replace with NaN` (the default) keeps the trace at its original length and masks the marked samples with NaN, which downstream code treats as missing. `concatenate` drops the marked sections and stitches the surviving ones together, so the resulting trace is shorter than the input; it re-times the kept samples onto a new timeline, is unsupported by NWB export, and cannot be combined with cross-correlation.
-
-## Group Output Folder Selection
-
-The last card on the homepage, collapsed by default. Picks which defined groups the pipeline works with.
-
-*Used by: the Group Analysis step, and Step 5 (Visualize the results).*
-
-| Parameter | Description | Type | Default | Options / range |
-|-----------|-------------|------|---------|-----------------|
-| Group Output Directories | Group output directories to work with. | list of paths | empty | absolute paths to `<name>_group` directories |
-
-**Group Output Directories** is the group counterpart of [Output Folder Selection](#output-folder-selection), rooted at your home directory. The same selection serves both averaging and visualization, so you choose it once: the Group Analysis step averages into the selected groups, and Step 5 opens them alongside any selected session runs. Groups are created on the Label Groups page, whose controls are covered in [Average results across sessions](../how-to/group-analysis.md). This is a UI selector, not a saved analysis parameter, so it has no internal name in the index below.
-
-Groups are visualized by selecting them here; there is no separate mode to switch on.
 
 ---
 

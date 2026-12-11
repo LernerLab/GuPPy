@@ -39,6 +39,12 @@ parameters at once, or on what is already on disk (store-labeling consistency, p
 whether step 4 actually produced the metric you asked to plot). Running them upfront in the worker
 means a user sees the error before a progress bar starts moving.
 
+A failure in one session must not stop the others. Preprocess, Remove Artifacts and PSTH
+Computation get this from `run_for_each_session()` in their `run_*_step` entry point, which calls
+the worker once per session; Read Raw Data instead isolates each session's pre-flight and pool tasks
+inside its worker, so its pool keeps reading several sessions at once. Parameter checks that do not
+depend on a session's data run once before the sessions do.
+
 ### `extractors/`
 
 Reads raw acquisition data. Every reader subclasses `BaseRecordingExtractor` and implements the same
@@ -87,7 +93,8 @@ name into its plot title, `"Z-Score (dms)"` for `z_score_dms`.
 
 The Panel widget components: the sidebar, the folder and run selectors, the parameter form, the
 store-label configuration page, the artifact-window editor, the three DANDI panels (see [How the
-DANDI browser works](dandi.md)), and the visualization dashboard. Each is a class that builds its
+DANDI browser works](dandi.md)), and the Visualization page, which builds one output folder's
+dashboard at a time and follows it with the Across Runs tab. Each is a class that builds its
 own widgets and exposes their values.
 
 Validation at this layer covers only what the form can judge by itself — a required folder that was
@@ -107,6 +114,12 @@ A few modules hold the pieces the pages share, so every page is laid out and set
   resize the panel and hides it with its button.
 - `row_controls.py` holds the column headings and delete button of the editable tables, such as
   the artifact windows, the tonic epochs and the custom events.
+- `spreadsheet.py` is the spreadsheet grid of the Label Groups page, a Panel `JSComponent` over
+  the jspreadsheet CE library, restyled to match the app in `spreadsheet_assets/spreadsheet.css`.
+  Its source is `spreadsheet_assets/spreadsheet.js`, and the app loads
+  the compiled `spreadsheet_assets/spreadsheet.bundle.js`, which carries the library so the grid
+  works offline. After changing the source, rebuild the bundle with
+  `panel compile src/guppy/frontend/spreadsheet.py`, which needs Node.js and `esbuild`.
 - `tile_toggle.py` draws a choice between a few options as tiles, each with an icon and the color
   it takes when selected: full tiles with a one-line description for the homepage's Data Source,
   and compact one-line tiles at dropdown height for a toolbar, such as the Drag Gesture toggle.
@@ -119,7 +132,9 @@ land the pickers on their own data.
 
 The shared substrate. `_hdf5_io.py` holds the low-level HDF5 read and write primitives; `utils.py`
 handles run-folder discovery and naming; `progress.py` provides the step progress reporter and the
-`@step_error_handler` decorator that surfaces a failed step in the GUI; `validation.py` holds the
+`@step_error_handler` decorator that surfaces a failed step in the GUI; `session_failures.py` lets a
+step run past a failing session, collecting each failure and raising one `SessionFailureError` that
+names them all once the other sessions are done; `validation.py` holds the
 validation helpers reused across layers (`validate_window_bounds`, `validate_peak_windows`,
 `validate_required_folder_selection`, and friends).
 
@@ -157,24 +172,32 @@ Three modules sit directly under `src/guppy/`: `main.py` (the `guppy` console en
 | 3 — Preprocess | `orchestration/preprocess.py` | `extractTsAndSignal` |
 | 4 — PSTH Computation | `orchestration/psth.py`, `orchestration/transients.py` | `orchestrate_psth`, `executeFindFreqAndAmp` |
 | 5 — Visualization | `orchestration/visualize.py` | `visualizeResults` |
-| *optional* — Session Table | `orchestration/session_table.py` | `orchestrate_session_table_page` |
 | *optional* — Import Custom Events | `orchestration/import_custom_events.py` | `orchestrate_custom_events_page` |
 | *optional* — Select Artifact Windows | `orchestration/select_artifact_windows.py` | `orchestrate_select_artifact_windows` |
 | *optional* — Remove Artifacts | `orchestration/preprocess.py` | `removeArtifactsFromSignal` |
 | *optional* — Tonic Analysis | `orchestration/tonic_analysis.py` | `orchestrate_tonic_analysis` |
+| *optional* — Run Steps 2–4 | `orchestration/run_through.py` | `run_steps_2_to_4` (steps 2–4 over every selected run) |
 | *optional* — Label Groups | `orchestration/group_labeling.py` | `orchestrate_group_labeling_page` |
 | *optional* — Group Analysis | `orchestration/group_analysis.py` | `orchestrate_group_analysis` |
 
 Saving the parameters is not a step of its own. `orchestration/save_parameters.py` is called by each
 worker, so `GuPPyParamtersUsed.json` in an output folder always reflects the configuration that
-produced it.
+produced it. When the Parameter Selection card is set to Run From Assignments
+(`parameter_mode == "assigned"`), `split_by_assigned_parameters` in
+`orchestration/assigned_parameters.py` reads each selected run's `GuPPyAssignedParameters.json`
+and divides the step's input parameters into one copy per distinct set. `save_parameters` and the
+Preprocess, Remove Artifacts, transient and PSTH workers then run once per copy. In Assign to Runs
+(`parameter_mode == "assign"`) the sidebar's step buttons are turned off and the split refuses to run.
 
 Each step that leaves results on disk also records when it finished in the `completed_steps.json` of
 every folder it worked on, through `utils/completed_steps.py`. A worker clears its entry when it
 starts and writes it when it succeeds, and the pages that save from the main area write theirs on
 save. `UPSTREAM_STEPS` in that module says which steps read each step's outputs. The sidebar reads
 the records of the selected run and group folders whenever the selection changes or a step finishes,
-and marks a step out of date when any step upstream of it finished more recently.
+and marks a step out of date when any step upstream of it finished more recently. The homepage's
+Session Status card (`frontend/session_status.py`) reads the same records one run at a time, for
+every run of the selected sessions, and re-reads them when the sessions, the roots or the run
+selection change or a step finishes.
 
 ## Adding a new acquisition format
 

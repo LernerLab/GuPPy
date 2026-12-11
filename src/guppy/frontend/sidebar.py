@@ -15,7 +15,6 @@ logger = logging.getLogger(__name__)
 
 # Every step's button, in pipeline order.
 STEP_NAMES = (
-    "session_table",
     "import_custom_events",
     "open_label_stores",
     "read_rawData",
@@ -24,6 +23,7 @@ STEP_NAMES = (
     "remove_artifacts",
     "tonic_analysis",
     "psth_computation",
+    "run_steps_2_to_4",
     "label_groups",
     "group_analysis",
     "open_visualization",
@@ -32,7 +32,15 @@ STEP_NAMES = (
 )
 
 # Steps that run in the background behind a progress bar.
-PROGRESS_STEPS = ("read_rawData", "preprocess", "remove_artifacts", "psth_computation", "group_analysis", "export_nwb")
+PROGRESS_STEPS = (
+    "read_rawData",
+    "preprocess",
+    "remove_artifacts",
+    "psth_computation",
+    "group_analysis",
+    "run_steps_2_to_4",
+    "export_nwb",
+)
 
 # Long-running steps with a results page, opened from a View results button once they are done.
 RESULTS_STEPS = ("read_rawData", "preprocess", "remove_artifacts", "psth_computation")
@@ -48,14 +56,13 @@ RECORDED_STEPS = {
     "remove_artifacts": "remove_artifacts",
     "tonic_analysis": "tonic_analysis",
     "psth_computation": "psth",
-    "label_groups": "label_groups",
     "group_analysis": "group_analysis",
     "open_metadata": "input_metadata",
     "export_nwb": "export_nwb",
 }
 
 # Recorded steps that work on group folders rather than run folders.
-GROUP_STEPS = ("label_groups", "group_analysis")
+GROUP_STEPS = ("group_analysis",)
 
 
 class Sidebar:
@@ -75,7 +82,6 @@ class Sidebar:
 
     def setup_markdown(self) -> None:
         """Create step-label ``Markdown`` panes and store them as instance attributes."""
-        self.mark_down_session_table = pn.pane.Markdown("""**Session Table** (optional)""", width=300)
         self.mark_down_import_events = pn.pane.Markdown("""**Import Custom Events** (optional)""", width=300)
         self.mark_down_label_stores = pn.pane.Markdown("""**Step 1: Label Stores**""", width=300)
         self.mark_down_read = pn.pane.Markdown("""**Step 2: Read Raw Data**""", width=300)
@@ -86,13 +92,13 @@ class Sidebar:
         self.mark_down_psth = pn.pane.Markdown("""**Step 4: PSTH Computation**""", width=300)
         self.mark_down_label_groups = pn.pane.Markdown("""**Label Groups** (optional)""", width=300)
         self.mark_down_group_analysis = pn.pane.Markdown("""**Group Analysis** (optional)""", width=300)
+        self.mark_down_run_steps_2_to_4 = pn.pane.Markdown("""**Run Steps 2–4** (optional)""", width=300)
         self.mark_down_visualization = pn.pane.Markdown("""**Step 5: Visualization**""", width=300)
         self.mark_down_metadata = pn.pane.Markdown("""**Step 6: Input Metadata**""", width=300)
         self.mark_down_export_nwb = pn.pane.Markdown("""**Step 7: Export to NWB**""", width=300)
 
     def setup_buttons(self) -> None:
         """Create pipeline-step action buttons and store them as instance attributes."""
-        self.session_table = pn.widgets.Button(name="Session Table", button_type="default", width=300, align="end")
         self.import_custom_events = pn.widgets.Button(
             name="Import Custom Events", button_type="default", width=300, align="end"
         )
@@ -111,6 +117,7 @@ class Sidebar:
         )
         self.label_groups = pn.widgets.Button(name="Label Groups", button_type="default", width=300, align="end")
         self.group_analysis = pn.widgets.Button(name="Group Analysis", button_type="default", width=300, align="end")
+        self.run_steps_2_to_4 = pn.widgets.Button(name="Run Steps 2–4", button_type="default", width=300, align="end")
         self.open_visualization = pn.widgets.Button(
             name="Open Visualization", button_type="primary", width=300, align="end"
         )
@@ -199,7 +206,6 @@ class Sidebar:
     def add_to_template(self) -> None:
         """Append every step's label, button, and status to the template's sidebar in pipeline order."""
         labels = (
-            self.mark_down_session_table,
             self.mark_down_import_events,
             self.mark_down_label_stores,
             self.mark_down_read,
@@ -208,6 +214,7 @@ class Sidebar:
             self.mark_down_remove_artifacts,
             self.mark_down_tonic_analysis,
             self.mark_down_psth,
+            self.mark_down_run_steps_2_to_4,
             self.mark_down_label_groups,
             self.mark_down_group_analysis,
             self.mark_down_visualization,

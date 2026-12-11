@@ -214,6 +214,7 @@ STEP_HANDLERS = [
     ("onclickRemoveArtifacts", "run_remove_artifacts_step", False),
     ("onclickpsth", "run_psth_step", True),
     ("onclickExportNwb", "run_export_nwb_step", False),
+    ("onclickRunSteps2To4", "run_steps_2_to_4", True),
 ]
 
 
@@ -579,14 +580,14 @@ def offer_label_stores_pages(*, sessions):
     return orchestrate
 
 
-def test_label_stores_shows_a_lone_session_under_the_steps_title(homepage, page_area, selected_session, monkeypatch):
+def test_label_stores_names_a_lone_page_by_the_step(homepage, page_area, selected_session, monkeypatch):
     monkeypatch.setattr(
         "guppy.orchestration.home.orchestrate_store_labeling_page", offer_label_stores_pages(sessions=["mouse_01"])
     )
 
     homepage._hooks["onclickLabelStores"]()
 
-    assert page_area.tabs._names == ["Home", "Label Stores — mouse_01"]
+    assert page_area.tabs._names == ["Home", "Label Stores"]
     assert page_area.tabs[1][0][0].object == "labels for mouse_01"
 
 
@@ -598,7 +599,7 @@ def test_label_stores_shows_every_session_in_one_tab(homepage, page_area, select
 
     homepage._hooks["onclickLabelStores"]()
 
-    assert page_area.tabs._names == ["Home", "Label Stores — 2 sessions"]
+    assert page_area.tabs._names == ["Home", "Label Stores"]
     assert page_area.tabs.active == 1
     session_tabs = page_area.tabs[1][0]
     assert isinstance(session_tabs, pn.Tabs)
@@ -725,7 +726,6 @@ PAGE_OPENING_HANDLERS = [
         "Not run yet",
     ),
     ("onclickTonicAnalysis", "orchestrate_tonic_analysis", "Page", "tonic_analysis", "Not run yet"),
-    ("onclickLabelGroups", "orchestrate_group_labeling_page", "Page", "label_groups", "Not run yet"),
     ("onclickMetadata", "orchestrate_metadata_page", "Input Metadata — Page", "open_metadata", "Not run yet"),
 ]
 
@@ -853,30 +853,207 @@ class TestCompletedStepsOnReopen:
         assert re.fullmatch(r"✓ Done at \d\d:\d\d", status_text(homepage, "open_label_stores"))
 
 
-class TestSessionTableHandler:
-    """The session table needs the two root folders, not a session selection."""
+class TestLabelGroupsHandler:
+    def test_opens_the_table_with_a_row_for_each_selected_session(self, homepage, page_area, tmp_path):
+        sessions = [tmp_path / "mouse1" / "day1", tmp_path / "mouse2_day1"]
+        for session in sessions:
+            session.mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session) for session in sessions]
 
-    def test_opens_the_table_of_sessions_under_the_input_root(self, homepage, page_area, tmp_path):
+        homepage._hooks["onclickLabelGroups"]()
+
+        assert page_area.tabs._names == ["Home", "Label Groups"]
+        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "label_groups"))
+        assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == (
+            "session\nmouse1/day1\nmouse2_day1\n"
+        )
+
+    def test_opening_the_page_offers_the_table_columns_to_compare_by(self, homepage, tmp_path):
         session = tmp_path / "mouse1" / "day1"
         session.mkdir(parents=True)
-        (session / "recording.ppd").write_bytes(b"")
+        homepage._widgets["files_1"].value = [str(session)]
+        (tmp_path / "guppy_output").mkdir(exist_ok=True)
+        (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
 
-        homepage._hooks["onclickSessionTable"]()
+        homepage._hooks["onclickLabelGroups"]()
 
-        assert page_area.tabs._names == ["Home", "Session Table"]
-        assert re.fullmatch(r"✓ Opened at \d\d:\d\d", status_text(homepage, "session_table"))
-        assert (tmp_path / "guppy_output" / "guppy_session_table.csv").read_text() == "session\nmouse1/day1\n"
+        assert homepage._widgets["compare_by"].options == ["run name", "sex"]
 
-    def test_without_an_output_root_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
-        homepage._widgets["output_root_selector"].value = []
+    def test_compare_by_chosen_on_the_page_reaches_the_input_parameters(self, homepage, tmp_path):
+        session = tmp_path / "mouse1" / "day1"
+        session.mkdir(parents=True)
+        homepage._widgets["files_1"].value = [str(session)]
+        (tmp_path / "guppy_output").mkdir(exist_ok=True)
+        (tmp_path / "guppy_output" / "guppy_session_table.csv").write_text("session,sex\nmouse1/day1,F\n")
+        homepage._hooks["onclickLabelGroups"]()
+
+        homepage._widgets["compare_by"].value = ["sex"]
+
+        assert homepage._hooks["getInputParameters"]()["compare_by"] == ["sex"]
+
+    def test_without_a_selected_session_notifies_and_adds_no_tab(self, homepage, page_area, monkeypatch):
         notifications = []
         monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: notifications.append(message))
 
-        homepage._hooks["onclickSessionTable"]()
+        homepage._hooks["onclickLabelGroups"]()
 
         assert notifications == [
-            "The session table needs both an input root folder and an output root folder. Choose them in the "
-            "Root Folder Selection card first."
+            "No folder is selected for analysis. Pick at least one session folder in the "
+            "file selector(s) before running this step."
         ]
         assert page_area.tabs._names == ["Home"]
-        assert status_text(homepage, "session_table") == "Not run yet"
+        assert status_text(homepage, "label_groups") == "Not run yet"
+
+
+class TestSessionStatus:
+    """The Session Status card lists every run of the selected sessions and what each has finished."""
+
+    @pytest.fixture
+    def run_folders(self, homepage, tmp_path):
+        run_folders = []
+        for session_name in ("session1", "session2"):
+            (tmp_path / session_name).mkdir()
+            run_folder = run_folder_for_run(
+                str(tmp_path / session_name),
+                "1",
+                output_root_folder=str(tmp_path / "guppy_output"),
+                input_root_folder=str(tmp_path),
+            )
+            Path(run_folder).mkdir(parents=True)
+            run_folders.append(run_folder)
+        return run_folders
+
+    def test_the_card_is_the_last_on_the_homepage(self, homepage, page_area):
+        home_titles = [card.title for card in page_area.home.select(pn.Card)]
+        assert home_titles[-1] == "Session Status"
+
+    def test_selecting_sessions_lists_their_runs(self, homepage, run_folders, tmp_path):
+        record_step_completion(folders=[run_folders[0]], step="read_raw_data")
+
+        homepage._widgets["files_1"].value = [str(tmp_path / "session1"), str(tmp_path / "session2")]
+
+        table = homepage._widgets["session_status"].table.value
+        assert table["Session"].tolist() == ["session1", "session2"]
+        assert table["Run"].tolist() == ["1", "1"]
+        assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", table["Read Raw Data"][0])
+        assert table["Read Raw Data"][1] == "–"
+        assert "Group Analysis" not in table.columns
+
+    def test_finishing_a_step_updates_the_runs_it_worked_on(
+        self, homepage, run_folders, tmp_path, monkeypatch, capture_periodic
+    ):
+        homepage._widgets["files_1"].value = [str(tmp_path / "session1"), str(tmp_path / "session2")]
+        homepage._widgets["outputs_selector"].value = run_folders
+        assert homepage._widgets["session_status"].table.value["Selected"].tolist() == ["✓", "✓"]
+
+        monkeypatch.setattr(
+            "guppy.orchestration.home.run_preprocess_step",
+            lambda params: record_step_completion(folders=[run_folders[1]], step="preprocess"),
+        )
+        monkeypatch.setattr("guppy.orchestration.home.open_preprocess_view", lambda session_folders, params: None)
+        homepage._hooks["onclickpreprocess"]()
+        poll_until_stopped(capture_periodic)
+
+        preprocess = homepage._widgets["session_status"].table.value["Preprocess"].tolist()
+        assert preprocess[0] == "–"
+        assert re.fullmatch(r"✓ [A-Z][a-z]{2} \d{1,2}, \d\d:\d\d", preprocess[1])
+
+
+class TestStepsOffWhileAssigning:
+    def test_assign_mode_turns_every_step_off(self, homepage):
+        sidebar = homepage._widgets["sidebar"]
+
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert sidebar.preprocess.disabled is True
+        assert sidebar.psth_computation.disabled is True
+        assert sidebar.export_nwb.disabled is True
+
+    def test_leaving_assign_mode_turns_steps_back_on(self, homepage):
+        sidebar = homepage._widgets["sidebar"]
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        homepage._widgets["parameter_mode"].value = "assigned"
+
+        assert sidebar.preprocess.disabled is False
+        assert sidebar.psth_computation.disabled is False
+
+
+class TestRunSteps2To4:
+    def test_assign_mode_turns_the_button_off(self, homepage):
+        homepage._widgets["parameter_mode"].value = "assign"
+
+        assert homepage._widgets["sidebar"].run_steps_2_to_4.disabled is True
+
+    def test_status_names_the_running_stage(self, homepage, selected_session, monkeypatch, capture_periodic):
+        stage_set = threading.Event()
+        release = threading.Event()
+
+        def worker(params):
+            progress.set_stage("Preprocess (2 of 4)")
+            stage_set.set()
+            release.wait(timeout=3)
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert stage_set.wait(timeout=3), "worker thread did not run"
+        capture_periodic["poll"]()
+        message = homepage._widgets["statuses"]["run_steps_2_to_4"].message.object
+        release.set()
+        poll_until_stopped(capture_periodic)
+
+        assert "Running Preprocess (2 of 4)…" in message
+
+    def test_failure_notification_names_the_failed_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.fail("boom")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["PSTH Computation (4 of 4): boom"]
+
+    def test_summary_of_failures_is_not_named_after_the_last_stage(
+        self, homepage, selected_session, monkeypatch, capture_periodic
+    ):
+        finished = threading.Event()
+
+        def worker(params):
+            progress.set_stage("PSTH Computation (4 of 4)")
+            progress.set_stage(None)
+            progress.fail("Run Steps 2–4: 1 of 2 session(s) failed a step.")
+            finished.set()
+
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", worker)
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "error", lambda message, *, duration: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Run Steps 2–4: 1 of 2 session(s) failed a step."]
+
+    def test_success_notifies_completion(self, homepage, selected_session, monkeypatch, capture_periodic):
+        finished = threading.Event()
+        monkeypatch.setattr("guppy.orchestration.home.run_steps_2_to_4", lambda params: finished.set())
+        captured = []
+        monkeypatch.setattr(pn.state.notifications, "success", lambda message: captured.append(message))
+
+        homepage._hooks["onclickRunSteps2To4"]()
+        assert finished.wait(timeout=3), "worker thread did not run"
+        poll_until_stopped(capture_periodic)
+
+        assert captured == ["Steps 2–4 complete for every selected run."]

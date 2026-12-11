@@ -6,7 +6,6 @@ import pytest
 from guppy.utils.session_table import (
     SESSION_TABLE_FILENAME,
     add_sessions,
-    discover_sessions,
     read_session_table,
     session_folder,
     session_key,
@@ -16,79 +15,14 @@ from guppy.utils.session_table import (
 )
 
 
-def make_session(folder: Path) -> Path:
-    """Make a session folder that format detection recognizes from its file names alone."""
-    folder.mkdir(parents=True)
-    (folder / "recording.ppd").write_bytes(b"")
-    return folder
-
-
 @pytest.fixture
 def input_root(tmp_path):
-    """A lab-shaped input tree: nested subjects, a flat session, and a folder shared by two subjects.
-
-    ``subject1`` also keeps a notes CSV beside its sessions, in a layout format detection rejects,
-    so reading it would raise.
-    """
-    root = tmp_path / "data"
-    make_session(root / "subject1" / "day1")
-    make_session(root / "subject1" / "day2")
-    (root / "subject1" / "notes.csv").write_text("weight,age,cage\n25,10,A\n")
-    make_session(root / "subject2_day1")
-    make_session(root / "shared" / "subject3_day1")
-    make_session(root / "shared" / "subject4_day1")
-    (root / "empty_folder").mkdir()
-    return root
+    return tmp_path / "data"
 
 
 @pytest.fixture
 def output_root(tmp_path):
     return tmp_path / "analysis"
-
-
-EXPECTED_SESSIONS = [
-    "shared/subject3_day1",
-    "shared/subject4_day1",
-    "subject1/day1",
-    "subject1/day2",
-    "subject2_day1",
-]
-
-
-class TestDiscoverSessions:
-    def test_finds_nested_flat_and_shared_sessions(self, input_root, output_root):
-        sessions = discover_sessions(input_root_folder=str(input_root), output_root_folder=str(output_root))
-
-        assert sessions == [str(input_root.resolve() / session) for session in EXPECTED_SESSIONS]
-
-    def test_skips_run_folders_inside_a_session(self, input_root, output_root):
-        run_folder = input_root / "subject2_day1" / "subject2_day1_output_1"
-        make_session(run_folder)
-
-        sessions = discover_sessions(input_root_folder=str(input_root), output_root_folder=str(input_root))
-
-        assert sessions == [str(input_root.resolve() / session) for session in EXPECTED_SESSIONS]
-
-    def test_skips_an_output_root_nested_in_the_input_root(self, input_root):
-        nested_output_root = input_root / "analysis"
-        make_session(nested_output_root / "copied_session")
-
-        sessions = discover_sessions(input_root_folder=str(input_root), output_root_folder=str(nested_output_root))
-
-        assert sessions == [str(input_root.resolve() / session) for session in EXPECTED_SESSIONS]
-
-    def test_skips_hidden_and_group_folders(self, input_root, output_root):
-        make_session(input_root / ".cache" / "session")
-        make_session(input_root / "saline_group")
-
-        sessions = discover_sessions(input_root_folder=str(input_root), output_root_folder=str(output_root))
-
-        assert sessions == [str(input_root.resolve() / session) for session in EXPECTED_SESSIONS]
-
-    def test_never_returns_the_input_root_itself(self, tmp_path, output_root):
-        root = make_session(tmp_path / "single_session")
-
-        assert discover_sessions(input_root_folder=str(root), output_root_folder=str(output_root)) == []
 
 
 class TestSessionKey:
@@ -108,27 +42,31 @@ class TestSessionKey:
 
 
 class TestUpdateSessionTable:
-    def test_creates_the_table_with_a_row_per_session(self, input_root, output_root):
-        table = update_session_table(input_root_folder=str(input_root), output_root_folder=str(output_root))
+    def test_creates_the_table_with_a_row_per_given_session(self, input_root, output_root):
+        session_folders = [str(input_root / "subject2_day1"), str(input_root / "subject1" / "day1")]
 
-        assert list(table.columns) == ["session"]
-        assert list(table["session"]) == EXPECTED_SESSIONS
-        assert (output_root / SESSION_TABLE_FILENAME).read_text() == (
-            "session\n"
-            "shared/subject3_day1\n"
-            "shared/subject4_day1\n"
-            "subject1/day1\n"
-            "subject1/day2\n"
-            "subject2_day1\n"
+        table = update_session_table(
+            input_root_folder=str(input_root), output_root_folder=str(output_root), session_folders=session_folders
         )
 
-    def test_appends_new_sessions_and_keeps_existing_rows_and_values(self, input_root, output_root):
+        assert list(table.columns) == ["session"]
+        assert list(table["session"]) == ["subject1/day1", "subject2_day1"]
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\nsubject1/day1\nsubject2_day1\n"
+
+    def test_appends_new_sessions_and_keeps_rows_left_out_of_the_selection(self, input_root, output_root):
         output_root.mkdir()
         (output_root / SESSION_TABLE_FILENAME).write_text(
             "session,subject,sex\n" "subject2_day1,mouse2,F\n" "subject1/day1,mouse1,M\n" "retired/session,mouse9,F\n"
         )
+        session_folders = [
+            str(input_root / "subject1" / "day2"),
+            str(input_root / "subject1" / "day1"),
+            str(input_root / "shared" / "subject3_day1"),
+        ]
 
-        table = update_session_table(input_root_folder=str(input_root), output_root_folder=str(output_root))
+        table = update_session_table(
+            input_root_folder=str(input_root), output_root_folder=str(output_root), session_folders=session_folders
+        )
 
         expected = pd.DataFrame(
             {
@@ -137,15 +75,32 @@ class TestUpdateSessionTable:
                     "subject1/day1",
                     "retired/session",
                     "shared/subject3_day1",
-                    "shared/subject4_day1",
                     "subject1/day2",
                 ],
-                "subject": ["mouse2", "mouse1", "mouse9", "", "", ""],
-                "sex": ["F", "M", "F", "", "", ""],
+                "subject": ["mouse2", "mouse1", "mouse9", "", ""],
+                "sex": ["F", "M", "F", "", ""],
             }
         )
         pd.testing.assert_frame_equal(table, expected)
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
+
+    def test_no_sessions_creates_an_empty_table(self, input_root, output_root):
+        table = update_session_table(
+            input_root_folder=str(input_root), output_root_folder=str(output_root), session_folders=[]
+        )
+
+        assert list(table.columns) == ["session"]
+        assert len(table) == 0
+        assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\n"
+
+    def test_a_session_outside_the_input_root_writes_nothing(self, tmp_path, input_root, output_root):
+        with pytest.raises(ValueError, match="is not inside the input root folder"):
+            update_session_table(
+                input_root_folder=str(input_root),
+                output_root_folder=str(output_root),
+                session_folders=[str(tmp_path / "elsewhere")],
+            )
+        assert not (output_root / SESSION_TABLE_FILENAME).exists()
 
 
 class TestReadSessionTable:
@@ -197,6 +152,14 @@ class TestWriteSessionTable:
         with pytest.raises(ValueError, match="more than once"):
             write_session_table(output_root_folder=str(output_root), table=table)
         assert (output_root / SESSION_TABLE_FILENAME).read_text() == "session\na\n"
+
+    @pytest.mark.parametrize("reserved", ["run name", "recording sites"])
+    def test_refuses_a_column_guppy_fills_in(self, output_root, reserved):
+        output_root.mkdir()
+        table = pd.DataFrame({"session": ["a"], reserved: ["1"]})
+
+        with pytest.raises(ValueError, match=f"has a '{reserved}' column, a name GuPPy keeps for a column it fills in"):
+            write_session_table(output_root_folder=str(output_root), table=table)
 
 
 def test_add_sessions_appends_only_unlisted_sessions_sorted():
