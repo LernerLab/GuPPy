@@ -15,7 +15,7 @@ import pandas as pd
 import panel as pn
 
 from .parameterized_plotter import METRIC_LABELS, PSTH_METRICS
-from .plot_card import CONTROL_MARGIN, plot_card, plot_page, toolbar_field
+from .plot_card import CONTROL_MARGIN, plot_card, toolbar_field
 from ..analysis.io_utils import recording_sites_for_output_directory
 from ..analysis.psth_comparison import compare_sides, compare_to_baseline, side_units
 from ..analysis.psth_significance import (
@@ -30,6 +30,12 @@ from ..visualization.psth_significance import build_significance_panel
 
 TRIAL_UNIT = "Trial"
 SESSION_UNIT = "Session"
+
+UNIT_OF_ANALYSIS_HELP = (
+    "What counts as one independent sample. A session's trials are averaged into one trace per session, and "
+    "sessions into one trace per unit, such as per subject. When both sides hold the same units, each unit's "
+    "difference is compared (paired)."
+)
 
 
 @dataclass(frozen=True)
@@ -373,9 +379,11 @@ class PsthComparisonsView:
 
     @property
     def widget(self) -> pn.Column:
-        """The metric toolbar, then one card per kind of comparison."""
+        """The Display Settings card, then one card per kind of comparison."""
         return pn.Column(
-            plot_page(
+            plot_card(
+                title="Display Settings",
+                note="These apply to every plot on this tab.",
                 fields=[toolbar_field("Metric", self.metric_select)],
             ),
             self.baseline_card.card,
@@ -482,7 +490,14 @@ class _Card:
         self.card = plot_card(
             title=self.title,
             note="",
-            fields=[*self.fields(), toolbar_field("Unit of Analysis", self.unit_select)],
+            fields=[
+                *self.fields(),
+                toolbar_field(
+                    "Unit of Analysis",
+                    self.unit_select,
+                    pn.widgets.TooltipIcon(value=UNIT_OF_ANALYSIS_HELP, margin=(5, 0, 0, 0)),
+                ),
+            ],
             body=[self.caption, self.upper_pane, self.lower_pane],
         )
         self.refresh_events()
