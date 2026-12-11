@@ -183,6 +183,17 @@ class TestPsthComparisonsView:
         assert unit_traces(card.traces_pane.object) == {"reward_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]]}
         assert card.traces_pane.object.opts.get().kwargs["title"] == "One Trace per Trial"
 
+    def test_the_traces_mark_where_the_test_is_significant(self, view):
+        bar = list(view.baseline_card.traces_pane.object)[-1]
+
+        assert isinstance(bar, hv.Rectangles)
+        assert bar.array()[:, [0, 2]].tolist() == [[1.0, 1.0]]
+
+    def test_no_plot_shares_its_axes_with_another(self, view):
+        for card in (view.baseline_card, view.events_card, view.groups_card):
+            for pane in (card.upper_pane, card.traces_pane, card.lower_pane):
+                assert pane.linked_axes is False
+
     def test_a_groups_baseline_test_is_locked_to_its_unit(self, view, output_folders):
         card = view.baseline_card
 

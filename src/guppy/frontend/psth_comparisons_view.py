@@ -260,9 +260,11 @@ class _Card:
         self.view = view
         # The left margin lines the facts up with the toolbar's labels above them.
         self.caption = pn.pane.HTML(sizing_mode="stretch_width", margin=(8, 10, 4, 23))
-        self.upper_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
-        self.traces_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
-        self.lower_pane = pn.pane.HoloViews(sizing_mode="stretch_width")
+        # Unlinked: Panel otherwise gives every plot on the page with the same axis labels one shared
+        # range, stretched to cover all of them.
+        self.upper_pane = pn.pane.HoloViews(sizing_mode="stretch_width", linked_axes=False)
+        self.traces_pane = pn.pane.HoloViews(sizing_mode="stretch_width", linked_axes=False)
+        self.lower_pane = pn.pane.HoloViews(sizing_mode="stretch_width", linked_axes=False)
         self.unit_select = pn.widgets.Select(width=160, margin=CONTROL_MARGIN, disabled=True)
         self._updating = False
 
@@ -290,7 +292,7 @@ class _Card:
         self.traces_pane.visible = False
         self.lower_pane.visible = False
 
-    def _show_traces(self, *, folders: dict[str, tuple[str, str]], unit: str) -> None:
+    def _show_traces(self, *, folders: dict[str, tuple[str, str]], unit: str, result: pd.DataFrame) -> None:
         """Draw each unit's trace of every side, from its ``(folder, event)``, keyed by the side's name."""
         traces = {}
         for name, (folder, event) in folders.items():
@@ -300,6 +302,8 @@ class _Card:
             traces=traces,
             value_label=METRIC_LABELS[self.view.metric],
             title=f"One Trace per {title_case(unit)}",
+            significant=result["significant"].to_numpy(),
+            significance_level=float(result["alpha"].iloc[0]),
         )
         self.traces_pane.visible = True
 
@@ -454,7 +458,7 @@ class _BaselineCard(_FolderCard):
             title=event,
         )
         self.upper_pane.visible = True
-        self._show_traces(folders={event: (self.folder, event)}, unit=folder_unit(self.folder))
+        self._show_traces(folders={event: (self.folder, event)}, unit=folder_unit(self.folder), result=result)
         self.lower_pane.visible = False
 
 
@@ -499,7 +503,9 @@ class _EventsCard(_FolderCard):
             name_b=event_b,
         )
         self._show_traces(
-            folders={event: (self.folder, event) for event in (event_a, event_b)}, unit=folder_unit(self.folder)
+            folders={event: (self.folder, event) for event in (event_a, event_b)},
+            unit=folder_unit(self.folder),
+            result=result,
         )
 
 
@@ -574,4 +580,5 @@ class _GroupsCard(_Card):
         self._show_traces(
             folders={name_a: (manifest["group_a"], event), name_b: (manifest["group_b"], event)},
             unit=folder_unit(manifest["group_a"]),
+            result=result,
         )

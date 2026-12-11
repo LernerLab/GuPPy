@@ -1,5 +1,6 @@
 import holoviews as hv
 import numpy as np
+import pytest
 
 from guppy.visualization.group_comparison import build_group_overlay, build_unit_traces
 from guppy.visualization.palette import BLUE, GREEN
@@ -46,8 +47,9 @@ class TestBuildGroupOverlay:
 
 
 class TestBuildUnitTraces:
-    def test_draws_each_units_trace_and_the_mean_per_group_in_palette_order(self):
-        overlay = build_unit_traces(
+    @pytest.fixture
+    def overlay(self):
+        return build_unit_traces(
             timestamps=np.array([0.0, 1.0, 2.0]),
             traces={
                 "drug": np.array([[1.0, 2.0, 3.0], [3.0, 4.0, 5.0]]),
@@ -55,9 +57,12 @@ class TestBuildUnitTraces:
             },
             value_label="Z-Score",
             title="One Trace per Subject",
+            significant=np.array([0, 1, 1]),
+            significance_level=0.05,
         )
 
-        units_drug, mean_drug, units_saline, mean_saline, zero_line = overlay
+    def test_draws_each_units_trace_and_the_mean_per_group_in_palette_order(self, overlay):
+        units_drug, mean_drug, units_saline, mean_saline, zero_line, bar = overlay
         assert isinstance(units_drug, hv.Path) and isinstance(zero_line, hv.HLine)
         assert (mean_drug.label, mean_saline.label) == ("drug", "saline")
         assert [path[:, 1].tolist() for path in units_drug.split(datatype="array")] == [
@@ -69,3 +74,15 @@ class TestBuildUnitTraces:
         assert units_drug.opts.get().kwargs["color"] == mean_drug.opts.get().kwargs["color"] == GREEN
         assert units_saline.opts.get().kwargs["color"] == BLUE
         assert overlay.opts.get().kwargs["title"] == "One Trace per Subject"
+
+    def test_marks_where_the_difference_is_significant_above_the_traces(self, overlay):
+        bar = overlay.get(5)
+
+        # The traces span 0 to 5; 8% headroom puts the top at 5.4 and the 4% bar 0.216 below it.
+        assert isinstance(bar, hv.Rectangles)
+        assert bar.label == "Significant (alpha = 0.05)"
+        np.testing.assert_allclose(bar.array(), np.array([[1.0, 5.184, 2.0, 5.4]]))
+        np.testing.assert_allclose(overlay.opts.get().kwargs["ylim"], (0.0, 5.4))
+
+    def test_spans_exactly_the_psth_window(self, overlay):
+        assert overlay.opts.get().kwargs["xlim"] == (0.0, 2.0)

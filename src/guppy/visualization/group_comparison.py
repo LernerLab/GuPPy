@@ -89,8 +89,10 @@ def build_unit_traces(
     traces: dict[str, np.ndarray],
     value_label: str,
     title: str,
+    significant: np.ndarray,
+    significance_level: float,
 ) -> hv.Overlay:
-    """Draw every unit's PSTH in each group, faint, under the group's mean in the same color.
+    """Draw every unit's PSTH in each group, faint, under the group's mean in the same color, and the significance bar.
 
     Parameters
     ----------
@@ -103,12 +105,16 @@ def build_unit_traces(
         Y-axis label.
     title : str
         Plot title.
+    significant : np.ndarray
+        Per-timepoint flags marking where the comparison is significant.
+    significance_level : float
+        Alpha the comparison was tested at, named in the legend.
 
     Returns
     -------
     hv.Overlay
-        Per group, one path per unit then its mean curve, which names the group in the legend, and a zero
-        reference line.
+        Per group, one path per unit then its mean curve, which names the group in the legend, a zero
+        reference line, and the significance bar.
     """
     timestamps = np.asarray(timestamps, dtype=float)
     layers = []
@@ -127,4 +133,22 @@ def build_unit_traces(
             ).opts(color=color, line_width=2.5)
         )
     layers.append(hv.HLine(0).opts(color=REFERENCE_LINE, line_dash="dashed", line_width=1))
-    return hv.Overlay(layers).opts(title=title, responsive=True, height=400, legend_position="top_left")
+
+    bottom = float(min(np.nanmin(unit_traces) for unit_traces in traces.values()))
+    top = float(max(np.nanmax(unit_traces) for unit_traces in traces.values()))
+    # Headroom so the significance bar does not sit on top of the traces.
+    top = top + (top - bottom) * (BAR_HEIGHT_FRACTION * 2)
+    layers.append(
+        build_significance_bar(timestamps=timestamps, significant=significant, bottom=bottom, top=top)
+        .relabel(f"Significant (alpha = {significance_level:g})")
+        .opts(color=SIGNIFICANT_COLOR, line_color=None, show_legend=True)
+    )
+    # Pinned to the window: paths are otherwise padded past it, unlike the window's other plots.
+    return hv.Overlay(layers).opts(
+        title=title,
+        xlim=(float(timestamps[0]), float(timestamps[-1])),
+        ylim=(bottom, top),
+        responsive=True,
+        height=400,
+        legend_position="top_left",
+    )
