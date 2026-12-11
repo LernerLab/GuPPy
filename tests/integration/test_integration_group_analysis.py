@@ -253,6 +253,41 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_dashboard_opens_when_a_folder_name_holds_a_spaced_dash(tmp_path):
+    """A group's trial columns name each member by its path, so a folder named with " - " lands in them."""
+    temporary_base_directory = tmp_path / "input_root_folder"
+    dashed_folder = temporary_base_directory / "my data - folder"
+    dashed_folder.mkdir(parents=True)
+    _, selected_folders = _copy_sessions(dashed_folder)
+    base_dir = str(temporary_base_directory)
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL)
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    step4(**common_kwargs, selected_runs=selected_runs)
+    set_session_table_column(
+        base_dir=base_dir, column="treatment", values={folder: "saline" for folder in selected_folders}
+    )
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
+
+    hv.extension("bokeh")
+    page = step5(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
+    page.choose_folder(path=str(_group_folder(base_dir=base_dir, column="treatment", group_name="saline")))
+
+    plotter = page.dashboard.plotter
+    assert list(plotter.psth_y) == ["1 - my data - folder/Photo_048_392-200728-121222/output_1"]
+    plotter.psth_y = list(plotter.param.psth_y.objects.values())
+    plotter.select_trials_checkbox = ["just trials"]
+    overlay = plotter.plot_specific_trials()
+    assert list(overlay.keys()) == [
+        "my data - folder/Photo_048_392-200728-121222/output_1",
+        "my data - folder/Photo_63_207-181030-103332/output_1",
+    ]
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
 def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, saline_group):
     """The Group Analysis step averages the runs sharing a value into <output root>/groups/<column>/<value>_group.
 
