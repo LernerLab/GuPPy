@@ -37,8 +37,7 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
 
 4. Click **Label Groups** in the sidebar. A **Label Groups** tab opens beside **Home** with a table
    holding one row for each selected session, along with its selected run name and the recording
-   sites Step 1 labeled in it. When the table also lists sessions from an earlier visit that are not
-   selected now, a checkbox above it shows them too.
+   sites Step 1 labeled in it.
 
    ```{image} ../_static/images/group_analysis_button.png
    :alt: The sidebar's Label Groups and Group Analysis steps, each with its button and a Not run yet status line

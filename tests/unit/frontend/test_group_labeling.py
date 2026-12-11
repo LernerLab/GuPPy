@@ -368,7 +368,7 @@ class TestMergeShownRows:
         pd.testing.assert_frame_equal(merged, expected)
 
 
-class TestShowAllSessions:
+class TestUnselectedSessions:
     @pytest.fixture
     def page_of_one_session(self, page, input_root, output_root, group_by, average_within):
         """The page reopened with only ``mouse1/day1`` selected, over a table that lists all three sessions."""
@@ -387,23 +387,8 @@ class TestShowAllSessions:
             "headers": ["session", "run name", "recording sites", "subject"],
             "rows": [["mouse1/day1", "1", "", "mouse1"]],
         }
-        assert page_of_one_session.show_all_sessions.visible
-        assert page_of_one_session.show_all_sessions.label == (
-            "Show all 3 sessions in the table, not only the selected ones"
-        )
 
-    def test_checkbox_is_hidden_when_every_session_is_selected(self, page):
-        assert not page.show_all_sessions.visible
-
-    def test_ticking_the_checkbox_shows_every_session_without_saving(self, page_of_one_session, output_root):
-        saved = (output_root / SESSION_TABLE_FILENAME).read_text()
-
-        page_of_one_session.show_all_sessions.value = True
-
-        assert [row[0] for row in page_of_one_session.spreadsheet.table["rows"]] == SESSIONS
-        assert (output_root / SESSION_TABLE_FILENAME).read_text() == saved
-
-    def test_edit_of_the_shown_rows_keeps_the_hidden_rows(self, page_of_one_session, output_root):
+    def test_edits_keep_the_rows_of_unselected_sessions(self, page_of_one_session, output_root):
         page_of_one_session.spreadsheet.table = {
             "headers": ["session", "run name", "recording sites", "animal"],
             "rows": [["mouse1/day1", "1", "", "mouse1"]],
@@ -414,4 +399,13 @@ class TestShowAllSessions:
         }
 
         expected = pd.DataFrame({"session": SESSIONS, "animal": ["mouse1", "mouse1", "mouse2"], "sex": ["F", "", ""]})
+        pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
+
+    def test_deleting_a_row_keeps_the_rows_of_unselected_sessions(self, page_of_one_session, output_root):
+        page_of_one_session.spreadsheet.table = {
+            "headers": ["session", "run name", "recording sites", "subject"],
+            "rows": [],
+        }
+
+        expected = pd.DataFrame({"session": ["mouse1/day2", "mouse2_day1"], "subject": ["mouse1", "mouse2"]})
         pd.testing.assert_frame_equal(read_session_table(output_root_folder=str(output_root)), expected)
