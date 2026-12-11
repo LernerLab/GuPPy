@@ -184,6 +184,20 @@ class TestPsthComparisonsView:
             "Design": "Unpaired",
         }
 
+    def test_an_event_pair_written_without_its_design_reads_as_unpaired(
+        self, run_folder, output_folders, panel_extension
+    ):
+        # Step 4 recorded no design before it learned to pair, when every pair was computed unpaired.
+        write_significance(
+            run_folder / PSTH_SIGNIFICANCE_DIRNAME,
+            "reward_vs_cue_dms_z_score_dms",
+            significance(n=40, n_b=35, paired=0).drop(columns="paired"),
+        )
+
+        card = PsthComparisonsView(output_folders=output_folders, comparison_folders=[]).events_card
+
+        assert facts(card.caption.object)["Design"] == "Unpaired"
+
     def test_the_groups_card_reads_the_comparison_group_analysis_wrote(self, view):
         card = view.groups_card
 

@@ -274,7 +274,8 @@ class _Card:
         name_a: str,
         name_b: str,
     ) -> None:
-        paired = bool(result["paired"].iloc[0])
+        # Step 4 recorded no design before it learned to pair, when every pair was computed unpaired.
+        paired = "paired" in result and bool(result["paired"].iloc[0])
         n_a, n_b = int(result["n"].iloc[0]), int(result["n_b"].iloc[0])
         tested = bool(np.isfinite(result["ci_lower"].to_numpy()).any())
         design = "Paired" if paired else "Unpaired"
