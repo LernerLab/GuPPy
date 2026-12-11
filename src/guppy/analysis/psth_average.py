@@ -1,5 +1,4 @@
 import logging
-import math
 import re
 from pathlib import Path
 
@@ -119,7 +118,7 @@ def average_psth_for_group(
         if len(bin_columns) > 0:
             df_bins = pd.concat(psth_bins, axis=1)
             df_bins_mean = df_bins.T.groupby(df_bins.columns).mean().T
-            df_bins_err = df_bins.T.groupby(df_bins.columns).std().T / math.sqrt(df_bins.shape[1])
+            df_bins_err = df_bins.T.groupby(df_bins.columns).sem().T
             error_column_names = list(df_bins_err.columns)
             error_rename_map = {}
             for column_name in error_column_names:
