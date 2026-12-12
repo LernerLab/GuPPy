@@ -14,7 +14,11 @@ The standard remedy is to summarize each level before moving up to the next. Eac
 
 ## The unit of analysis
 
-The level a test treats as independent is its {term}`unit of analysis <unit_of_analysis>`, and it should match the level the question is about. A claim about one recording can resample that recording's trials. A claim about a group of animals needs one sample per animal. When every session in a group comes from a different animal, sessions and animals coincide and both choices give the same n.
+The level a test treats as independent is its {term}`unit of analysis <unit_of_analysis>`. There is no single right choice: the appropriate unit depends on the comparison being made, and choosing it well takes some thought about what the claim is about and what the samples share.
+
+A comparison between two sessions, or between two events within one session, is a claim about those recordings, and their trials are a legitimate unit. A comparison between two groups of animals is a claim about the populations the animals were drawn from, so it needs at least one sample per animal, and the animal is often the right unit. When every session in a group comes from a different animal, sessions and animals coincide and both choices give the same n.
+
+The animal is not always enough, though. Animals can be clustered too: littermates share genetics and early environment, and a cohort shares its housing, its surgery dates and the rig's condition over the weeks it was recorded. If the groups being compared were drawn litter by litter or cohort by cohort, animals within one litter or cohort are not independent samples of the population, and the unit has to move up to the litter or the cohort. Which clusters matter depends on how the experiment was designed and run, so it is a judgment about the study, not something the data can settle.
 
 The unit of analysis also decides whether a within-animal design can be tested as one. When drug and saline sessions come from the same animals, each animal serves as its own control, and the question is whether the response changes within an animal. With the animal as the unit, both groups hold the same animals, so each animal's drug response can be paired with its saline response. With the session as the unit, every session belongs to only one of the two groups, so there is nothing to pair, and the comparison has to treat the groups as independent samples. That test is widened by how much the animals differ from each other, and it can miss a consistent within-animal effect that is small next to those differences.
 
@@ -24,7 +28,7 @@ Averaging discards the spread between an animal's sessions, and every animal cou
 
 ## In GuPPy
 
-Within a run, the unit of analysis is the trial. Group Analysis reduces each session to one average response per event, and the **Unit of Analysis** setting in the Home tab's Significance Testing section chooses the unit for each group. **Session**, the default, keeps every session as its own unit. A session-table column such as `subject` averages each group's sessions into one response per subject before the group's mean, standard error and significance test are computed, so a group of five animals with ten sessions each has an n of five.
+Within a run, the unit of analysis is the trial. Group Analysis reduces each session to one average response per event, and the **Unit of Analysis** setting in the Home tab's Significance Testing section chooses the unit for each group. **Session**, the default, keeps every session as its own unit. Any session-table column can be chosen instead. A column such as `subject` averages each group's sessions into one response per subject before the group's mean, standard error and significance test are computed, so a group of five animals with ten sessions each has an n of five. A `litter` or `cohort` column works the same way, averaging each group's sessions into one response per litter or cohort, with every session counted equally within it.
 
 [PSTH significance](psth_significance.md) describes how each comparison resamples these units, and when two groups are compared paired.
 
