@@ -137,5 +137,5 @@ a value in the table, click **Group Analysis** again.
 Each group folder holds the same kinds of results as a run folder, plus `group_members.json`, which
 lists the run folders the group averaged. See
 [Output data model](../reference/outputs.md#group-analysis-group-directories) for the file layout,
-and [PSTH significance](../explanation/psth_significance.md#counting-each-animal-once) for why each
-mouse should count once and when a comparison is paired.
+[Pseudoreplication](../explanation/pseudoreplication.md) for why each mouse should count once, and
+[PSTH significance](../explanation/psth_significance.md#comparing-two-groups) for when a comparison is paired.

@@ -58,25 +58,11 @@ The **Event vs Baseline** card on the PSTH Comparisons tab in Step 5 plots all o
 
 Everything above describes a single session. The trials being resampled are that session's trials, and the interval they produce is a statement about that session.
 
-A group asks a broader question: not what happened in one recording, but what holds across a set of them. Photometry data is nested — trials sit inside a session, and sessions sit inside a group — and by the time a group reaches the significance test, Group Analysis has already reduced each of its sessions to one average response per event. Those session averages are what the bootstrap resamples, so the interval it produces describes the group.
-
-The level whose members the bootstrap resamples is the {term}`unit of analysis <unit_of_analysis>`. Within a run it is the trial. Within a group it is the session by default, or the subject when the subject column is chosen as **Unit of Analysis** in the Home tab's Significance Testing section.
+A group asks what holds across a set of recordings. Group Analysis reduces each member session to one average response per event, and the bootstrap resamples the group's {term}`units of analysis <unit_of_analysis>`: its sessions by default, or its subjects when a subject column is chosen as **Unit of Analysis** in the Home tab's Significance Testing section. Resampling units, and not the trials inside them, is what makes the interval a statement about the group. [Pseudoreplication](pseudoreplication.md) explains why, and how to choose the unit.
 
 ![A five-panel figure. Across the top, three sessions are shown side by side in orange, green and purple, each panel holding that session's individual trials as faint lines with the session's average drawn boldly over them; the three respond with visibly different strength, weakest on the left and strongest on the right. Bottom left: every session's average on one axis, the three highlighted ones keeping their colors and the rest in grey, with the group mean over them in black. Bottom right: that same black group mean with its 95% confidence interval shaded around it and a red bar along the top spanning the stretch found significant.](../_static/images/psth_significance_explainer/fig5_group_significance.svg)
 
-Summarizing each level of the hierarchy before moving up to the next is the standard treatment for nested data, and in many circumstances it is sufficient on its own. It is what makes the result a claim about the group rather than about the particular trials that happened to be recorded.
-
-Trials from one session are not independent observations of the wider population; they resemble each other more than they resemble trials from another session. Analyzing them as though they were independent — pooling every trial from every session into a single sample — inflates the rate of false positives. See [Further reading](#further-reading) for the paper behind both points.
-
 A comparison inside a group tests one event against zero, or two events against each other, using the group's units. Two events in a group are compared paired. Every unit holds a response to both events, so GuPPy takes each unit's difference between them and resamples those differences, and the interval reflects how consistent the difference is across units. Two events in a run are compared unpaired, since each trial belongs to one event only, and each event's trials are resampled on their own.
-
-## Counting each animal once
-
-The same reasoning applies one level up. The group test treats each column of a group's PSTH as an independent sample, which holds when every session comes from a different animal. An animal's sessions resemble each other more than they resemble another animal's, though, so when one animal contributes several sessions to a group, treating them as separate samples overstates the group's n, narrows its interval, and reports effects more often than it should. This is pseudoreplication: the replicates are sessions, while the question is about animals (Lazic, 2010).
-
-Choosing the subject column as the unit of analysis applies the same remedy as before, summarizing the lower level first. Group Analysis averages each subject's sessions into one response, and the group's mean, standard error and significance test are computed across subjects, so a group of five animals with ten sessions each has an n of five.
-
-Averaging has costs. The spread between a subject's sessions is discarded, and every subject counts equally whether it contributed one session or ten. Lazic (2010) lists averaging as a remedy for pseudoreplication and names both drawbacks. McNabb and Murayama (2021) found in simulation that a test on subject averages controls false positives for two-level data, and that it stays close to a mixed-effects model when the number of sessions per subject varies moderately. When it varies substantially they suggest weighting each subject's average by its inverse variance, which GuPPy does not do. Their results cover two levels only.
 
 ## Comparing two groups
 
@@ -84,9 +70,7 @@ When the column you group by has two or more values, Group Analysis also compare
 
 A group's units are the columns its PSTH holds: one per member session, or one per subject when the subject is the unit of analysis. Groups such as males and females hold different animals, so no unit appears in both. Their comparison is unpaired: each group is resampled on its own, and the interval reflects how much the group means vary given the spread of units within each group.
 
-Groups such as drug and saline sessions from the same animals hold the same units, as long as the subject is the unit of analysis. Each animal then serves as its own control, and the question is whether the response changes within an animal. Their comparison is paired: GuPPy takes each unit's difference between the two groups and resamples those differences, so the interval reflects how consistent the change is across animals and is not widened by how much the animals differ from each other. A consistent within-animal effect that is small next to the differences between animals can be detected by the paired comparison and missed by an unpaired one.
-
-With the session as the unit of analysis, a session belongs to only one group, so two groups never share a unit and every comparison is unpaired. For a within-animal design this is the wrong test and gives up most of its power. Choosing the subject as the unit of analysis is what lets drug and saline be compared within each animal.
+Groups such as drug and saline sessions from the same animals hold the same units, as long as the subject is the unit of analysis. Their comparison is paired: GuPPy takes each unit's difference between the two groups and resamples those differences, so the interval reflects how consistent the change is across animals and is not widened by how much the animals differ from each other. With the session as the unit of analysis, a session belongs to only one group, so two groups never share a unit and every comparison is unpaired; [Pseudoreplication](pseudoreplication.md#the-unit-of-analysis) covers what that costs a within-animal design.
 
 GuPPy reads the design off the unit names, so there is nothing else to choose. Groups that share any unit are compared paired. A unit that only one of the two groups holds, such as an animal with no saline session, has nothing to be paired with, so it is left out of the comparison and GuPPy warns which units were dropped.
 
@@ -94,7 +78,7 @@ The **Group A vs Group B** card on the PSTH Comparisons tab in Step 5 draws both
 
 ## Limitations
 
-**Sessions in a group are treated as independent when the session is the unit of analysis.** If several sessions come from the same animal they are not independent, and the interval will be too narrow in the same way. With the subject as the unit of analysis, each subject's sessions are averaged first and the subject averages are resampled instead; see [Counting each animal once](#counting-each-animal-once).
+**Sessions in a group are treated as independent when the session is the unit of analysis.** If several sessions come from the same animal, the interval will be too narrow; see [Pseudoreplication](pseudoreplication.md).
 
 **A significant stretch does not pin down when the response started.** The result says the effect lies somewhere in that stretch, not that it begins at its left edge. Reading a precise onset off a boundary is the most common way this kind of analysis is over-read.
 
@@ -115,10 +99,3 @@ See [Outputs](../reference/outputs.md) for the file layout and [Parameters](../r
 ## Further reading
 
 The bootstrap is computed by [`scipy.stats.bootstrap`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.bootstrap.html) with `method="BCa"`. Its documentation covers the method and its references in more detail.
-
-On summarizing nested data: [McNabb and Murayama (2021), *Current Research in Neurobiology*](https://pmc.ncbi.nlm.nih.gov/articles/PMC9559079/) show that analyzing nested data as though the points were independent of one another — pooling — inflates Type I error. On the other hand, summarizing each level (ex. averaging) and analyzing the summaries is reliable, robust, and sufficiently powered in most circumstances.
-
-On pseudoreplication and choosing the subject as the unit of analysis:
-
-- Lazic SE (2010). The problem of pseudoreplication in neuroscientific studies: is it affecting your analysis? *BMC Neuroscience* 11:5. [doi:10.1186/1471-2202-11-5](https://doi.org/10.1186/1471-2202-11-5)
-- McNabb CB, Murayama K (2021). Unnecessary reliance on multilevel modelling to analyse nested data in neuroscience: When a traditional summary-statistics approach suffices. *Current Research in Neurobiology* 2:100024. [doi:10.1016/j.crneur.2021.100024](https://doi.org/10.1016/j.crneur.2021.100024)
