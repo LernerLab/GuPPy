@@ -836,7 +836,7 @@ class ParameterForm:
                             "automatically, so leave this blank to run only those tests. Each pair is "
                             "compared within every recording site and metric, using the labels assigned in "
                             "Step 1. Comparisons run inside one output folder: in a session run folder the "
-                            "trials are resampled, in a group folder the session averages are."
+                            "trials are resampled, in a group folder its units of analysis are."
                         ),
                         width=200,
                     ),

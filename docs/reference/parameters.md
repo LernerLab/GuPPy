@@ -258,7 +258,7 @@ If the thing measured on its own schedule was recorded as data rather than watch
 
 **Event A / Event B** is the table of pairs to compare against each other, using the event labels assigned in Step 1 (Label Stores). It starts with one blank row; **+ Add Comparison** appends another, and the ✕ beside a row removes it. There is no limit on the number of pairs. Testing against zero needs no configuration because there is only one sensible version of it; which two events are worth contrasting is a scientific judgement, so you name those. Each pair is compared within every recording site and metric present. Leave the table blank to run only the tests against zero.
 
-Comparisons run **inside a single output folder**. Run the step on a session run folder and its trials are resampled; run Group Analysis on a group folder and that group's session averages are, which is the correct unit for a group-level claim. Comparing two different folders — one session against another, or one group against another — is not yet supported.
+Comparisons run **inside a single output folder**. Run the step on a session run folder and its trials are resampled; run Group Analysis on a group folder and that group's units of analysis are, its sessions or subjects, compared paired. Group Analysis also compares every pair of groups made from the same Group By column.
 
 Requires a non-zero **Window for Moving Average Filter**, since the minimum duration of a significant stretch is derived from it.
 
