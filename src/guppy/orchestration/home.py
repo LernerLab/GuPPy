@@ -29,9 +29,8 @@ from ..frontend.header import guppy_header_template
 from ..frontend.input_parameters import ParameterForm
 from ..frontend.page_area import PageArea
 from ..frontend.session_status import SessionStatusTable
-from ..frontend.sidebar import GROUP_STEPS, RECORDED_STEPS, Sidebar
+from ..frontend.sidebar import RECORDED_STEPS, Sidebar
 from ..utils import page_links
-from ..utils.group_definitions import compared_group_folders
 from ..utils.progress import StepProgress, _current_step
 from ..visualization.palette import apply_plot_defaults
 
@@ -92,11 +91,7 @@ def build_homepage(
     )
     sidebar = Sidebar(template=template)
     session_status = SessionStatusTable(
-        step_titles={
-            step: getattr(sidebar, button_name).name
-            for button_name, step in RECORDED_STEPS.items()
-            if step not in GROUP_STEPS
-        },
+        step_titles={step: getattr(sidebar, button_name).name for button_name, step in RECORDED_STEPS.items()},
         styles=parameter_form.styles,
     )
     page_area = PageArea(home=pn.Column(*template.main.objects, session_status.card, sizing_mode="stretch_width"))
@@ -165,12 +160,7 @@ def build_homepage(
     def _show_completed_steps(event: object = None) -> None:
         # Read back what the selected folders record, so a reopened homepage shows how far the
         # pipeline got, and offer the results of every step finished in all of them.
-        summaries = sidebar.show_completed_steps(
-            run_folders=list(parameter_form.outputs_selector.value or []),
-            group_folders=compared_group_folders(
-                compare_by=parameter_form.compare_by.value, output_root_folder=parameter_form.output_root_folder
-            ),
-        )
+        summaries = sidebar.show_completed_steps(run_folders=list(parameter_form.outputs_selector.value or []))
         _show_session_status()
         for button_name in sidebar.results_buttons:
             if sidebar.statuses[button_name].running:
@@ -288,7 +278,9 @@ def build_homepage(
                     output_root_folder=inputParameters["output_root_folder"],
                     session_folders=list(inputParameters["session_folders"]),
                     selected_runs=inputParameters["selected_runs"],
-                    compare_by=parameter_form.compare_by,
+                    group_by=parameter_form.group_by,
+                    unit_of_analysis=parameter_form.unit_of_analysis,
+                    on_saved=_show_completed_steps,
                 )
             )
         except ValueError as e:
@@ -490,7 +482,6 @@ def build_homepage(
     parameter_form.input_root_selector.param.watch(_show_session_status, "value")
     parameter_form.output_root_selector.param.watch(_show_session_status, "value")
     parameter_form.same_root_checkbox.param.watch(_show_session_status, "value")
-    parameter_form.compare_by.param.watch(_show_completed_steps, "value")
     _show_completed_steps()
 
     # Expose minimal hooks and widgets to enable programmatic testing
@@ -517,7 +508,8 @@ def build_homepage(
         "parameter_mode": parameter_form.parameter_mode,
         "source_mode": parameter_form.source_mode,
         "dandi_file_panel": parameter_form.dandi_file_panel,
-        "compare_by": parameter_form.compare_by,
+        "group_by": parameter_form.group_by,
+        "unit_of_analysis": parameter_form.unit_of_analysis,
         "same_root_checkbox": parameter_form.same_root_checkbox,
         "output_root_selector": parameter_form.output_root_selector,
         "input_root_selector": parameter_form.input_root_selector,

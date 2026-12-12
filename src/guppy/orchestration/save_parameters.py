@@ -129,6 +129,8 @@ def build_analysis_parameters(*, inputParameters: dict[str, object]) -> dict[str
         "psthComparisonsB": inputParameters["psthComparisonsB"],
         "psthSignificanceAlpha": inputParameters["psthSignificanceAlpha"],
         "psthBootstrapResamples": inputParameters["psthBootstrapResamples"],
+        "group_by": list(inputParameters["group_by"]),
+        "unit_of_analysis": inputParameters["unit_of_analysis"],
         "auc_units": inputParameters["auc_units"],
         "selectForComputePsth": inputParameters["selectForComputePsth"],
         "selectForTransientsComputation": inputParameters["selectForTransientsComputation"],

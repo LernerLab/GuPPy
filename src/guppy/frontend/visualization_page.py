@@ -1,16 +1,40 @@
-"""The Visualization page: one output folder's dashboard at a time, plus the Across Runs tab."""
+"""The Visualization page: one output folder's dashboard at a time, plus the PSTH Comparisons tab."""
+
+from dataclasses import dataclass
 
 import panel as pn
 
-from .across_runs_view import OutputFolder, build_across_runs_view
 from .parameterized_plotter import build_plotter
 from .plot_card import CONTROL_MARGIN, run_folder_width, toolbar_field
+from .psth_comparisons_view import PsthComparisonsView
 from .visualization_dashboard import VisualizationDashboard
 
-ACROSS_RUNS_TAB = "Across Runs"
+PSTH_COMPARISONS_TAB = "PSTH Comparisons"
 
 # The plotter settings a newly chosen folder's dashboard keeps from the last one, when it offers the same choice.
 _CARRIED_PLOTTER_SETTINGS = ("event_selector", "event_selector_heatmap", "y")
+
+
+@dataclass(frozen=True)
+class OutputFolder:
+    """One output directory on the Visualization page.
+
+    Parameters
+    ----------
+    path : str
+        The directory: a session run folder or a group folder.
+    label : str
+        What tells it apart from the other folders on the page.
+    events : list of str
+        Its event labels (store labels, without the recording site).
+    available_metrics : list of str
+        The metrics step 4 (or Group Analysis) wrote complete PSTH results for.
+    """
+
+    path: str
+    label: str
+    events: list[str]
+    available_metrics: list[str]
 
 
 class VisualizationPage:
@@ -18,7 +42,8 @@ class VisualizationPage:
 
     With two or more folders, each of the dashboard's own tabs leads its toolbar with an Output Folder dropdown. A
     folder's dashboard is built when it is chosen, so opening the page over a hundred folders reads one folder's
-    results. With PSTH results in two or more folders, an Across Runs tab follows the dashboard's own tabs.
+    results. When the folders hold significance results, or Group Analysis compared their groups, a PSTH Comparisons
+    tab follows the dashboard's own tabs.
 
     Parameters
     ----------
@@ -26,16 +51,27 @@ class VisualizationPage:
         The folders to offer, in dropdown order. Each holds results the dashboard can show.
     x_min, x_max : float
         Initial x-axis bounds of the PSTH plots, normally the PSTH window.
+    comparison_folders : list of str, optional
+        The group comparison folders Group Analysis wrote between the groups offered.
     """
 
-    def __init__(self, *, output_folders: list[OutputFolder], x_min: float, x_max: float) -> None:
+    def __init__(
+        self,
+        *,
+        output_folders: list[OutputFolder],
+        x_min: float,
+        x_max: float,
+        comparison_folders: list[str] = (),
+    ) -> None:
         self.output_folders = {output_folder.path: output_folder for output_folder in output_folders}
         self.x_min = x_min
         self.x_max = x_max
-        psth_folders = [output_folder for output_folder in output_folders if output_folder.available_metrics]
-        self._trailing_tabs = (
-            [(ACROSS_RUNS_TAB, build_across_runs_view(output_folders=psth_folders))] if len(psth_folders) >= 2 else []
+        self._trailing_tabs = []
+        self.comparisons = PsthComparisonsView(
+            output_folders=list(output_folders), comparison_folders=list(comparison_folders)
         )
+        if not self.comparisons.is_empty:
+            self._trailing_tabs.append((PSTH_COMPARISONS_TAB, self.comparisons.widget))
         self.dashboard = self._build_dashboard(output_folder=output_folders[0], metric=None)
         self.layout = pn.Column(self.dashboard.tabs, sizing_mode="stretch_width")
 

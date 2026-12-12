@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from guppy.utils.validation import (
-    validate_compare_by_selected,
     validate_data_not_combined,
+    validate_group_by_selected,
     validate_group_definitions,
     validate_group_member_run_folders,
     validate_non_negative,
@@ -281,13 +281,13 @@ class TestValidateGroupDefinitions:
             validate_group_definitions(group_folders=[str(folder)])
 
 
-class TestValidateCompareBySelected:
+class TestValidateGroupBySelected:
     def test_passes_for_chosen_columns(self):
-        validate_compare_by_selected(compare_by=["sex", "drug"])
+        validate_group_by_selected(group_by=["sex", "drug"])
 
     def test_raises_when_no_column_chosen(self):
-        with pytest.raises(ValueError, match="No compare-by column chosen"):
-            validate_compare_by_selected(compare_by=[])
+        with pytest.raises(ValueError, match="No group-by column chosen"):
+            validate_group_by_selected(group_by=[])
 
 
 class TestValidateOutputRootFolder:

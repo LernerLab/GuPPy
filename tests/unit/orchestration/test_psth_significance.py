@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from guppy.analysis.io_utils import PSTH_SIGNIFICANCE_DIRNAME
+from guppy.analysis.standard_io import read_psth_significance_from_hdf5
 from guppy.orchestration.psth_significance import (
     comparison_name,
     compute_comparison,
@@ -91,11 +92,12 @@ class TestComparisonName:
 
 class TestReadPsthSamples:
     def test_returns_trials_transposed_with_the_time_axis(self, run_folder):
-        samples, timestamps = read_psth_samples(
+        samples, timestamps, units = read_psth_samples(
             filepath=run_folder, event="rewarded", recording_site="dms", basename="z_score_dms"
         )
 
         # Five trials of six timepoints, trial i filled with the value i.
+        assert units == ["100.0", "101.0", "102.0", "103.0", "104.0"]
         assert samples.shape == (5, 6)
         np.testing.assert_allclose(samples[:, 0], [0.0, 1.0, 2.0, 3.0, 4.0])
         np.testing.assert_allclose(timestamps, np.linspace(-1, 1, 6))
@@ -105,7 +107,7 @@ class TestReadPsthSamples:
         folder.mkdir()
         write_psth(str(folder), "rewarded", "dms", "z_score_dms", bins=True)
 
-        samples, _ = read_psth_samples(
+        samples, _, _ = read_psth_samples(
             filepath=str(folder), event="rewarded", recording_site="dms", basename="z_score_dms"
         )
 
@@ -190,6 +192,7 @@ class TestComputeComparison:
         significance = compute_comparison(
             samples_a=samples,
             samples_b=None,
+            paired=False,
             timestamps=np.array([0.0, 1.0]),
             minimum_consecutive_samples=1,
             significance_level=0.05,
@@ -217,6 +220,7 @@ class TestComputeComparison:
         significance = compute_comparison(
             samples_a=samples_a,
             samples_b=samples_b,
+            paired=False,
             timestamps=np.array([0.0]),
             minimum_consecutive_samples=1,
             significance_level=0.05,
@@ -224,11 +228,38 @@ class TestComputeComparison:
             rng=np.random.default_rng(0),
         )
 
-        assert list(significance.columns)[-3:] == ["alpha", "n", "n_b"]
+        assert list(significance.columns)[-4:] == ["alpha", "n", "n_b", "paired"]
+        assert significance["paired"].tolist() == [0]
         # Means are 11.5 and 2.0, so the difference is 9.5.
         np.testing.assert_allclose(significance["estimate"].to_numpy(), [9.5])
         assert significance["n"].tolist() == [4]
         assert significance["n_b"].tolist() == [5]
+
+    def test_paired_compares_each_units_difference(self):
+        # The units' levels spread from 0 to 40 but each sits 1 higher under A, so the
+        # difference is clear paired and buried in the spread unpaired.
+        levels = np.array([[0.0], [10.0], [20.0], [30.0], [40.0]])
+        samples_b = np.tile(levels, (1, 4))
+        samples_a = samples_b + np.array([[0.9], [1.0], [1.1], [1.0], [1.05]])
+
+        results = {
+            paired: compute_comparison(
+                samples_a=samples_a,
+                samples_b=samples_b,
+                paired=paired,
+                timestamps=np.arange(4.0),
+                minimum_consecutive_samples=3,
+                significance_level=0.05,
+                num_resamples=500,
+                rng=np.random.default_rng(0),
+            )
+            for paired in (True, False)
+        }
+
+        np.testing.assert_allclose(results[True]["estimate"].to_numpy(), [1.01] * 4)
+        assert results[True]["significant"].tolist() == [1, 1, 1, 1]
+        assert results[True]["paired"].tolist() == [1, 1, 1, 1]
+        assert results[False]["significant"].tolist() == [0, 0, 0, 0]
 
     def test_significance_respects_the_run_length_threshold(self):
         # A strong, entirely positive response over four timepoints. With a threshold of
@@ -238,6 +269,7 @@ class TestComputeComparison:
         strict = compute_comparison(
             samples_a=samples,
             samples_b=None,
+            paired=False,
             timestamps=np.arange(4.0),
             minimum_consecutive_samples=4,
             significance_level=0.05,
@@ -247,6 +279,7 @@ class TestComputeComparison:
         lenient = compute_comparison(
             samples_a=samples,
             samples_b=None,
+            paired=False,
             timestamps=np.arange(4.0),
             minimum_consecutive_samples=3,
             significance_level=0.05,
@@ -256,6 +289,52 @@ class TestComputeComparison:
 
         assert strict["significant"].sum() == 0
         assert lenient["significant"].sum() == 4
+
+
+class TestGroupFolderEventPairs:
+    @pytest.fixture
+    def group_folder(self, tmp_path):
+        """A group folder whose five subjects each sit 1 higher after rewarded than unrewarded trials."""
+        folder = tmp_path / "saline_group"
+        folder.mkdir()
+        write_stores_list(
+            str(folder), ["Dv1A", "Dv2A", "LNRW", "LNnR"], ["control_dms", "signal_dms", "rewarded", "unrewarded"]
+        )
+        levels = [0.0, 10.0, 20.0, 30.0, 40.0]
+        offsets = [0.9, 1.0, 1.1, 1.0, 1.05]
+        for event, shift in (("rewarded", True), ("unrewarded", False)):
+            frame = pd.DataFrame(
+                {
+                    **{
+                        f"m{i}": np.full(500, level + (offset if shift else 0.0))
+                        for i, (level, offset) in enumerate(zip(levels, offsets, strict=False))
+                    },
+                    "timestamps": np.linspace(-1, 1, 500),
+                    "mean": np.zeros(500),
+                    "err": np.zeros(500),
+                }
+            )
+            frame.to_hdf(folder / f"{event}_dms_z_score_dms.h5", key="df", mode="w")
+        return str(folder)
+
+    def test_compares_the_shared_units_paired(self, group_folder, significance_parameters):
+        significance_parameters["psthBootstrapResamples"] = 200
+
+        execute_one_comparison(group_folder, ("rewarded", "unrewarded", "dms", "z_score_dms"), significance_parameters)
+
+        significance = read_psth_significance_from_hdf5(
+            filepath=Path(group_folder) / PSTH_SIGNIFICANCE_DIRNAME, name="rewarded_vs_unrewarded_dms_z_score_dms"
+        )
+        assert significance["paired"].unique().tolist() == [1]
+        assert significance["significant"].unique().tolist() == [1]
+
+    def test_run_folder_trials_are_compared_unpaired(self, run_folder, significance_parameters):
+        execute_one_comparison(run_folder, ("rewarded", "unrewarded", "dms", "z_score_dms"), significance_parameters)
+
+        significance = read_psth_significance_from_hdf5(
+            filepath=Path(run_folder) / PSTH_SIGNIFICANCE_DIRNAME, name="rewarded_vs_unrewarded_dms_z_score_dms"
+        )
+        assert significance["paired"].unique().tolist() == [0]
 
 
 class TestResampleCountWarning:

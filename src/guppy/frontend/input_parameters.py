@@ -33,12 +33,13 @@ from ..orchestration.assigned_parameters import (
 from ..orchestration.save_parameters import build_analysis_parameters
 from ..settings import remember_root_folders, remembered_root_folders
 from ..utils.dandi_filter import BUNDLED_VERDICT_CACHE_PATH, PhotometryVerdictCache
-from ..utils.group_definitions import compare_by_columns
+from ..utils.group_definitions import group_by_columns
 from ..utils.input_folder_selections import (
     input_folder_selection_names,
     load_input_folder_selection,
     save_input_folder_selection,
 )
+from ..utils.session_table import RUN_NAME_COLUMN, SESSION_UNIT
 from ..utils.utils import (
     common_parent_directory,
     discover_run_folders,
@@ -67,19 +68,35 @@ SAME_ROOT_LABEL = "Output root folder is the same as the input root folder"
 CARD_STYLES = {"background": "WhiteSmoke"}
 
 
-def offer_compare_by_columns(*, compare_by: pn.widgets.MultiChoice, columns: list[str]) -> None:
-    """Offer columns as Compare By choices, keeping the chosen ones that are still offered.
+def offer_columns(*, choice: pn.widgets.MultiChoice, columns: list[str]) -> None:
+    """Offer columns in a column choice, keeping the chosen ones that are still offered.
 
     Parameters
     ----------
-    compare_by : panel.widgets.MultiChoice
-        The Compare By choice.
+    choice : panel.widgets.MultiChoice
+        The Group By choice.
     columns : list of str
-        What groups can be made by, in order.
+        The columns to offer, in order.
     """
-    chosen = [column for column in compare_by.value if column in columns]
-    compare_by.options = list(columns)
-    compare_by.value = chosen
+    chosen = [column for column in choice.value if column in columns]
+    choice.options = list(columns)
+    choice.value = chosen
+
+
+def offer_unit_columns(*, choice: pn.widgets.Select, columns: list[str]) -> None:
+    """Offer the session and the given columns as units of analysis, keeping the chosen one while it is offered.
+
+    Parameters
+    ----------
+    choice : panel.widgets.Select
+        The Unit of Analysis choice.
+    columns : list of str
+        The session-table columns to offer after the session, in order.
+    """
+    options = [SESSION_UNIT, *columns]
+    chosen = choice.value if choice.value in options else SESSION_UNIT
+    choice.options = options
+    choice.value = chosen
 
 
 # White against the card's WhiteSmoke, with a border, so the sections read as
@@ -246,8 +263,8 @@ class ParameterForm:
         # discard the choices made for local sessions (and vice versa).
         self._run_selection_by_source_mode: dict[str, tuple[list[str], list[str]]] = {}
 
-        self.setup_individual_parameters()
         self.setup_group_parameters()
+        self.setup_individual_parameters()
         self.add_to_template()
         self.files_1.param.watch(self._on_sessions_changed, "value")
         self.run_names_for_all_sessions.param.watch(self._on_run_names_for_all_sessions_change, "value")
@@ -803,8 +820,10 @@ class ParameterForm:
 
         self.significance_param_wd = _titled_box(
             title="Significance Testing",
-            read_by="Step 4 and Group Analysis",
+            read_by="Step 4, Group Analysis and Step 5",
             contents=[
+                self.group_by,
+                self.unit_of_analysis,
                 self.computePsthSignificance,
                 self.psthSignificanceAlpha,
                 self.psthBootstrapResamples,
@@ -817,7 +836,7 @@ class ParameterForm:
                             "automatically, so leave this blank to run only those tests. Each pair is "
                             "compared within every recording site and metric, using the labels assigned in "
                             "Step 1. Comparisons run inside one output folder: in a session run folder the "
-                            "trials are resampled, in a group folder the session averages are."
+                            "trials are resampled, in a group folder its units of analysis are."
                         ),
                         width=200,
                     ),
@@ -1582,14 +1601,48 @@ class ParameterForm:
         self.comparison_df_widget.value = remaining if len(remaining) else _blank_comparison_rows(1)
 
     def setup_group_parameters(self) -> None:
-        """Build the Compare By choice, made on the Label Groups page and read by Group Analysis and Step 5."""
-        self.compare_by = pn.widgets.MultiChoice(name="Compare By", options=[], value=[])
+        """Build the Group By and Unit of Analysis choices of the Significance Testing section.
+
+        Both offer the columns of the session table the Label Groups page edits. Group By is read by Group
+        Analysis and Step 5, Unit of Analysis by Group Analysis.
+        """
+        self.group_by = pn.widgets.MultiChoice(
+            name="Group By",
+            options=[],
+            value=[],
+            placeholder="Add a column",
+            width=420,
+            description=(
+                "Session-table columns Group Analysis makes groups by: one group for each value in each column, "
+                "compared with the other groups of the same column. Add the columns on the Label Groups page."
+            ),
+        )
+        self.unit_of_analysis = pn.widgets.Select(
+            name="Unit of Analysis",
+            options=[SESSION_UNIT],
+            value=SESSION_UNIT,
+            width=220,
+            description=(
+                "What counts as one independent sample in a group. A session's trials are averaged into one trace "
+                "per session, and sessions into one trace per unit, such as per subject. Groups that hold the same "
+                "units are compared within each unit (paired)."
+            ),
+        )
+        self.group_by.param.watch(self._offer_units, "value")
 
     def refresh_groups(self, event: object = None) -> None:
-        """Offer the current project's session-table columns as Compare By choices."""
+        """Offer the current project's session-table columns as Group By and Unit of Analysis choices."""
         output_root_folder = self.output_root_folder
-        columns = compare_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
-        offer_compare_by_columns(compare_by=self.compare_by, columns=columns)
+        columns = group_by_columns(output_root_folder=output_root_folder) if output_root_folder else []
+        offer_columns(choice=self.group_by, columns=columns)
+        self._offer_units()
+
+    def _offer_units(self, event: object = None) -> None:
+        """Offer as units the session-table columns not grouped by, since a group holds one value of those."""
+        columns = [column for column in self.group_by.options if column != RUN_NAME_COLUMN]
+        offer_unit_columns(
+            choice=self.unit_of_analysis, columns=[column for column in columns if column not in self.group_by.value]
+        )
 
     def add_to_template(self) -> None:
         """Append the folder and parameter cards to the template's main area."""
@@ -1659,9 +1712,9 @@ class ParameterForm:
             folder_names, abspath_value, dandi_uri_map = self._resolve_dandi_sessions()
             mode = "dandi"
         else:
-            # Local mode requires a selection somewhere: individual sessions, or a compare-by
+            # Local mode requires a selection somewhere: individual sessions, or a group-by
             # column whose groups Step 5 can open on their own.
-            if not self.compare_by.value:
+            if not self.group_by.value:
                 validate_required_folder_selection(file_selectors=[self.files_1])
             folder_names = self.files_1.value
             abspath_value = common_parent_directory(paths=list(folder_names)) if folder_names else None
@@ -1748,7 +1801,8 @@ class ParameterForm:
             "transient_minimum_rise": self.transient_minimum_rise.value,
             "computeBinnedMetrics": self.computeBinnedMetrics.value,
             "binnedMetricsWidth": self.binnedMetricsWidth.value,
-            "compare_by": list(self.compare_by.value),
+            "group_by": list(self.group_by.value),
+            "unit_of_analysis": self.unit_of_analysis.value,
             "selected_runs": self._collect_selected_runs(),
             "parameter_mode": self.parameter_mode.value,
         }
@@ -1992,6 +2046,10 @@ class ParameterForm:
             df["Peak Start time"] = parameters["peak_startPoint"]
             df["Peak End time"] = parameters["peak_endPoint"]
             self.df_widget.value = df
+        if "group_by" in parameters:
+            self.group_by.value = list(parameters["group_by"])
+        if "unit_of_analysis" in parameters:
+            self.unit_of_analysis.value = parameters["unit_of_analysis"]
         if "psthComparisonsA" in parameters and "psthComparisonsB" in parameters:
             # Rebuilt rather than assigned into: a saved run may hold any number of
             # comparisons, and assigning a longer list into the existing index raises.
@@ -2025,7 +2083,12 @@ class ParameterForm:
 
         # Compare only the widget-backed analysis keys via JSON so NaN peak-window
         # entries compare equal (NaN != NaN under direct equality).
-        keys = list(self._scalar_parameter_widgets().keys()) + ["peak_startPoint", "peak_endPoint"]
+        keys = list(self._scalar_parameter_widgets().keys()) + [
+            "peak_startPoint",
+            "peak_endPoint",
+            "group_by",
+            "unit_of_analysis",
+        ]
 
         def signature(params: dict[str, object]) -> str:
             return json.dumps({key: params.get(key) for key in keys}, sort_keys=True)

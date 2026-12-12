@@ -40,8 +40,7 @@ export function render({ model, el }) {
     model.table = table
   }
 
-  // Marks the chosen columns: each heading's pill, which shows its note, and the flagged cells in each.
-  // Everything added to a heading carries no text, since the grid reads a column's name from its heading's text.
+  // Marks the flagged cells in each column.
   const FLAG_TITLES = {
     "missing": "Group Analysis needs a value here",
     "mixed sites": "This session's group mixes recording sites, which Group Analysis cannot average",
@@ -52,41 +51,6 @@ export function render({ model, el }) {
       return
     }
     const headers = worksheet.getHeaders(true)
-    // The first column names the rows, so the table cannot be grouped by it, nor by a plain column.
-    worksheet.headers.forEach((heading, index) => {
-      if (index === 0) {
-        return
-      }
-      const isPlain = model.plain_columns.includes(headers[index])
-      heading.classList.toggle("guppy-plain", isPlain)
-      if (isPlain) {
-        heading.querySelector(".guppy-group-toggle")?.remove()
-        return
-      }
-      let toggle = heading.querySelector(".guppy-group-toggle")
-      if (!toggle) {
-        toggle = document.createElement("span")
-        toggle.className = "guppy-group-toggle"
-        toggle.addEventListener("mousedown", (event) => event.stopPropagation())
-        toggle.addEventListener("mouseenter", () => showTooltip(toggle))
-        toggle.addEventListener("mouseleave", () => tooltip.remove())
-        toggle.addEventListener("click", (event) => {
-          event.stopPropagation()
-          const name = worksheet.getHeader(heading.dataset.x)
-          model.chosen_columns = model.chosen_columns.includes(name)
-            ? model.chosen_columns.filter((column) => column !== name)
-            : [...model.chosen_columns, name]
-          tooltip.remove()
-        })
-        heading.appendChild(toggle)
-      }
-      const isChosen = model.chosen_columns.includes(headers[index])
-      heading.classList.toggle("guppy-chosen", isChosen)
-      toggle.dataset.label = isChosen ? model.column_notes[headers[index]] || "" : "Group by"
-      toggle.dataset.tooltip = isChosen
-        ? "Grouped by this column. Click to stop grouping by it."
-        : "Group by this column: Group Analysis makes one group for each value in it."
-    })
     container.querySelectorAll("tbody td[data-x]").forEach((cell) => {
       const header = headers[Number(cell.dataset.x)]
       const flagged = model.flagged_cells[header] || []
@@ -95,20 +59,6 @@ export function render({ model, el }) {
       cell.classList.toggle("guppy-flagged-mixed-sites", kind === "mixed sites")
       cell.title = kind ? FLAG_TITLES[kind] : ""
     })
-  }
-
-  const tooltip = document.createElement("div")
-  tooltip.className = "guppy-tooltip"
-
-  // Shown under the toggle at once, kept inside the grid when the toggle is at its right edge.
-  function showTooltip(toggle) {
-    tooltip.textContent = toggle.dataset.tooltip
-    container.appendChild(tooltip)
-    const bounds = container.getBoundingClientRect()
-    const anchor = toggle.getBoundingClientRect()
-    const left = Math.min(anchor.left - bounds.left - 12, bounds.width - tooltip.offsetWidth - 8)
-    tooltip.style.left = `${Math.max(left, 0)}px`
-    tooltip.style.top = `${anchor.bottom - bounds.top + 6}px`
   }
 
   // Widens the columns after the first to fill the grid's width, and the grid to fill the window's height.
@@ -361,5 +311,5 @@ export function render({ model, el }) {
   build()
     }
   })
-  model.on(["chosen_columns", "plain_columns", "column_notes", "flagged_cells", "flag_kinds"], decorate)
+  model.on(["flagged_cells", "flag_kinds"], decorate)
 }

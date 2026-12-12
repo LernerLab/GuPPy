@@ -29,8 +29,9 @@ Three further directories can appear:
 | `cross_correlation_output/` | inside a run folder | Step 4, when **Compute Cross-Correlation?** is enabled |
 | `psth_significance_output/` | inside a run or group folder | Step 4 and Group Analysis, when **Compute PSTH Significance?** is enabled |
 | `<value>_group/` | in `groups/<column>/` under the output root folder | the Group Analysis step |
+| `<valueA>_vs_<valueB>_comparison/` | beside the groups, in `groups/<column>/` | the Group Analysis step, when the group-by column has two or more values |
 
-A group directory is not inside any session folder. Group Analysis creates one for each value of each session-table column chosen in **Compare By**, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
+A group directory is not inside any session folder. Group Analysis creates one for each value of each session-table column chosen with **Group by** on the Label Groups page, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
 
 One file sits directly in the `output_root_folder`:
 
@@ -38,7 +39,7 @@ One file sits directly in the `output_root_folder`:
 |------|------------|
 | `guppy_session_table.csv` | the Label Groups page |
 
-The session table has one row per session folder selected for the project, now or on an earlier visit to the Label Groups page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and removes a row only when you delete it.
+The session table has one row per session folder selected for the project, now or on an earlier visit to the Label Groups page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and removes a row only when you delete it. The Label Groups page shows only the selected sessions' rows, but renaming, adding or deleting a column there changes every row.
 
 ---
 
@@ -300,7 +301,7 @@ See [Fiber photometry data in NWB](../explanation/nwb.md) for what each object h
 
 ## Group analysis: group directories
 
-*Written by: the Group Analysis step, which records its completion in `completed_steps.json`.*
+*Written by: the Group Analysis step, which records its completion in each member run's `completed_steps.json`.*
 
 A group directory is named `<value>_group` after a value of the session-table column the groups were made by, and sits in `groups/<column>/` under the output root folder. It holds the same filename patterns as a run folder, with the per-member values combined:
 
@@ -308,29 +309,47 @@ A group directory is named `<value>_group` after a value of the session-table co
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
-| `completed_steps.json` | When Group Analysis last finished for this group |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
-| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run |
+| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run, or per unit when the unit of analysis is a session-table column |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
 | `freqAndAmp_<metric>.h5` and `.csv` | One row per member run |
-| `cross_correlation_output/corr_<event>_<metric-prefix>_<siteA>_<siteB>.h5` | One column per member run |
-| `psth_significance_output/significance_<comparison>.h5` and `.csv` | Significance over the group, resampling member sessions |
+| `cross_correlation_output/corr_<event>_<metric-prefix>_<siteA>_<siteB>.h5` | One column per member run, or per unit |
+| `psth_significance_output/significance_<comparison>.h5` and `.csv` | Significance over the group, resampling the group PSTH's columns |
 | `group_tonic_<site>.h5` and `.csv` | Every member's tonic epoch means |
-| `group_tonic_summary_<site>.h5` and `.csv` | Tonic epoch means summarized across members |
+| `group_tonic_summary_<site>.h5` and `.csv` | Tonic epoch means summarized across members or units |
 | `group_covariate_correlations_<site>.h5` and `.csv` | Every member's covariate correlations |
-| `group_covariate_correlations_summary_<site>.h5` and `.csv` | Covariate correlations summarized across members |
+| `group_covariate_correlations_summary_<site>.h5` and `.csv` | Covariate correlations summarized across members or units |
 
 The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member run, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
 
-`group_members.json` has a single key, `member_run_folders`, holding the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs.
+When the group's unit of analysis is a session-table column, the member columns are replaced by one column per unit, labeled by the unit's value (for example `m1`) in the order the units first appear among the members. Each unit column is the average of that unit's member runs. The binned-trial columns `bin_(<a>-<b>)` and `bin_err_(<a>-<b>)` hold each bin's mean and standard error across the same columns.
+
+`group_members.json` holds `member_run_folders`, the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs. It also holds `unit_of_analysis`, the **Unit of Analysis** chosen in the Home tab's Significance Testing section: `Session`, or the session-table column the group's statistics treat as independent, usually the subject. For a column it holds `member_units` too, which maps each member run folder to its session's value in that column. Group Analysis averages the runs sharing a value with equal weight, leaving one value per unit.
 
 Because the step averages what its members already hold, `storesList.csv` lists only the events a PSTH was actually written for. An event that no member recorded is dropped rather than listed.
 
 **`group_tonic_<site>`** stacks each member's `tonic_<site>.h5`, indexed by `member` (the member's path below the output root folder) and `epoch`, with columns `mean_zscore` and `mean_dff`. **`group_covariate_correlations_<site>`** stacks each member's `covariate_correlations_<site>.h5`, indexed by `member`, `metric` and `covariate`, with columns `pearson_r`, `spearman_rho` and `n_bins`. These per-member tables are the input for statistics across sessions.
 
-Each **`_summary_`** table has one row per epoch, or per metric and covariate pair, and three columns for each value: `<value>_mean`, `<value>_sem` (sample standard deviation over the square root of the count) and `<value>_n` (the number of members with a finite value). Members whose value is NaN, such as a correlation over a constant series, are left out of that row's mean, standard error and count.
+Each **`_summary_`** table has one row per epoch, or per metric and covariate pair, and three columns for each value: `<value>_mean`, `<value>_sem` (sample standard deviation over the square root of the count) and `<value>_n` (the number of members, or units when the group averages within units, with a finite value). Members whose value is NaN, such as a correlation over a constant series, are left out of that row's mean, standard error and count, and out of their unit's average.
 
 A group gets these tables only when its members hold the matching results, and Group Analysis refuses a group where some members hold them for a recording site and others do not. It also refuses members whose tonic epoch labels differ at a recording site, or whose covariate correlations used different `binnedMetricsWidth` values or different metric and covariate pairs. Binned metrics and binned covariates are not combined across members.
+
+---
+
+## Group analysis: comparison directories
+
+*Written by: the Group Analysis step, for every pair of values of the group-by column.*
+
+A comparison directory is named `<valueA>_vs_<valueB>_comparison`, after the two groups' values in alphabetical order, and sits beside the groups in `groups/<column>/`. Differences are taken as A minus B.
+
+| File | Contents |
+|------|----------|
+| `group_comparison.json` | The two group directories compared, under the keys `group_a` and `group_b` |
+| `significance_<event>_<site>_<metric>_<site>.h5` and `.csv` | One table per event, recording site and metric both groups hold a PSTH for |
+
+Each table has one row per time point and the columns `timestamps`, `mean_a` and `err_a` (group A's mean PSTH and its standard error), `mean_b` and `err_b` (the same for group B), `estimate` (the difference between the groups), `ci_lower` and `ci_upper` (the bootstrap confidence bounds on `estimate`), `significant`, `alpha`, `n` and `n_b` (the units each group contributed), and `paired` (`1` when the groups were compared within shared units, `0` when they were compared as independent samples). The group means and errors are computed over the units that entered the comparison, so in a paired comparison they leave out any unit only one group holds.
+
+`ci_lower` and `ci_upper` are `NaN` throughout when **Compute PSTH Significance?** is off, or when either group has fewer than three units to resample. The two group means are written either way.
 
 ---
 
@@ -340,7 +359,7 @@ A group gets these tables only when its members hold the matching results, and G
 
 A JSON snapshot of the analysis parameters, written into every run folder the step operated on. Each of Steps 2, 3 and 4 rewrites it, so the file always reflects the most recent step to touch that run. When a session has no run folder yet, the snapshot is written at the session folder root instead. The Group Analysis step writes one into the group directory too, recording the parameters the averaging ran under.
 
-The first key is `guppy_version`, the installed version of the `guppy-neuro` package that produced the run. The rest are the analysis parameters themselves: `combine_data`, `isosbestic_control`, `control_fit_method`, `pair_timestamps_channel`, `controlFitWindowMode`, `controlFitWindowStart`, `controlFitWindowEnd`, `photobleaching_detrend`, `timeForLightsTurnOn`, `filter_window`, `removeArtifacts`, `artifactsRemovalMethod`, `zscore_method`, `baselineWindowStart`, `baselineWindowEnd`, `nSecPrev`, `nSecPost`, `computeCorr`, `useTransientsAsEvents`, `timeInterval`, `bin_psth_trials`, `use_time_or_trials`, `baselineCorrectionStart`, `baselineCorrectionEnd`, `peak_startPoint`, `peak_endPoint`, `computePsthSignificance`, `psthComparisonsA`, `psthComparisonsB`, `psthSignificanceAlpha`, `psthBootstrapResamples`, `auc_units`, `selectForComputePsth`, `selectForTransientsComputation`, `moving_window`, `highAmpFilt`, `transientsThresh`, `transient_detection_method`, `transient_minimum_rise`, `computeBinnedMetrics` and `binnedMetricsWidth`. See the [Input parameter reference](parameters.md) for what each one controls.
+The first key is `guppy_version`, the installed version of the `guppy-neuro` package that produced the run. The rest are the analysis parameters themselves: `combine_data`, `isosbestic_control`, `control_fit_method`, `pair_timestamps_channel`, `controlFitWindowMode`, `controlFitWindowStart`, `controlFitWindowEnd`, `photobleaching_detrend`, `timeForLightsTurnOn`, `filter_window`, `removeArtifacts`, `artifactsRemovalMethod`, `zscore_method`, `baselineWindowStart`, `baselineWindowEnd`, `nSecPrev`, `nSecPost`, `computeCorr`, `useTransientsAsEvents`, `timeInterval`, `bin_psth_trials`, `use_time_or_trials`, `baselineCorrectionStart`, `baselineCorrectionEnd`, `peak_startPoint`, `peak_endPoint`, `computePsthSignificance`, `psthComparisonsA`, `psthComparisonsB`, `psthSignificanceAlpha`, `psthBootstrapResamples`, `group_by`, `unit_of_analysis`, `auc_units`, `selectForComputePsth`, `selectForTransientsComputation`, `moving_window`, `highAmpFilt`, `transientsThresh`, `transient_detection_method`, `transient_minimum_rise`, `computeBinnedMetrics` and `binnedMetricsWidth`. See the [Input parameter reference](parameters.md) for what each one controls.
 
 `removeArtifacts` and `artifactsRemovalMethod` describe what was applied to that run rather than what the form currently holds: each step carries them forward from whatever the run folder already records. Saving artifact windows patches these two keys in place and leaves everything else untouched. In a group directory both take their defaults, since the Group Analysis step removes no artifacts of its own.
 
@@ -358,9 +377,9 @@ The parameters assigned to one run folder, with the same keys as `GuPPyParamters
 
 *Written by: every step except Import Custom Events and Visualization.*
 
-A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `input_metadata` and `export_nwb` in a run folder, and `group_analysis` in a group directory.
+A JSON object mapping each step that has finished in the folder to the time it last finished, as an ISO 8601 timestamp with its UTC offset. A step removes its entry when it starts and writes it again only when it succeeds, so a step that failed partway has no entry. The keys are `label_stores`, `read_raw_data`, `preprocess`, `select_artifact_windows`, `remove_artifacts`, `tonic_analysis`, `psth`, `label_groups`, `group_analysis`, `input_metadata` and `export_nwb`.
 
-The sidebar reads this file from the selected run and group folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did. For a group, the run steps are read from its member runs. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
+The sidebar reads this file from the selected run folders to show which steps have finished. A step reads as out of date when a step whose outputs it uses finished after it did, so editing the session table after Group Analysis marks Group Analysis out of date. The **Session Status** card on the homepage reads it from every run of the selected sessions, selected or not, and shows each run's steps on a row of their own.
 
 ---
 
@@ -436,7 +455,6 @@ The sidebar reads this file from the selected run and group folders to show whic
   <value>_group/                                   Group Analysis step
     group_members.json
     GuPPyParamtersUsed.json
-    completed_steps.json
     storesList.csv
     <event>_<site>_<metric>.h5
     peak_AUC_<event>_<site>_<metric>.h5 and .csv
@@ -449,4 +467,7 @@ The sidebar reads this file from the selected run and group folders to show whic
     group_tonic_summary_<site>.h5 and .csv
     group_covariate_correlations_<site>.h5 and .csv
     group_covariate_correlations_summary_<site>.h5 and .csv
+  <valueA>_vs_<valueB>_comparison/                 Group Analysis step, two or more values
+    group_comparison.json
+    significance_<event>_<site>_<metric>_<site>.h5 and .csv
 ```

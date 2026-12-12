@@ -31,7 +31,6 @@ import panel as pn
 
 from guppy.analysis.standard_io import write_tonic_to_hdf5
 from guppy.analysis.tonic import compute_tonic_means
-from guppy.frontend.across_runs_view import OutputFolder
 from guppy.frontend.artifact_windows_page import ArtifactWindowSelector
 from guppy.frontend.covariate_correlation_view import build_covariate_correlation_view
 from guppy.frontend.custom_events_config import CustomEventsConfig
@@ -47,7 +46,7 @@ from guppy.frontend.raw_data_view import build_raw_data_view_page
 from guppy.frontend.store_labeling_selector import StoreLabelingSelector
 from guppy.frontend.tonic_epochs import TonicEpochConfig, TonicResultsView
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
-from guppy.frontend.visualization_page import VisualizationPage
+from guppy.frontend.visualization_page import OutputFolder, VisualizationPage
 from guppy.orchestration.home import build_homepage
 from guppy.orchestration.metadata import build_metadata_template
 from guppy.orchestration.store_labeling import build_store_labeling_template
@@ -650,7 +649,7 @@ def _group_experiment(tmp_path: Path) -> tuple[str, list[str]]:
     step4(**common_kwargs, selected_runs=selected_runs)
     for column, values in facts.items():
         set_session_table_column(base_dir=str(input_root), column=column, values=values)
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["treatment"])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
     return str(input_root), sessions
 
 
@@ -661,7 +660,7 @@ def _group_labeling_template(*, input_root: str, sessions: list[str]) -> BasicTe
         output_root_folder=default_output_root_folder(base_dir=input_root),
         session_folders=sessions,
         selected_runs={session: ["1"] for session in sessions},
-        compare_by=pn.widgets.MultiChoice(name="Compare By", options=[], value=["treatment"]),
+        group_by=pn.widgets.MultiChoice(name="Group By", options=[], value=["treatment"]),
     ).build_template()
 
 

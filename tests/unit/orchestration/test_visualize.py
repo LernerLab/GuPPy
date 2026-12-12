@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from guppy.frontend.across_runs_view import OutputFolder
+from guppy.frontend.visualization_page import OutputFolder
 from guppy.orchestration.visualize import (
     _output_folder,
     _validate_results_exist,
@@ -37,13 +37,13 @@ def make_session():
 def make_parameters():
     """Return a factory for the minimal inputParameters the validator reads."""
 
-    def _make(session_dir, *, selected_runs=("1",), compare_by=()):
+    def _make(session_dir, *, selected_runs=("1",), group_by=()):
         parent = str(Path(session_dir).parent)
         return {
             "session_folders": [str(session_dir)],
             "combine_data": False,
             "selected_runs": {str(session_dir): list(selected_runs)},
-            "compare_by": list(compare_by),
+            "group_by": list(group_by),
             "input_root_folder": parent,
             "output_root_folder": parent,
         }
@@ -130,7 +130,7 @@ class TestValidateResultsExist:
                 "selected_runs": {str(session1_dir): ["1"], str(session2_dir): ["1"]},
                 "input_root_folder": str(tmp_path),
                 "output_root_folder": str(tmp_path),
-                "compare_by": [],
+                "group_by": [],
             }
         )
 
@@ -152,7 +152,7 @@ class TestValidateResultsExist:
         group_folder.mkdir(parents=True)
         (group_folder / "ttl_region_z_score_region.h5").write_bytes(b"")
 
-        _validate_results_exist(make_parameters(session_dir, compare_by=["drug"]))
+        _validate_results_exist(make_parameters(session_dir, group_by=["drug"]))
 
     def test_group_folder_without_results_is_named(self, tmp_path, make_session, make_parameters):
         session_dir, _ = make_session(tmp_path)
@@ -160,7 +160,7 @@ class TestValidateResultsExist:
         group_folder.mkdir(parents=True)
 
         with pytest.raises(ValueError, match=re.escape(str(group_folder))):
-            _validate_results_exist(make_parameters(session_dir, compare_by=["drug"]))
+            _validate_results_exist(make_parameters(session_dir, group_by=["drug"]))
 
 
 class TestVisualizeResultsSelectionSources:
@@ -178,13 +178,16 @@ class TestVisualizeResultsSelectionSources:
             "session_folders": [],
             "combine_data": False,
             "selected_runs": {},
-            "compare_by": [],
+            "group_by": [],
             "input_root_folder": str(tmp_path),
             "output_root_folder": str(tmp_path),
             "useTransientsAsEvents": False,
             "selectForTransientsComputation": "z_score",
             "nSecPrev": -1,
             "nSecPost": 1,
+            "psthSignificanceAlpha": 0.05,
+            "psthBootstrapResamples": 1000,
+            "filter_window": 100,
         }
 
     def test_a_group_alone_is_visualized_without_any_selected_runs(
@@ -193,7 +196,7 @@ class TestVisualizeResultsSelectionSources:
         """Sessions with no selected run are skipped, not fatal."""
         session_dir, _ = make_session(tmp_path)
         parameters["session_folders"] = [str(session_dir)]
-        parameters["compare_by"] = ["drug"]
+        parameters["group_by"] = ["drug"]
 
         page = visualizeResults(parameters)
 
@@ -205,7 +208,7 @@ class TestVisualizeResultsSelectionSources:
         """A group-only run has no individual output dir to snapshot into."""
         session_dir, run_folder = make_session(tmp_path)
         parameters["session_folders"] = [str(session_dir)]
-        parameters["compare_by"] = ["drug"]
+        parameters["group_by"] = ["drug"]
 
         visualizeResults(parameters)
 
@@ -229,7 +232,7 @@ class TestVisualizeResultsSelectionSources:
             sessions.append(str(run_folder.parent))
         parameters["session_folders"] = sessions
         parameters["selected_runs"] = {session: ["1"] for session in sessions}
-        parameters["compare_by"] = ["drug"]
+        parameters["group_by"] = ["drug"]
         parameters["input_root_folder"] = str(group_with_results.parents[2])
         parameters["output_root_folder"] = str(group_with_results.parents[2])
 

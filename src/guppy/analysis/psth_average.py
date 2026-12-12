@@ -10,13 +10,19 @@ from .io_utils import (
     recording_site_from_preprocessed_label,
 )
 from .psth_utils import create_Df_for_psth, getCorrCombinations
+from .unit_average import average_by_unit
 from ..utils.utils import output_label_under, read_Df
 
 logger = logging.getLogger(__name__)
 
 
 def average_psth_for_group(
-    *, member_run_folders: list[str], event: str, group_folder: str, inputParameters: dict[str, object]
+    *,
+    member_run_folders: list[str],
+    member_units: dict[str, str | None],
+    event: str,
+    group_folder: str,
+    inputParameters: dict[str, object],
 ) -> bool:
     """
     Average PSTH, peak/AUC, and cross-correlation results across a group's member runs.
@@ -25,6 +31,10 @@ def average_psth_for_group(
     ----------
     member_run_folders : list of str
         Output (run) directories holding the precomputed PSTH files to average.
+    member_units : dict of str to str or None
+        Each member run folder's unit of analysis, such as its subject. Members are averaged
+        into their units before the group mean and error, so the written PSTH holds one column
+        per unit. None for every member keeps one column per member run.
     event : str
         Event label to average across the member runs.
     group_folder : str
@@ -52,6 +62,7 @@ def average_psth_for_group(
         str(folder): output_label_under(path=folder, root=inputParameters["output_root_folder"])
         for folder in member_run_folders
     }
+    units_by_label = {member_labels[str(folder)]: member_units[folder] for folder in member_run_folders}
 
     # combining paths to all the selected folders for doing average
     for i in range(len(member_run_folders)):
@@ -86,7 +97,7 @@ def average_psth_for_group(
     # read PSTH for each event and make the average of it. Save the final output to the group folder.
     wrote_psth = False
     for i in range(len(new_path)):
-        psth, psth_bins = [], []
+        psth, member_bins = [], {}
         columns = []
         bin_columns = []
         session_entries = new_path[i]
@@ -103,7 +114,7 @@ def average_psth_for_group(
                 psth.append(np.asarray(df["mean"]))
                 columns.append(member_labels[str(session_entries[j][0])])
                 if len(bin_columns) > 0:
-                    psth_bins.append(df[bin_columns])
+                    member_bins[columns[-1]] = df[bin_columns]
 
         if len(psth) == 0:
             logger.warning(
@@ -115,23 +126,27 @@ def average_psth_for_group(
             )
             continue
 
-        if len(bin_columns) > 0:
-            df_bins = pd.concat(psth_bins, axis=1)
-            df_bins_mean = df_bins.T.groupby(df_bins.columns).mean().T
-            df_bins_err = df_bins.T.groupby(df_bins.columns).sem().T
-            error_column_names = list(df_bins_err.columns)
-            error_rename_map = {}
-            for column_name in error_column_names:
-                name_parts = column_name.split("_")
-                error_rename_map[column_name] = f"{name_parts[0]}_err_{name_parts[1]}"
-            df_bins_err = df_bins_err.rename(columns=error_rename_map)
-            columns = columns + list(df_bins_mean.columns) + list(df_bins_err.columns)
-            df_bins_mean_err = pd.concat([df_bins_mean, df_bins_err], axis=1).T
-            psth, df_bins_mean_err = np.asarray(psth), np.asarray(df_bins_mean_err)
-            psth = np.concatenate((psth, df_bins_mean_err), axis=0)
-        else:
-            psth = psth_shape_check(psth)
-            psth = np.asarray(psth)
+        psth = psth_shape_check(psth)
+        units = average_by_unit(
+            member_values=pd.DataFrame(np.asarray(psth).T, columns=columns), member_units=units_by_label
+        )
+        columns = list(units.columns)
+        psth = units.to_numpy().T
+
+        if len(member_bins) > 0:
+            bin_means, bin_errors = {}, {}
+            for bin_column in bin_columns:
+                bin_units = average_by_unit(
+                    member_values=pd.DataFrame({label: bins[bin_column] for label, bins in member_bins.items()}),
+                    member_units=units_by_label,
+                )
+                name_parts = bin_column.split("_")
+                bin_means[bin_column] = bin_units.mean(axis=1)
+                bin_errors[f"{name_parts[0]}_err_{name_parts[1]}"] = bin_units.sem(axis=1)
+            columns = columns + list(bin_means) + list(bin_errors)
+            psth = np.concatenate(
+                (psth, pd.DataFrame(bin_means).to_numpy().T, pd.DataFrame(bin_errors).to_numpy().T), axis=0
+            )
 
         timestamps = np.asarray(df["timestamps"]).reshape(1, -1)
         psth = np.concatenate((psth, timestamps), axis=0)
@@ -202,7 +217,12 @@ def average_psth_for_group(
         if not isinstance(df, pd.DataFrame):
             break
 
-        corr = np.array(corr)
+        units = average_by_unit(
+            member_values=pd.DataFrame(np.array(corr).T, columns=columns),
+            member_units={label: units_by_label[label] for label in columns},
+        )
+        columns = list(units.columns)
+        corr = units.to_numpy().T
         timestamps = np.array(df["timestamps"]).reshape(1, -1)
         corr = np.concatenate((corr, timestamps), axis=0)
         columns.append("timestamps")

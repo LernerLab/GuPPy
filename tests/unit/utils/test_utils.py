@@ -22,6 +22,7 @@ from guppy.utils.utils import (
     parse_run_name,
     parse_session_basename,
     read_Df,
+    read_group_member_units,
     read_group_members,
     relative_output_labels,
     resolve_run_folders,
@@ -870,22 +871,62 @@ class TestValidateGroupName:
 class TestGroupMembersManifest:
     def test_write_then_read_round_trips(self, tmp_path):
         members = ["/data/A/A_output_1", "/data/B/B_output_2"]
-        write_group_members(group_folder=str(tmp_path), member_run_folders=members)
+        write_group_members(
+            group_folder=str(tmp_path), member_run_folders=members, unit_of_analysis="Session", member_units=None
+        )
         assert read_group_members(group_folder=str(tmp_path)) == members
 
     def test_write_preserves_member_order(self, tmp_path):
         members = ["/data/Z/Z_output_1", "/data/A/A_output_1"]
-        write_group_members(group_folder=str(tmp_path), member_run_folders=members)
+        write_group_members(
+            group_folder=str(tmp_path), member_run_folders=members, unit_of_analysis="Session", member_units=None
+        )
         assert read_group_members(group_folder=str(tmp_path)) == members
 
-    def test_manifest_holds_only_the_members_key(self, tmp_path):
-        write_group_members(group_folder=str(tmp_path), member_run_folders=["/data/A/A_output_1"])
+    def test_a_session_unit_manifest_holds_the_members_and_the_unit(self, tmp_path):
+        write_group_members(
+            group_folder=str(tmp_path),
+            member_run_folders=["/data/A/A_output_1"],
+            unit_of_analysis="Session",
+            member_units=None,
+        )
         with (tmp_path / GROUP_MEMBERS_FILENAME).open() as file:
-            assert json.load(file) == {"member_run_folders": ["/data/A/A_output_1"]}
+            assert json.load(file) == {"member_run_folders": ["/data/A/A_output_1"], "unit_of_analysis": "Session"}
 
     def test_read_raises_when_manifest_absent(self, tmp_path):
         with pytest.raises(ValueError, match=GROUP_MEMBERS_FILENAME):
             read_group_members(group_folder=str(tmp_path))
+
+    def test_each_member_is_its_own_unit_for_the_session(self, tmp_path):
+        write_group_members(
+            group_folder=str(tmp_path),
+            member_run_folders=["/data/A/A_output_1"],
+            unit_of_analysis="Session",
+            member_units=None,
+        )
+        assert read_group_member_units(group_folder=str(tmp_path)) == {"/data/A/A_output_1": None}
+
+    def test_member_units_read_back_each_members_unit(self, tmp_path):
+        write_group_members(
+            group_folder=str(tmp_path),
+            member_run_folders=["/data/A/A_output_1", "/data/B/B_output_1"],
+            unit_of_analysis="subject",
+            member_units={"/data/A/A_output_1": "m1", "/data/B/B_output_1": "m2"},
+        )
+        assert read_group_member_units(group_folder=str(tmp_path)) == {
+            "/data/A/A_output_1": "m1",
+            "/data/B/B_output_1": "m2",
+        }
+
+    def test_member_units_raise_for_a_missing_value(self, tmp_path):
+        write_group_members(
+            group_folder=str(tmp_path),
+            member_run_folders=["/data/A/A_output_1", "/data/B/B_output_1"],
+            unit_of_analysis="subject",
+            member_units={"/data/A/A_output_1": "m1", "/data/B/B_output_1": " "},
+        )
+        with pytest.raises(ValueError, match="/data/B/B_output_1"):
+            read_group_member_units(group_folder=str(tmp_path))
 
 
 class TestCommonParentDirectory:

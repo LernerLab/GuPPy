@@ -90,7 +90,13 @@ def load_npm_params(run_folder: str) -> dict[str, object]:
     return npm_params
 
 
-def write_group_members(*, group_folder: str, member_run_folders: list[str]) -> None:
+def write_group_members(
+    *,
+    group_folder: str,
+    member_run_folders: list[str],
+    unit_of_analysis: str,
+    member_units: dict[str, str] | None,
+) -> None:
     """Persist the run folders a group was averaged from.
 
     Parameters
@@ -99,9 +105,18 @@ def write_group_members(*, group_folder: str, member_run_folders: list[str]) -> 
         Group output directory receiving the manifest.
     member_run_folders : list of str
         Absolute paths of the member run folders, in averaging order.
+    unit_of_analysis : str
+        ``"Session"``, which keeps every member run as its own unit, or the session-table column,
+        such as the subject, whose values the members are averaged into before the group's mean
+        and error.
+    member_units : dict of str to str, or None
+        Each member run folder's value in the ``unit_of_analysis`` column; None for the session.
     """
+    manifest = {"member_run_folders": list(member_run_folders), "unit_of_analysis": unit_of_analysis}
+    if member_units is not None:
+        manifest["member_units"] = member_units
     with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open("w") as file:
-        json.dump({"member_run_folders": list(member_run_folders)}, file, indent=4)
+        json.dump(manifest, file, indent=4)
 
 
 def read_group_members(*, group_folder: str) -> list[str]:
@@ -132,6 +147,47 @@ def read_group_members(*, group_folder: str) -> list[str]:
         raise ValueError(message)
     with manifest_path.open() as file:
         return json.load(file)["member_run_folders"]
+
+
+def read_group_member_units(*, group_folder: str) -> dict[str, str | None]:
+    """Return each member run's unit of analysis.
+
+    Parameters
+    ----------
+    group_folder : str
+        Group output directory holding the manifest.
+
+    Returns
+    -------
+    dict of str to str or None
+        For every member run folder, its value in the group's unit-of-analysis column, or None for
+        every member when the unit of analysis is the session.
+
+    Raises
+    ------
+    ValueError
+        If a member has no value in the unit-of-analysis column.
+    """
+    with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open() as file:
+        manifest = json.load(file)
+    if "member_units" not in manifest:
+        return {run_folder: None for run_folder in manifest["member_run_folders"]}
+
+    member_units = {
+        run_folder: str(manifest["member_units"].get(run_folder, "")).strip()
+        for run_folder in manifest["member_run_folders"]
+    }
+    missing = [run_folder for run_folder, unit in member_units.items() if unit == ""]
+    if missing:
+        message = (
+            f"Group '{group_folder}' averages its members into units of {manifest['unit_of_analysis']!r}, but these "
+            "members have no value in that column:\n"
+            + "\n".join(f"  - {run_folder}" for run_folder in missing)
+            + "\nFill in the value for every member, or remove the run from the group."
+        )
+        logger.error(message)
+        raise ValueError(message)
+    return member_units
 
 
 def takeOnlyDirs(paths: list[str]) -> list[str]:

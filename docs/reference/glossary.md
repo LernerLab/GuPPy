@@ -62,11 +62,11 @@ session_table
 group
   A set of runs whose results are averaged together, giving a cohort- or
   animal-level view of an event's response. The selected sessions sharing a
-  value in the {term}`session_table` column chosen in Compare By form one group,
+  value in the {term}`session_table` column chosen with Group by form one group,
   which the Group Analysis step averages.
 
 group_name
-  The value a group's sessions share in the Compare By column (e.g. `saline`).
+  The value a group's sessions share in the column they are grouped by (e.g. `saline`).
   It names the group's directory, `<group_name>_group`.
 
 group_folder
@@ -78,5 +78,13 @@ group_folder
 member_run
   One {term}`run` belonging to a group. Each member contributes a single column
   to the group's averaged outputs, so the number of members is the group's
-  statistical *n*.
+  statistical *n*, unless the group's {term}`unit_of_analysis` is a
+  {term}`session_table` column.
+
+unit_of_analysis
+  The level whose members a comparison treats as independent samples, so the
+  number of units is its statistical *n*. Within one run it is the trial. For a
+  group it is the session, or a {term}`session_table` column such as `subject`,
+  whose values the group's member runs are first averaged into. Chosen as Unit of
+  Analysis in the Home tab's Significance Testing section.
 ```
