@@ -320,6 +320,7 @@ def screenshot_tonic_analysis(page: Page, tmp_path: Path) -> None:
     config = TonicEpochConfig(
         str(run_folder),
         _synthetic_site_traces(recording_sites=["DMS", "DLS"]),
+        run_folders=[str(run_folder)],
         run_field=_run_field("sample_data_csv_injection_1/output_1"),
     )
     config.set_epochs("DMS", TONIC_EPOCHS)

@@ -9,6 +9,7 @@ Saving averages the traces over the windows and writes both the definitions
 (``tonic_epochs_<site>.csv``) and the per-epoch means (``tonic_<site>.h5``).
 """
 
+import html
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -21,6 +22,16 @@ import panel as pn
 from .artifact_removal import build_run_folder_page
 from .plot_card import CONTROL_MARGIN, plot_page, toolbar_field
 from .row_controls import column_heading, delete_row_button
+from .typography import (
+    BODY_SIZE,
+    HEADING_SIZE,
+    INK,
+    MONOSPACE_FAMILY,
+    MONOSPACE_SCALE,
+    SECONDARY_INK,
+    SEMIBOLD,
+    SMALL_SIZE,
+)
 from ..analysis.io_utils import read_hdf5, recording_site_from_preprocessed_label
 from ..analysis.standard_io import (
     read_tonic_epochs,
@@ -33,7 +44,8 @@ from ..analysis.tonic import (
     validate_tonic_epochs,
 )
 from ..utils.completed_steps import record_step_completion
-from ..visualization.palette import EPOCH_COLORS, REFERENCE_LINE
+from ..utils.utils import relative_output_labels
+from ..visualization.palette import AMBER, EPOCH_COLORS, REFERENCE_LINE
 from ..visualization.preprocessing import build_stacked_traces, make_spans_pipe
 
 pn.extension(notifications=True)
@@ -52,7 +64,8 @@ _INSTRUCTIONS = (
     "**Apply to All Recording Sites** when the injection is systemic.\n\n"
     "Click **Save** to compute and store each window's mean z-score and ΔF/F; the results "
     "appear on the Tonic tab of the visualization. Clearing a site's windows drops it from "
-    "the results."
+    "the results. When every session follows the same protocol, **Save to All Runs** also "
+    "writes each site's windows to the same-named site in every other run on this page."
 )
 
 _NO_WINDOWS_HINT = "_No epoch windows defined — this recording site will not appear in the results._"
@@ -98,6 +111,77 @@ def _saved_epoch_windows(filepath: str, site: str) -> list[tuple[str, float, flo
     if epochs.empty:
         return []
     return [(str(row["label"]), float(row["start"]), float(row["end"])) for _, row in epochs.iterrows()]
+
+
+def validated_epoch_frames(
+    *, site_traces: dict[str, dict[str, np.ndarray]], site_to_epochs: dict[str, list[tuple[str, float, float]]]
+) -> dict[str, pd.DataFrame]:
+    """Check each site's epoch windows against that site's own timespan.
+
+    Parameters
+    ----------
+    site_traces : dict
+        Mapping recording-site name → ``{"x", "y_zscore", "y_dff"}`` arrays, as from
+        :func:`load_site_traces`.
+    site_to_epochs : dict
+        Mapping recording-site name → its ``(label, start, end)`` windows. A site mapped
+        to an empty list is left out of the result.
+
+    Returns
+    -------
+    dict
+        Mapping recording-site name → its windows as a ``label``/``start``/``end`` DataFrame,
+        for every site that has at least one window.
+
+    Raises
+    ------
+    ValueError
+        If any window is unusable for its site's recording.
+    """
+    site_to_frame = {}
+    for site, epochs in site_to_epochs.items():
+        if not epochs:
+            continue
+        frame = pd.DataFrame(epochs, columns=TONIC_EPOCH_COLUMNS)
+        timestamps = site_traces[site]["x"]
+        validate_tonic_epochs(frame, float(timestamps[0]), float(timestamps[-1]))
+        site_to_frame[site] = frame
+    return site_to_frame
+
+
+def write_tonic_results(
+    *,
+    filepath: str,
+    site_traces: dict[str, dict[str, np.ndarray]],
+    sites: list[str],
+    site_to_frame: dict[str, pd.DataFrame],
+) -> None:
+    """Write the epoch windows and their means for the given recording sites of one run folder.
+
+    Parameters
+    ----------
+    filepath : str
+        Session output (run) directory.
+    site_traces : dict
+        Mapping recording-site name → ``{"x", "y_zscore", "y_dff"}`` arrays.
+    sites : list of str
+        Recording sites to update. A site absent from ``site_to_frame`` has its saved
+        windows and means removed; sites not listed are left as they are.
+    site_to_frame : dict
+        Validated windows per site, as from :func:`validated_epoch_frames`.
+    """
+    for site in sites:
+        if site not in site_to_frame:
+            remove_tonic_results(filepath, site)
+    for site, frame in site_to_frame.items():
+        frame.to_csv(Path(filepath) / ("tonic_epochs_" + site + ".csv"), index=False)
+        trace = site_traces[site]
+        write_tonic_to_hdf5(
+            filepath,
+            compute_tonic_means(trace["y_zscore"], trace["y_dff"], trace["x"], frame),
+            site,
+        )
+        logger.info("Saved %s tonic epoch(s) and means for recording site %s in %s.", len(frame), site, filepath)
 
 
 def epoch_color(index: int) -> str:
@@ -161,7 +245,9 @@ class TonicEpochConfig:
 
     Shows the selected site's z-score and dF/F traces with the current epoch windows
     shaded, one editable row per window, and an "apply to all recording sites" button.
-    On save, writes each site's windows and their per-epoch means.
+    On save, writes each site's windows and their per-epoch means. When the page offers
+    more than one run folder, a "save to all runs" button also writes each site's windows
+    to the same-named site in every other run folder.
     """
 
     def __init__(
@@ -169,10 +255,12 @@ class TonicEpochConfig:
         filepath: str,
         site_traces: dict[str, dict[str, np.ndarray]],
         *,
+        run_folders: list[str],
         run_field: pn.viewable.Viewable,
         on_saved: Callable[[], None] | None = None,
     ) -> None:
         self.filepath = filepath
+        self.other_run_folders = [str(folder) for folder in run_folders if str(folder) != str(filepath)]
         self.site_traces = site_traces
         self.on_saved = on_saved
         self.sites = list(site_traces.keys())
@@ -188,16 +276,23 @@ class TonicEpochConfig:
         self.add_row_button = pn.widgets.Button(name="Add Epoch", button_type="default", icon="plus")
         self.apply_to_all_button = pn.widgets.Button(name="Apply to All Recording Sites", button_type="default")
         self.save_button = pn.widgets.Button(name="Save", button_type="primary")
+        self.save_to_all_runs_button = pn.widgets.Button(
+            name="Save to All Runs", button_type="default", visible=bool(self.other_run_folders)
+        )
 
         self.spans_pipe = make_spans_pipe(windows=self.colored_windows_for(self.sites[0]))
         self.plot_pane = pn.pane.HoloViews(self._make_plot(), sizing_mode="stretch_width")
         self.rows_container = pn.Column()
         self._render_rows()
+        # A long project can leave dozens of runs unmatched, so they are listed on the page,
+        # where the list can scroll, and the notification only counts them.
+        self.unmatched_runs_panel = pn.pane.HTML(sizing_mode="stretch_width", visible=False, margin=(12, 5, 5, 5))
 
         self.site_select.param.watch(self._on_site_change, "value")
         self.add_row_button.on_click(lambda event: self.add_epoch_row())
         self.apply_to_all_button.on_click(lambda event: self.apply_epochs_to_all_sites())
         self.save_button.on_click(self._on_save)
+        self.save_to_all_runs_button.on_click(self._on_save_to_all_runs)
 
         self.widget = plot_page(
             note=_INSTRUCTIONS,
@@ -206,7 +301,8 @@ class TonicEpochConfig:
                 self.plot_pane,
                 self.rows_container,
                 pn.Row(self.add_row_button, self.apply_to_all_button),
-                self.save_button,
+                pn.Row(self.save_button, self.save_to_all_runs_button),
+                self.unmatched_runs_panel,
             ],
         )
 
@@ -277,6 +373,9 @@ class TonicEpochConfig:
             if site != self.site_select.value:
                 self.set_epochs(site, epochs)
 
+    def _site_to_epochs(self) -> dict[str, list[tuple[str, float, float]]]:
+        return {site: self.epochs_for(site) for site in self.sites}
+
     def save(self) -> None:
         """Write each site's epoch windows and their means, to match what the page now shows.
 
@@ -284,37 +383,58 @@ class TonicEpochConfig:
         before anything is written, so an invalid window raises up-front without
         leaving a partially-written set of epoch files.
 
-        Averaging the traces over the windows is a read-only reduction over the
-        Step-3 outputs already in memory here, so the means are computed and
-        written alongside the windows rather than on a later preprocessing pass.
-
         A site left with no windows has any previously saved files removed, so clearing
         its rows and saving drops it from the results.
         """
-        to_write = {}
-        for site in self.sites:
-            epochs = self.epochs_for(site)
-            if not epochs:
-                continue
-            complete = pd.DataFrame(epochs, columns=TONIC_EPOCH_COLUMNS)
-            timestamps = self.site_traces[site]["x"]
-            validate_tonic_epochs(complete, float(timestamps[0]), float(timestamps[-1]))
-            to_write[site] = complete
-
-        for site in self.sites:
-            if site not in to_write:
-                remove_tonic_results(self.filepath, site)
-
-        for site, complete in to_write.items():
-            complete.to_csv(Path(self.filepath) / ("tonic_epochs_" + site + ".csv"), index=False)
-            trace = self.site_traces[site]
-            write_tonic_to_hdf5(
-                self.filepath,
-                compute_tonic_means(trace["y_zscore"], trace["y_dff"], trace["x"], complete),
-                site,
-            )
-            logger.info("Saved %s tonic epoch(s) and means for recording site %s.", len(complete), site)
+        site_to_frame = validated_epoch_frames(site_traces=self.site_traces, site_to_epochs=self._site_to_epochs())
+        write_tonic_results(
+            filepath=self.filepath, site_traces=self.site_traces, sites=self.sites, site_to_frame=site_to_frame
+        )
         record_step_completion(folders=[self.filepath], step="tonic_analysis")
+
+    def save_to_all_runs(self) -> list[str]:
+        """Save this run, then write each site's windows to the same-named site in every other run.
+
+        Each other run's recording sites that this run also has take this run's windows,
+        including an empty set, which removes that site's saved results. Its sites this
+        run lacks are left as they are. Every run's windows are validated against that
+        run's own timespans before anything is written.
+
+        Returns
+        -------
+        list of str
+            The other run folders that share no recording site with this run, and so
+            were left unchanged.
+
+        Raises
+        ------
+        ValueError
+            If a window does not fit a recording in any of the runs.
+        """
+        site_to_epochs = self._site_to_epochs()
+        run_plans = [(self.filepath, self.site_traces, self.sites)]
+        unmatched_runs = []
+        for folder in self.other_run_folders:
+            traces = load_site_traces(folder)
+            shared_sites = [site for site in traces if site in site_to_epochs]
+            if not shared_sites:
+                unmatched_runs.append(folder)
+                continue
+            run_plans.append((folder, traces, shared_sites))
+
+        run_to_frames = {}
+        for folder, traces, sites in run_plans:
+            try:
+                run_to_frames[folder] = validated_epoch_frames(
+                    site_traces=traces, site_to_epochs={site: site_to_epochs[site] for site in sites}
+                )
+            except ValueError as error:
+                raise ValueError(f"In run {folder}: {error}") from error
+
+        for folder, traces, sites in run_plans:
+            write_tonic_results(filepath=folder, site_traces=traces, sites=sites, site_to_frame=run_to_frames[folder])
+        record_step_completion(folders=[folder for folder, _, _ in run_plans], step="tonic_analysis")
+        return unmatched_runs
 
     def _remove_row(self, row: TonicEpochRow) -> None:
         self.site_to_rows[self.site_select.value].remove(row)
@@ -350,6 +470,75 @@ class TonicEpochConfig:
         if pn.state.notifications is not None:
             pn.state.notifications.success("Tonic epoch windows saved.", duration=4000)
 
+    def _show_unmatched_runs(self, unmatched_runs: list[str]) -> None:
+        self.unmatched_runs_panel.visible = bool(unmatched_runs)
+        if not unmatched_runs:
+            self.unmatched_runs_panel.object = ""
+            return
+        labels = relative_output_labels([self.filepath] + self.other_run_folders)
+        self.unmatched_runs_panel.object = _unmatched_runs_html(
+            unmatched_runs=[labels[run] for run in unmatched_runs], sites=self.sites
+        )
+        logger.warning(
+            "%s runs share no recording site with %s and were left unchanged: %s",
+            len(unmatched_runs),
+            self.filepath,
+            ", ".join(unmatched_runs),
+        )
+
+    def _on_save_to_all_runs(self, event: object) -> None:
+        try:
+            unmatched_runs = self.save_to_all_runs()
+        except ValueError as error:
+            logger.error(str(error))
+            if pn.state.notifications is not None:
+                pn.state.notifications.error(str(error), duration=0)
+            return
+        if self.on_saved is not None:
+            self.on_saved()
+        self._show_unmatched_runs(unmatched_runs)
+        saved_count = 1 + len(self.other_run_folders) - len(unmatched_runs)
+        if pn.state.notifications is None:
+            return
+        if unmatched_runs:
+            pn.state.notifications.warning(
+                f"Tonic epoch windows saved to {saved_count} runs. "
+                f"{len(unmatched_runs)} runs were left unchanged; they are listed below Save.",
+                duration=8000,
+            )
+        else:
+            pn.state.notifications.success(f"Tonic epoch windows saved to {saved_count} runs.", duration=4000)
+
+
+def _unmatched_runs_html(*, unmatched_runs: list[str], sites: list[str]) -> str:
+    """A boxed note naming the runs Save to All Runs left unchanged, their labels in scrolling columns."""
+    site_chips = "".join(
+        f"<code style='font-family: {MONOSPACE_FAMILY}; font-size: {MONOSPACE_SCALE}; background: #F1F3F5; "
+        f"border-radius: 4px; padding: 1px 6px; margin-left: 4px;'>{html.escape(site)}</code>"
+        for site in sites
+    )
+    run_items = "".join(
+        f"<li style='break-inside: avoid; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; "
+        f"white-space: nowrap;' title='{html.escape(run)}'>{html.escape(run)}</li>"
+        for run in unmatched_runs
+    )
+    return f"""
+<div style="background: white; border: 1px solid #C8CCD0; border-left: 4px solid {AMBER};
+            border-radius: 6px; padding: 12px 16px; color: {INK}; font-size: {BODY_SIZE};">
+  <div style="font-size: {HEADING_SIZE}; font-weight: {SEMIBOLD}; margin-bottom: 4px;">
+    {len(unmatched_runs)} runs left unchanged
+  </div>
+  <div style="color: {SECONDARY_INK}; margin-bottom: 10px;">
+    Recording sites are matched by name, and these runs record none of this run's sites:{site_chips}
+  </div>
+  <ul style="list-style: none; margin: 0; padding: 8px 10px; max-height: 168px; overflow-y: auto;
+             columns: 220px; column-gap: 24px; background: #F8F9FA; border-radius: 4px;
+             font-family: {MONOSPACE_FAMILY}; font-size: {SMALL_SIZE};">
+    {run_items}
+  </ul>
+</div>
+"""
+
 
 def build_tonic_epoch_page(
     *, run_folders: list[str], on_saved: Callable[[], None] | None = None
@@ -372,7 +561,7 @@ def build_tonic_epoch_page(
     return build_run_folder_page(
         run_folders=run_folders,
         build_folder_page=lambda filepath, run_field: TonicEpochConfig(
-            filepath, load_site_traces(filepath), run_field=run_field, on_saved=on_saved
+            filepath, load_site_traces(filepath), run_folders=run_folders, run_field=run_field, on_saved=on_saved
         ).widget,
     )
 
