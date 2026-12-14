@@ -1,3 +1,5 @@
+import re
+
 import holoviews as hv
 import numpy as np
 import pandas as pd
@@ -355,7 +357,7 @@ class TestSaveToAllRuns:
         # [8, 10] fits this run's 0-10 s recording but not the other run's 0-5 s one.
         config.set_epochs("DMS", [("post", 8.0, 10.0)])
 
-        with pytest.raises(ValueError, match=f"In run {short_run_folder}: epoch 'post' window"):
+        with pytest.raises(ValueError, match=re.escape(f"In run {short_run_folder}: epoch 'post' window")):
             config.save_to_all_runs()
 
         assert not (run_folder / "tonic_epochs_DMS.csv").exists()
