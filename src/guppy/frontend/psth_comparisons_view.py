@@ -106,6 +106,26 @@ def folder_comparisons(*, path: str, events: list[str], metrics: list[str]) -> d
     return found
 
 
+def event_recording_site(*, folder: str, event: str) -> str:
+    """Return the recording site an event label names, among those an output folder holds.
+
+    Parameters
+    ----------
+    folder : str
+        A session run folder or a group folder.
+    event : str
+        The event label, carrying its recording site, such as ``reward_left_dms``.
+
+    Returns
+    -------
+    str
+        The longest of the folder's recording sites the label ends with, so a site such as ``left_dms`` is kept
+        whole.
+    """
+    sites = [site for site in recording_sites_for_output_directory(folder) if event.endswith(f"_{site}")]
+    return max(sites, key=len)
+
+
 def group_comparison_results(comparison_folder: str) -> dict[tuple[str, str], str]:
     """Find the results a group comparison folder holds.
 
@@ -119,14 +139,17 @@ def group_comparison_results(comparison_folder: str) -> dict[tuple[str, str], st
     dict
         ``(metric, event)``, the event carrying its recording site, mapped to the result's name.
     """
+    sites = recording_sites_for_output_directory(
+        read_comparison_manifest(comparison_folder=comparison_folder)["group_a"]
+    )
     found = {}
     for path in sorted(Path(comparison_folder).glob(f"{PSTH_SIGNIFICANCE_PREFIX}*.h5")):
         name = path.name[len(PSTH_SIGNIFICANCE_PREFIX) : -len(".h5")]
-        site = name.rsplit("_", 1)[-1]
         for metric in PSTH_METRICS:
-            suffix = f"_{metric}_{site}"
-            if name.endswith(suffix):
-                found[(metric, name[: -len(suffix)])] = name
+            for site in sites:
+                suffix = f"_{metric}_{site}"
+                if name.endswith(suffix):
+                    found[(metric, name[: -len(suffix)])] = name
     return found
 
 
@@ -147,7 +170,7 @@ def unit_traces(*, folder: str, event: str, metric: str) -> tuple[np.ndarray, np
     tuple of np.ndarray
         ``(timestamps, traces)``, ``traces`` of shape ``(num_units, num_timepoints)``.
     """
-    site = event.rsplit("_", 1)[-1]
+    site = event_recording_site(folder=folder, event=event)
     psth = read_Df(folder, event, f"{metric}_{site}")
     traces = np.asarray(psth[psth_sample_columns(psth)], dtype=float).T
     return np.asarray(psth["timestamps"], dtype=float), traces
@@ -491,7 +514,7 @@ class _EventsCard(_FolderCard):
             self._show_message("<i>This folder holds no comparison between events for this metric.</i>")
             return
         result = self._read(self._results()[(self.view.metric, event_a, event_b)])
-        site = event_a.rsplit("_", 1)[-1]
+        site = event_recording_site(folder=self.folder, event=event_a)
         psths = {event: read_Df(self.folder, event, f"{self.view.metric}_{site}") for event in (event_a, event_b)}
         self._show_difference(
             result=result,

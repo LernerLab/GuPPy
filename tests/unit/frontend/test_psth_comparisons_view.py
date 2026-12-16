@@ -147,6 +147,24 @@ class TestGroupComparisonResults:
             ("z_score", "reward_dms"): "reward_dms_z_score_dms"
         }
 
+    def test_finds_a_result_at_a_recording_site_holding_an_underscore(self, make_psth_output_folder):
+        groups = [
+            make_psth_output_folder(
+                f"groups/treatment/{name}_group", events=["reward"], mean=[0.0, 1.0, 2.0], recording_site="left_dms"
+            )
+            for name in ("drug", "saline")
+        ]
+        comparison = groups[0].parent / "drug_vs_saline_comparison"
+        comparison.mkdir()
+        write_comparison_manifest(
+            comparison_folder=str(comparison), group_folder_a=str(groups[0]), group_folder_b=str(groups[1])
+        )
+        write_significance(comparison, "reward_left_dms_z_score_left_dms", significance(n=5, n_b=5, paired=1))
+
+        assert group_comparison_results(str(comparison)) == {
+            ("z_score", "reward_left_dms"): "reward_left_dms_z_score_left_dms"
+        }
+
 
 class TestComparisonFacts:
     def test_a_single_side_has_no_design(self):
@@ -219,6 +237,28 @@ class TestPsthComparisonsView:
         assert unit_traces(view.events_card.traces_pane.object) == {
             "reward_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
             "cue_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
+        }
+
+    def test_the_events_card_draws_a_recording_site_holding_an_underscore(
+        self, make_psth_output_folder, panel_extension
+    ):
+        folder = make_psth_output_folder(
+            "mouse_03/output_1", events=["reward", "cue"], mean=[0.0, 1.0, 2.0], recording_site="left_dms"
+        )
+        write_significance(
+            folder / PSTH_SIGNIFICANCE_DIRNAME,
+            "reward_vs_cue_left_dms_z_score_left_dms",
+            significance(n=2, n_b=2, paired=0),
+        )
+        output_folder = OutputFolder(
+            path=str(folder), label="mouse_03", events=["reward", "cue"], available_metrics=["z_score"]
+        )
+
+        card = PsthComparisonsView(output_folders=[output_folder], comparison_folders=[]).events_card
+
+        assert unit_traces(card.traces_pane.object) == {
+            "reward_left_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
+            "cue_left_dms": [[0.0, 1.0, 2.0], [0.0, 1.0, 2.0]],
         }
 
     def test_an_event_pair_written_without_its_design_reads_as_unpaired(
