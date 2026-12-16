@@ -77,6 +77,34 @@ def record_artifact_provenance(
     logger.info("Artifact provenance updated at %s", destination)
 
 
+def record_grouping(*, destination: str, group_by: list[str], unit_of_analysis: str) -> None:
+    """
+    Update the grouping recorded for one output directory.
+
+    Rewrites only ``group_by`` and ``unit_of_analysis`` in the directory's existing snapshot,
+    leaving every other recorded parameter untouched.
+
+    Parameters
+    ----------
+    destination : str
+        Output directory holding a ``GuPPyParamtersUsed.json`` snapshot.
+    group_by : list of str
+        The columns the run was grouped by.
+    unit_of_analysis : str
+        The unit of analysis the run's groups were averaged into.
+    """
+    parameters_path = Path(destination) / "GuPPyParamtersUsed.json"
+    with parameters_path.open() as parameters_file:
+        parameters = json.load(parameters_file)
+
+    parameters["group_by"] = list(group_by)
+    parameters["unit_of_analysis"] = unit_of_analysis
+
+    with parameters_path.open("w") as parameters_file:
+        json.dump(parameters, parameters_file, indent=4)
+    logger.info("Grouping recorded at %s", destination)
+
+
 def build_analysis_parameters(*, inputParameters: dict[str, object]) -> dict[str, object]:
     """
     Build the analysis-parameter snapshot written to ``GuPPyParamtersUsed.json``.

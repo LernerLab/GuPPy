@@ -342,6 +342,30 @@ def test_group_analysis_step_saves_its_parameters_in_each_member_run(processed_s
         assert (parameters["group_by"], parameters["unit_of_analysis"]) == (["treatment"], "Session")
 
 
+def test_group_analysis_refuses_members_computed_with_different_parameters(copied_sessions):
+    base_dir, selected_folders = copied_sessions
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL)
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    for folder, bin_psth_trials in zip(selected_folders, [0, 2], strict=True):
+        step4(
+            base_dir=base_dir,
+            selected_folders=[folder],
+            selected_runs={folder: ["1"]},
+            bin_psth_trials=bin_psth_trials,
+        )
+    set_session_table_column(
+        base_dir=base_dir, column="treatment", values={folder: "saline" for folder in selected_folders}
+    )
+
+    with pytest.raises(ValueError, match="different values of 'bin_psth_trials'"):
+        group_analysis(
+            base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, group_by=["treatment"]
+        )
+
+
 @pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.parametrize(
     ("subject_column", "subjects", "expected_columns"),

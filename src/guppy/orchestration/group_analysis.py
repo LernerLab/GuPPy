@@ -23,7 +23,7 @@ from .group_comparison import compare_groups, group_pairs
 from .psth_significance import execute_compute_psth_significance
 from .save_parameters import (
     build_analysis_parameters,
-    save_parameters,
+    record_grouping,
     write_analysis_parameters,
 )
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
@@ -583,10 +583,15 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
     validate_group_by_selected(group_by=inputParameters["group_by"])
     groups = define_groups(inputParameters=inputParameters)
     units = selected_run_units(inputParameters=inputParameters)
-    # Snapshot the parameters into each selected run too, as every step does, so selecting
-    # the runs again loads the grouping they were averaged with.
-    save_parameters(inputParameters=inputParameters)
     grouped_run_folders = sorted({run_folder for members in groups.values() for run_folder in members})
+    # Only the grouping is recorded: the rest of each run's snapshot describes how its Step 4
+    # results were computed, which the member-agreement check reads.
+    for run_folder in grouped_run_folders:
+        record_grouping(
+            destination=run_folder,
+            group_by=inputParameters["group_by"],
+            unit_of_analysis=inputParameters["unit_of_analysis"],
+        )
     clear_step_completion(folders=grouped_run_folders, step="group_analysis")
     for group_folder, member_run_folders in groups.items():
         save_group_definition(
