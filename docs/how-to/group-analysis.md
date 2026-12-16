@@ -71,6 +71,10 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
 :width: 100%
 ```
 
+For more information on why each mouse should count once, see
+[Pseudoreplication](../explanation/pseudoreplication.md). For more information on when two groups are
+compared paired, see [PSTH significance](../explanation/psth_significance.md#comparing-two-groups).
+
 ## Run Group Analysis
 
 10. Click **Group Analysis** in the sidebar.
@@ -78,7 +82,8 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
 Group Analysis writes each group to `groups/<column>/<value>_group/` in the output root folder, and
 the comparison of each pair of groups beside them. This experiment gets
 `groups/treatment/drug_group/`, `groups/treatment/saline_group/`, and
-`groups/treatment/drug_vs_saline_comparison/`.
+`groups/treatment/drug_vs_saline_comparison/`. For more information on what each folder holds, see
+[Output data model](../reference/outputs.md#group-analysis-group-directories).
 
 ## Compare the groups
 
@@ -114,15 +119,3 @@ To compare two analyses of the same sessions, such as two parameter sets, choose
 **Group By**. Group Analysis then makes one group for each run name selected in the **Output Folder
 Selection** card, written to `groups/run name/<run name>_group/`. Grouping by any other column takes
 one run from each session, so select only one run per session for it.
-
-## Re-running
-
-Group Analysis rebuilds each group from the current selection and the sessions' current results
-every time it runs. After re-analyzing a session, changing which sessions are selected, changing a
-value in the table, or changing **Group By** or **Unit of Analysis**, click **Group Analysis** again.
-
-Each group folder holds the same kinds of results as a run folder, plus `group_members.json`, which
-lists the run folders the group averaged. See
-[Output data model](../reference/outputs.md#group-analysis-group-directories) for the file layout,
-[Pseudoreplication](../explanation/pseudoreplication.md) for why each mouse should count once, and
-[PSTH significance](../explanation/psth_significance.md#comparing-two-groups) for when a comparison is paired.
