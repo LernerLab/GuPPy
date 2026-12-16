@@ -74,11 +74,11 @@ them all.
    one session selected, read it from the session table (step 2).
 
    ```{image} ../_static/images/input_metadata.png
-   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Sessions section with All sessions picked, and the Core NWB Metadata card with its Session, Experimenter and Subject sections, where each field has a link button and Session Start Time, Subject ID and Sex are read from the start_time, subject and sex columns
+   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Session dropdown with All sessions picked, and the Core NWB Metadata card with its Session, Experimenter and Subject sections, where each field has a link button and Session Start Time, Subject ID and Sex are read from the start_time, subject and sex columns
    :width: 100%
    ```
 
-2. Give each session what is its own. The **Sessions** section at the top of
+2. Give each session what is its own. The **Session** dropdown at the top of
    the page, shown when more than one session is selected, picks whose values
    the form shows. With **All sessions** picked, what you enter applies to every
    session. Pick one session to change a value for it alone: the changed field

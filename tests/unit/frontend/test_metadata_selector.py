@@ -315,6 +315,16 @@ class TestMetadataSelector:
         assert category_section.styles["background"] == "White"
         assert category_section.styles["border"] == "1px solid #C8CCD0"
 
+    def test_a_range_is_one_field_wide_under_one_label(self, selector):
+        selector._add_device("photodetector_model", {"name": "pmodel", "wavelength_range_in_nm": [400.0, 700.0]})
+        (record,) = selector.device_entry_records["photodetector_model"]
+        (range_row,) = [widget for spec, widget in record["fields"] if spec.is_list]
+        low, high = range_row._field_pair
+
+        assert (low.name, low.value, high.name, high.value) == ("Wavelength Range (nm)", 400.0, "\u00a0", 700.0)
+        # Two 144px boxes and the 12px dash between them span one 300px field.
+        assert (low.width, high.width) == (144, 144)
+
     def test_each_device_is_a_flat_card_with_a_darker_border_and_a_semibold_title(self, selector):
         selector._add_device("optical_fiber", {"name": "fiber"})
         (record,) = selector.device_entry_records["optical_fiber"]
@@ -419,14 +429,14 @@ class TestColumnLinks:
             "date_of_birth",
         ]
 
-    def test_the_menu_offers_each_column_and_unlinking_a_linked_field(self, selector):
+    def test_the_menu_offers_each_column_checks_the_linked_one_and_offers_unlinking(self, selector):
         assert selector.link_menus["lab"].items == [
             ("Read from column 'animal'", "animal"),
             ("Read from column 'sex'", "sex"),
         ]
         assert selector.link_menus["sex"].items == [
             ("Read from column 'animal'", "animal"),
-            ("Read from column 'sex'", "sex"),
+            ("\u2713 Read from column 'sex'", "sex"),
             None,
             ("Enter one value for every session", "__no_column__"),
         ]
@@ -455,7 +465,7 @@ class TestColumnLinks:
 
         assert selector.link_menus["subject_id"].items[:2] == [
             ("Read from column 'animal'", "animal"),
-            ("Read from column 'mouse'", "mouse"),
+            ("\u2713 Read from column 'mouse'", "mouse"),
         ]
 
     def test_without_columns_no_field_offers_a_link(self, panel_extension):

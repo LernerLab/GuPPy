@@ -21,6 +21,7 @@ from panel.io import hold
 
 from . import nwb_form_style as style
 from .input_parameters import CARD_STYLES, SECTION_STYLES
+from .plot_card import CONTROL_MARGIN, range_separator, run_folder_width, toolbar_field
 from .row_controls import delete_row_button
 from .typography import title_case
 from ..utils.nwb_metadata import (
@@ -70,14 +71,23 @@ _BIOLOGY_CATEGORIES = {"virus", "virus_injection", "indicator"}
 
 # Every single-value field shares one width, so a group of them wraps into even columns.
 _FIELD_WIDTH = 300
+# A (min, max) pair: two boxes and the dash between them, together as wide as one field.
+_RANGE_BOX_WIDTH = (_FIELD_WIDTH - 12) // 2
 
 # The session picker's value for the values every session shares.
 ALL_SESSIONS = "__all_sessions__"
+# Marks a session in the picker that has values of its own.
+_OWN_VALUES_MARK = "  (own values)"
+# Marks the column a field is read from in its link menu.
+_LINKED_MARK = "\u2713 "
 # The link menu's item for a field entered once for every session.
 _NO_COLUMN = "__no_column__"
 _COLUMN_SECTION = {key: section for section, keys in COLUMN_KEYS.items() for key in keys}
-# The link menu opens as wide as its items, not as narrow as its icon button.
-_LINK_MENU_STYLESHEET = ".bk-Menu { width: max-content !important; white-space: nowrap; }"
+# The link menu opens as wide as its items, not as narrow as its icon button, and leftward from the
+# button's right edge, so a button at the right of the page keeps its menu on screen.
+_LINK_MENU_STYLESHEET = (
+    ".bk-Menu { width: max-content !important; white-space: nowrap; left: auto !important; right: 0 !important; }"
+)
 # A field holding one session's own value, set apart from the shared values around it.
 _OVERRIDDEN_STYLESHEET = f"""
 :host input, :host select, :host textarea {{
@@ -241,7 +251,9 @@ class MetadataSelector:
         self.widget = pn.Column(
             pn.pane.Markdown("## NWB Metadata", sizing_mode="stretch_width"),
             style.intro_note(
-                "Provide the metadata needed to export the selected sessions to NWB. Define each piece of "
+                "Provide the metadata needed to export the selected sessions to NWB. With more than one "
+                "session selected, pick <strong>All sessions</strong> to enter what they share, or one session "
+                "to change a value for it alone. Define each piece of "
                 "hardware and biology once under <strong>Optical Hardware</strong> and <strong>Biological "
                 "Reagents</strong>, link them to each channel under <strong>Fiber Photometry Channels</strong>, "
                 "then <strong>Build &amp; Preview YAML</strong> and <strong>Save</strong>. The channels themselves "
@@ -265,9 +277,14 @@ class MetadataSelector:
     # ------------------------------------------------------------------------------------------------------------------
     # Session picker
     # ------------------------------------------------------------------------------------------------------------------
-    def _build_session_picker(self) -> pn.WidgetBox:
+    def _build_session_picker(self) -> pn.FlexBox:
+        options = self._picker_options()
         self.session_picker = pn.widgets.Select(
-            name="Editing", options=self._picker_options(), value=ALL_SESSIONS, width=2 * _FIELD_WIDTH
+            options=options,
+            value=ALL_SESSIONS,
+            # Wide enough for the longest label, own-values mark included.
+            width=run_folder_width(labels=[f"{label}{_OWN_VALUES_MARK}" for label in options]),
+            margin=CONTROL_MARGIN,
         )
         self.session_picker.param.watch(self._on_pick_session, "value")
         self.hardware_reset = pn.widgets.Button(
@@ -285,24 +302,28 @@ class MetadataSelector:
             margin=(5, 10),
             visible=False,
         )
-        section = style.section_box(
-            "Sessions",
-            self.session_picker,
-            note=(
-                "Values entered for all sessions apply to every session. Pick one session to change a value "
-                "for it alone; fields it changes are outlined and can be reset."
-            ),
+        # The page's toolbar, as on the other per-session pages: kept in view while scrolling, so
+        # the long form always says whose values it shows.
+        return pn.FlexBox(
+            toolbar_field("Session", self.session_picker),
+            sizing_mode="stretch_width",
+            styles={
+                "border-bottom": f"1px solid {style.RULE_COLOR}",
+                "padding": "8px 0 12px 0",
+                "position": "sticky",
+                "top": "0",
+                "z-index": "10",
+                "background": "white",
+            },
+            margin=(4, 10, 8, 10),
+            visible=len(self.session_channels) > 1,
         )
-        # Kept in view while scrolling, so the long form always says whose values it shows.
-        section.styles = {**section.styles, "position": "sticky", "top": "0", "z-index": "10"}
-        section.visible = len(self.session_channels) > 1
-        return section
 
     def _picker_options(self) -> dict[str, str]:
         own_values = session_overrides(self.metadata)
         options = {"All sessions": ALL_SESSIONS}
         for key in self.session_channels:
-            options[f"{key}  (own values)" if key in own_values else key] = key
+            options[f"{key}{_OWN_VALUES_MARK}" if key in own_values else key] = key
         return options
 
     def _on_pick_session(self, event: object) -> None:
@@ -474,9 +495,9 @@ class MetadataSelector:
             column = self.column_links.get(key)
             columns = list(dict.fromkeys([*self.session_table_columns, *([column] if column else [])]))
             menu = self.link_menus[key]
-            menu.items = [(f"Read from column '{name}'", name) for name in columns] + (
-                [None, ("Enter one value for every session", _NO_COLUMN)] if column else []
-            )
+            menu.items = [
+                (f"{_LINKED_MARK if name == column else ''}Read from column '{name}'", name) for name in columns
+            ] + ([None, ("Enter one value for every session", _NO_COLUMN)] if column else [])
             menu.visible = bool(columns)
             menu.button_type = "primary" if column else "light"
             widget.name = f"{self.base_labels[key]} (column '{column}')" if column else self.base_labels[key]
@@ -814,20 +835,28 @@ class MetadataSelector:
                 stylesheets=_sheets(spec.required),
             )
         if spec.is_list:
-            # Spec shape [2] is a numeric (min, max) pair: enforce float entry with FloatInput.
+            # Spec shape [2] is a numeric (min, max) pair: enforce float entry with FloatInput. The two
+            # boxes share one label and fill one field's width, so the pair keeps the column grid.
             low = pn.widgets.FloatInput(
-                name=f"{label} [min]",
+                name=label,
                 value=_as_float(value, 0),
-                width=160,
+                placeholder="min",
+                description=spec.doc,
+                width=_RANGE_BOX_WIDTH,
+                margin=(5, 0, 5, 10),
                 stylesheets=_sheets(spec.required),
             )
             high = pn.widgets.FloatInput(
-                name=f"{label} [max]",
+                name="\u00a0",
                 value=_as_float(value, 1),
-                width=160,
-                stylesheets=_sheets(spec.required),
+                placeholder="max",
+                width=_RANGE_BOX_WIDTH,
+                margin=(5, 10, 5, 0),
             )
-            row = pn.Row(low, high)
+            # Level with the boxes, not centered on the label and box together.
+            separator = range_separator()
+            separator.param.update(align="end", margin=(0, 2, 12, 2))
+            row = pn.Row(low, separator, high, margin=0)
             row._field_pair = (low, high)  # noqa: SLF001
             return row
         if spec.dtype == "float":

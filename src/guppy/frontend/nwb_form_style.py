@@ -20,6 +20,8 @@ from ..visualization.palette import CONTROL, SIGNAL
 
 # Bootstrap's danger red, which the rest of the app's alerts use.
 REQUIRED_RED = "#DC3545"
+# The thin rule under a page's toolbar.
+RULE_COLOR = "#E9ECEF"
 # The logo's blue, marking a field that holds one session's own value.
 OVERRIDE_ACCENT = "#1F7FC4"
 
