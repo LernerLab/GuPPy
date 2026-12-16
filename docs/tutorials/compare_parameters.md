@@ -136,9 +136,9 @@ Selecting two runs whose saved parameters differ shows the notification "Selecte
 runs have different saved parameters; the form was left unchanged." That is expected here:
 each run's parameters are already saved in its outputs, and Step 5 only reads them.
 
-Each run is listed by its run folder. Open the **Across Runs** tab to see both runs' mean z-score
-PSTH of the same event on one plot, and the trade-off is there to see: the wider window gives a
-smoother curve, at the cost of a lower peak amplitude and coarser timing.
+Each run is listed by its run folder. Switch between the two on the **PSTH** tab with the same
+event shown, and the trade-off is there to see: the wider window gives a smoother curve, at the
+cost of a lower peak amplitude and coarser timing.
 
 To keep a figure, use the **Save As…** button in the **Save Plot** field above each plot; the file arrives through your
 browser's downloads.
