@@ -191,47 +191,36 @@ def average_psth_for_group(
             index=row_indices,
         )
 
-    # read cross-correlation files and combine them. Save the final output to an average folder
-    type = []
-    for i in range(len(member_run_folders)):
-        _, session_types = getCorrCombinations(member_run_folders[i], inputParameters)
-        type.append(session_types)
-
-    type = np.unique(np.array(type))
-    for i in range(len(type)):
-        corr = []
-        columns = []
-        df = None
-        for j in range(len(member_run_folders)):
-            corr_info, _ = getCorrCombinations(member_run_folders[j], inputParameters)
+    # Each member's cross-correlations, collected separately for every correlated pair of
+    # recording sites so that each pair is averaged into a file of its own.
+    correlations_by_name = {}
+    for member_run_folder in member_run_folders:
+        corr_info, session_types = getCorrCombinations(member_run_folder, inputParameters)
+        correlation_folder = Path(member_run_folder) / "cross_correlation_output"
+        for correlation_type in session_types:
             for k in range(1, len(corr_info)):
-                correlation_folder = Path(member_run_folders[j]) / "cross_correlation_output"
-                name = type[i] + "_" + corr_info[k - 1] + "_" + corr_info[k]
+                name = correlation_type + "_" + corr_info[k - 1] + "_" + corr_info[k]
                 if not (correlation_folder / ("corr_" + event + "_" + name + ".h5")).exists():
                     continue
-                else:
-                    df = read_Df(correlation_folder, "corr_" + event, name)
-                    corr.append(df["mean"])
-                    columns.append(member_labels[str(member_run_folders[j])])
+                correlations_by_name.setdefault(name, []).append(
+                    (member_labels[str(member_run_folder)], read_Df(correlation_folder, "corr_" + event, name))
+                )
 
-        if not isinstance(df, pd.DataFrame):
-            break
-
+    for name, correlations in sorted(correlations_by_name.items()):
+        columns = [label for label, _ in correlations]
         units = average_by_unit(
-            member_values=pd.DataFrame(np.array(corr).T, columns=columns),
+            member_values=pd.DataFrame(np.array([df["mean"] for _, df in correlations]).T, columns=columns),
             member_units={label: units_by_label[label] for label in columns},
         )
-        columns = list(units.columns)
         corr = units.to_numpy().T
-        timestamps = np.array(df["timestamps"]).reshape(1, -1)
+        timestamps = np.array(correlations[-1][1]["timestamps"]).reshape(1, -1)
         corr = np.concatenate((corr, timestamps), axis=0)
-        columns.append("timestamps")
         create_Df_for_psth(
             make_dir_for_cross_correlation(run_folder),
             "corr_" + event,
-            type[i] + "_" + corr_info[k - 1] + "_" + corr_info[k],
+            name,
             corr,
-            columns=columns,
+            columns=list(units.columns) + ["timestamps"],
         )
 
     logger.info("Group of data averaged.")
