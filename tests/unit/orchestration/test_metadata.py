@@ -32,7 +32,6 @@ from guppy.utils.nwb_metadata import (
     build_metadata_dict,
     dump_yaml,
     load_yaml,
-    loads_yaml,
 )
 from guppy.utils.session_table import write_session_table
 
@@ -143,25 +142,13 @@ class TestBuildMetadataTemplate:
         build_metadata_template(sessions=[session], input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
         return captured[0]
 
-    def test_build_config_complete_metadata_clears_alerts(self, selector):
-        selector.set_from_metadata(_complete_metadata())
-
-        selector.build_config.clicks += 1
-
-        assert loads_yaml(selector.code_editor.value) == _complete_metadata()
-        assert "No alerts" in selector.alert.object
-
-    def test_build_config_incomplete_metadata_lists_missing(self, selector):
-        selector.build_config.clicks += 1
-
-        assert "Missing required metadata for NWB export" in selector.alert.object
-
-    def test_build_config_value_error_sets_alert(self, selector):
+    def test_save_value_error_sets_alert_and_does_not_write(self, selector, session):
         selector.session_start_time.value = "not a time"
 
-        selector.build_config.clicks += 1
+        selector.save.clicks += 1
 
         assert "Invalid isoformat string: 'not a time'" in selector.alert.object
+        assert not (Path(session.run_folder) / "nwb_metadata.yaml").exists()
 
     def test_save_writes_the_metadata_to_the_run_folder(self, selector, session, tmp_path):
         selector.set_from_metadata(_complete_metadata())
@@ -323,7 +310,6 @@ class TestValuesFromTheSessionTable:
         selector.set_from_metadata(_complete_metadata())
         selector.link_menus["subject_id"].clicked = "animal"
 
-        selector.build_config.clicks += 1
         selector.save.clicks += 1
 
         assert json.loads((tmp_path / "guppy_metadata_columns.json").read_text()) == {
@@ -370,7 +356,6 @@ class TestValuesFromTheSessionTable:
         selector.session_picker.value = "mouse2/day1"
         selector.strain.value = "C57BL/6J"
 
-        selector.build_config.clicks += 1
         selector.save.clicks += 1
 
         first, second = (load_yaml(Path(session.run_folder) / "nwb_metadata.yaml") for session in sessions)

@@ -122,13 +122,12 @@ them all.
    :width: 100%
    ```
 
-6. Click **Build & Preview YAML**, then **Save Metadata**. Every selected
-   session is checked on the values it will be exported with. The alert pane
-   above the buttons turns red and names every missing field; a problem that
-   only some sessions have is followed by the sessions it affects, such as an
-   empty `sex` cell. **Save Metadata**
-   refuses until it is clean. On success each run folder gets its own
-   `nwb_metadata.yaml` and the paths appear below the buttons.
+6. Click **Save Metadata**. Every selected session is checked on the values it
+   will be exported with. The alert pane above the button turns red and names
+   every missing field; a problem that only some sessions have is followed by
+   the sessions it affects, such as an empty `sex` cell. Nothing is saved until
+   it is clean. On success each run folder gets its own `nwb_metadata.yaml` and
+   the paths appear below the button.
 
 ## The saved metadata
 
@@ -156,8 +155,8 @@ sessions, and any other value as that session's own. To start from metadata
 saved elsewhere, use the strip at the top of the page to load any
 `nwb_metadata.yaml` on disk; its values fill in the form for all sessions.
 
-The **Saved YAML** card at the bottom of the page previews the file Save writes
-for the session picked in the Session dropdown.
+A file edited by hand is overwritten the next time the metadata is saved from
+the form.
 
 ## Step 7: Export to NWB
 

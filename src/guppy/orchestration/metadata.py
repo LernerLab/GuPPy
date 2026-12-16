@@ -357,18 +357,8 @@ def build_metadata_template(
             output_root_folder=output_root_folder,
         )
 
-    def build_config(event: object = None) -> None:
-        selector.refresh_link_options()
-        try:
-            built = selector.get_metadata()
-            selector.show_preview()
-            errors = _errors(built)
-        except ValueError as exception:
-            selector.set_alert_message(f"####Alert !! \n {exception}", is_error=True)
-            return
-        selector.set_alert_message(_format_errors(errors) if errors else "#### No alerts !!", is_error=bool(errors))
-
     def save(event: object = None) -> None:
+        selector.refresh_link_options()
         try:
             metadata = selector.get_metadata()
             errors = _errors(metadata)
@@ -403,12 +393,11 @@ def build_metadata_template(
         )
         record_step_completion(folders=[session.run_folder for session in sessions], step="input_metadata")
         selector.set_path(paths[0] if len(paths) == 1 else f"{len(paths)} files, one per run folder: {paths[0]}, ...")
-        selector.show_preview()
         selector.set_alert_message("#### No alerts !!", is_error=False)
         if on_saved is not None:
             on_saved()
 
-    selector.attach_callbacks({"build_config": build_config, "save": save})
+    selector.attach_callbacks({"save": save})
     template.main.append(selector.widget)
     return template
 

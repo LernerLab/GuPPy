@@ -5,8 +5,7 @@ annotates each channel with wavelengths and device links (dropdowns), and define
 device library once. With several sessions, the form edits either the values every session shares
 or the values of one session alone, and each single-value field can be read from a column of the
 project's session table. Field labels, required markers, and help text come from the
-installed ndx specs via :func:`guppy.utils.nwb_metadata.field_specs`. A read-only YAML
-``CodeEditor`` previews the NeuroConv-ready file saved for the picked session.
+installed ndx specs via :func:`guppy.utils.nwb_metadata.field_specs`.
 
 The visual design ("Clean clinical" register) lives in
 :mod:`guppy.frontend.nwb_form_style`: tokens, per-widget shadow-root stylesheets,
@@ -35,12 +34,10 @@ from ..utils.nwb_metadata import (
     FieldSpec,
     apply_session_values,
     build_metadata_dict,
-    dumps_yaml,
     field_specs,
     hardware_sections,
     loads_yaml,
     parse_metadata_dict,
-    session_file,
     session_overrides,
     session_overrides_from,
     session_table_column_mapping,
@@ -231,10 +228,6 @@ class MetadataSelector:
         library_section = self._build_device_library(devices)
         channel_card = self._build_channel_table(channel_rows)
 
-        self.code_editor = pn.widgets.CodeEditor(
-            value="", theme="tomorrow", language="yaml", height=400, sizing_mode="stretch_width", readonly=True
-        )
-        self.preview_note = style.help_note("")
         self.load_existing = pn.widgets.FileInput(accept=".yaml,.yml", width=320)
         self.load_existing.param.watch(self._on_file_upload, "value")
         load_strip = pn.Row(
@@ -254,10 +247,6 @@ class MetadataSelector:
             },
             margin=(5, 10),
         )
-        self.build_config = pn.widgets.Button(
-            name="Build & Preview YAML",
-            sizing_mode="stretch_width",
-        )
         self.save = pn.widgets.Button(
             name="Save Metadata",
             button_type="primary",
@@ -269,17 +258,9 @@ class MetadataSelector:
             sizing_mode="stretch_width",
         )
 
-        advanced_card = pn.Card(
-            self.preview_note,
-            self.code_editor,
-            title="Saved YAML",
-            collapsed=True,
-            sizing_mode="stretch_width",
-            styles=CARD_STYLES,
-        )
         action_footer = pn.Column(
             self.alert,
-            pn.Row(self.build_config, self.save, sizing_mode="stretch_width"),
+            self.save,
             self.path,
             sizing_mode="stretch_width",
             styles={**SECTION_STYLES, "padding-top": "8px", "padding-left": "12px", "padding-right": "12px"},
@@ -294,8 +275,9 @@ class MetadataSelector:
                 "to change a value for it alone. Define each piece of "
                 "hardware and biology once under <strong>Optical Hardware</strong> and <strong>Biological "
                 "Reagents</strong>, link them to each channel under <strong>Fiber Photometry Channels</strong>, "
-                "then <strong>Build &amp; Preview YAML</strong> and <strong>Save</strong>. The channels themselves "
-                "are fixed by your <code>storesList.csv</code> files."
+                "then <strong>Save Metadata</strong>, which writes each run folder its own "
+                "<code>nwb_metadata.yaml</code>. The channels themselves are fixed by your "
+                "<code>storesList.csv</code> files."
             ),
             load_strip,
             picker_section,
@@ -303,14 +285,12 @@ class MetadataSelector:
             self.hardware_notice,
             library_section,
             channel_card,
-            advanced_card,
             action_footer,
             sizing_mode="stretch_width",
             styles={"padding": "0 0 40px 0"},
         )
 
         self._show_view()
-        self.show_preview()
 
     # ------------------------------------------------------------------------------------------------------------------
     # Session picker
@@ -388,7 +368,7 @@ class MetadataSelector:
         return metadata
 
     def _session_values(self, session: str) -> dict[str, str]:
-        # A column missing from the session's row reads as empty here; Build and Save report it.
+        # A column missing from the session's row reads as empty here; Save reports it.
         row = self.session_rows.get(session, {})
         return {column: row.get(column, "") for column in self.column_links.values()}
 
@@ -474,8 +454,6 @@ class MetadataSelector:
         self._loading = False
         self._show_links()
         self._show_overrides()
-        if hasattr(self, "code_editor"):
-            self.show_preview()
 
     # ------------------------------------------------------------------------------------------------------------------
     # Column links and one session's own values, per field
@@ -1031,7 +1009,7 @@ class MetadataSelector:
         Required links carry no empty option (defaulting to the first available
         device) so a channel/instance can never be silently left unlinked; if no
         device of that category exists yet, the only option is empty and the
-        Build/Save validation reports it as missing.
+        Save validation reports it as missing.
         """
         names_by_category = {
             key: [name for name in (self._entry_name(record) for record in records) if name]
@@ -1172,32 +1150,8 @@ class MetadataSelector:
                     widget.value = saved.get(name) or ""
 
     # ------------------------------------------------------------------------------------------------------------------
-    # YAML editor + callbacks
+    # Callbacks
     # ------------------------------------------------------------------------------------------------------------------
-    def show_preview(self) -> None:
-        """Show the NeuroConv-ready YAML that Save writes for the picked session, or for the first one."""
-        self._commit_view()
-        session = self.view if self.view != ALL_SESSIONS else next(iter(self.session_channels), None)
-        if session is None:
-            self.preview_note.object = self._preview_text("The file Save writes in the run folder.")
-            self.code_editor.value = dumps_yaml(self._shared_metadata())
-            return
-        self.preview_note.object = self._preview_text(
-            f"The file Save writes in the run folder of <strong>{session}</strong>, ready for NeuroConv."
-            + (" Pick another session to see its file." if self.view == ALL_SESSIONS else "")
-        )
-        self.code_editor.value = dumps_yaml(
-            session_file(
-                metadata=self.metadata,
-                session=session,
-                channels=self.session_channels[session],
-                session_values=self._session_values(session),
-            )
-        )
-
-    def _preview_text(self, text: str) -> str:
-        # The note's own markup, kept from help_note, around new text.
-        return style.help_note(text).object
 
     def set_alert_message(self, message: str, *, is_error: bool) -> None:
         """Set the alert text, colored red when it reports a problem and green otherwise."""

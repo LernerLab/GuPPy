@@ -67,9 +67,8 @@ def test_fixed_channel_rows_visible(page, metadata_server_url):
 
 
 @pytest.mark.ui
-def test_buttons_and_device_library_visible(page, metadata_server_url):
+def test_save_button_and_device_library_visible(page, metadata_server_url):
     page.goto(metadata_server_url)
-    expect(page.get_by_role("button", name="Build & Preview YAML")).to_be_visible()
     expect(page.get_by_role("button", name="Save Metadata")).to_be_visible()
     # The arbitrary-YAML loader is a file input introduced by a labelled utility strip.
     expect(page.get_by_text("Start from metadata saved elsewhere").first).to_be_visible()
