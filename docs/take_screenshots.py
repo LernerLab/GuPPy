@@ -71,6 +71,7 @@ from guppy.utils.nwb_metadata import (
     load_yaml,
     parse_metadata_dict,
 )
+from guppy.utils.session_table import SESSION_UNIT
 from guppy.utils.utils import parse_run_name
 
 if TYPE_CHECKING:
@@ -627,7 +628,10 @@ def _write_group_experiment(*, input_root: Path) -> dict[str, dict[str, str]]:
 
 
 def _group_experiment(tmp_path: Path) -> tuple[str, list[str]]:
-    """Run the drug-versus-saline experiment through Steps 1-4 and Group Analysis by treatment, once per script run.
+    """Run the drug-versus-saline experiment through Steps 1-4 and Group Analysis, once per script run.
+
+    Group Analysis groups by treatment with the subject as the unit of analysis, and computes PSTH significance so
+    the drug and saline groups get a comparison.
 
     Returns
     -------
@@ -649,18 +653,27 @@ def _group_experiment(tmp_path: Path) -> tuple[str, list[str]]:
     step4(**common_kwargs, selected_runs=selected_runs)
     for column, values in facts.items():
         set_session_table_column(base_dir=str(input_root), column=column, values=values)
-    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
+    group_analysis(
+        **common_kwargs,
+        selected_runs=selected_runs,
+        group_by=["treatment"],
+        unit_of_analysis="subject",
+        compute_psth_significance=True,
+    )
     return str(input_root), sessions
 
 
 def _group_labeling_template(*, input_root: str, sessions: list[str]) -> BasicTemplate:
-    """The Label Groups page over the experiment's sessions, grouping by treatment."""
+    """The Label Groups page over the experiment's sessions, grouping by treatment with the subject as the unit."""
     return GroupLabelingPage(
         input_root_folder=input_root,
         output_root_folder=default_output_root_folder(base_dir=input_root),
         session_folders=sessions,
         selected_runs={session: ["1"] for session in sessions},
         group_by=pn.widgets.MultiChoice(name="Group By", options=[], value=["treatment"]),
+        unit_of_analysis=pn.widgets.Select(
+            name="Unit of Analysis", options=[SESSION_UNIT, "subject"], value="subject"
+        ),
     ).build_template()
 
 
@@ -722,6 +735,43 @@ def screenshot_group_missing_value(page: Page, tmp_path: Path) -> None:
     pn.state.kill_all_servers()
 
 
+def screenshot_group_significance_testing(page: Page, tmp_path: Path) -> None:
+    """How-to: the Home tab's Significance Testing section, grouping by treatment with the subject as the unit."""
+    input_root, _ = _group_experiment(tmp_path)
+    template = build_homepage(
+        input_root_folder=input_root, output_root_folder=default_output_root_folder(base_dir=input_root)
+    )
+    template._widgets["group_by"].value = ["treatment"]
+    template._widgets["unit_of_analysis"].value = "subject"
+    template._hooks["getInputParameters"].__self__.computePsthSignificance.value = True
+    url = _serve(template)
+
+    # Tall enough that the Parameter Selection card lays out down to Significance Testing without scrolling.
+    page.set_viewport_size({"width": WIDE_VIEWPORT["width"], "height": 4500})
+    page.goto(url)
+    page.get_by_text("Parameter Selection").first.click()
+    heading = page.get_by_text("Significance Testing", exact=True).first
+    heading.wait_for()
+    page.wait_for_timeout(1500)
+    heading_box = heading.bounding_box()
+    button_box = page.get_by_text("+ Add Comparison").first.bounding_box()
+    left = heading_box["x"] - 24
+    top = heading_box["y"] - 18
+    page.screenshot(
+        path=OUTPUT_DIR / "group_significance_testing.png",
+        clip={
+            "x": left,
+            "y": top,
+            "width": WIDE_VIEWPORT["width"] - left,
+            "height": button_box["y"] + button_box["height"] + 24 - top,
+        },
+    )
+    print("Saved group_significance_testing.png")
+
+    page.set_viewport_size(VIEWPORT)
+    pn.state.kill_all_servers()
+
+
 def _group_visualization_url(tmp_path: Path) -> str:
     """Serve the Visualization page over the experiment's drug and saline groups, as Step 5 opens it for them."""
     input_root, _ = _group_experiment(tmp_path)
@@ -738,7 +788,14 @@ def _group_visualization_url(tmp_path: Path) -> str:
 
     def build_template() -> BasicTemplate:
         template = pn.template.BootstrapTemplate(title="GuPPy — Visualization")
-        template.main.append(VisualizationPage(output_folders=output_folders, x_min=-10.0, x_max=20.0).layout)
+        template.main.append(
+            VisualizationPage(
+                output_folders=output_folders,
+                x_min=-10.0,
+                x_max=20.0,
+                comparison_folders=[str(groups_folder / "drug_vs_saline_comparison")],
+            ).layout
+        )
         return template
 
     port = scanPortsAndFind()
@@ -747,25 +804,32 @@ def _group_visualization_url(tmp_path: Path) -> str:
     return f"http://localhost:{port}"
 
 
-def screenshot_group_across_runs(page: Page, tmp_path: Path) -> None:
-    """How-to: the Across Runs tab overlaying the drug and saline group means."""
+def screenshot_group_comparison(page: Page, tmp_path: Path) -> None:
+    """How-to: the PSTH Comparisons tab's Group A vs Group B card, comparing the drug and saline groups."""
     url = _group_visualization_url(tmp_path)
 
-    page.set_viewport_size(WIDE_VIEWPORT)
+    # Tall enough that the card's three plots lay out without scrolling.
+    page.set_viewport_size({"width": WIDE_VIEWPORT["width"], "height": 3000})
     page.goto(url)
-    page.get_by_text("Across Runs").first.wait_for()
-    page.get_by_text("Across Runs").first.click()
-    page.wait_for_timeout(3000)
-    plot = page.locator("canvas").last
-    plot.wait_for(timeout=15000)
-    box = plot.bounding_box()
-    header = page.locator("#header").bounding_box()
-    top = header["y"] + header["height"]
+    page.get_by_text("PSTH Comparisons").first.wait_for()
+    page.get_by_text("PSTH Comparisons").first.click()
+    title = page.get_by_text("Group A vs Group B", exact=True).first
+    title.wait_for()
+    page.wait_for_timeout(4000)
+    title_box = title.bounding_box()
+    # The card's plots are the canvases below its title; the last of them ends the card.
+    canvas_bottoms = [
+        box["y"] + box["height"]
+        for box in (canvas.bounding_box() for canvas in page.locator("canvas").all())
+        if box is not None and box["y"] > title_box["y"]
+    ]
+    left = title_box["x"] - 40
+    top = title_box["y"] - 14
     page.screenshot(
-        path=OUTPUT_DIR / "group_across_runs.png",
-        clip={"x": 0, "y": top, "width": WIDE_VIEWPORT["width"], "height": box["y"] + box["height"] + 70 - top},
+        path=OUTPUT_DIR / "group_comparison.png",
+        clip={"x": left, "y": top, "width": WIDE_VIEWPORT["width"] - left, "height": max(canvas_bottoms) + 30 - top},
     )
-    print("Saved group_across_runs.png")
+    print("Saved group_comparison.png")
 
     page.set_viewport_size(VIEWPORT)
     pn.state.kill_all_servers()
@@ -1347,8 +1411,9 @@ def main() -> None:
                 viewport_height=1800,
             ),
             lambda page: screenshot_group_session_table(page, tmp_path),
+            lambda page: screenshot_group_significance_testing(page, tmp_path),
             lambda page: screenshot_group_missing_value(page, tmp_path),
-            lambda page: screenshot_group_across_runs(page, tmp_path),
+            lambda page: screenshot_group_comparison(page, tmp_path),
             lambda page: screenshot_sidebar(
                 page,
                 "export_to_nwb_button.png",

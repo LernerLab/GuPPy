@@ -33,7 +33,7 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
    click **Run Steps 2–4**. A group averages the PSTH results Step 4 writes, so every session needs
    them before it can join a group.
 
-## Record each session's treatment
+## Record each session's subject and treatment
 
 4. Click **Label Groups** in the sidebar. A **Label Groups** tab opens beside **Home** with a table
    holding one row for each selected session, along with its selected run name and the recording
@@ -44,25 +44,36 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
    :width: 50%
    ```
 
-5. Right-click a heading, choose **Insert a new column after**, and name the column `treatment`.
-   Add a `subject` column the same way, since the subject is worth keeping beside each session even
-   when you do not group by it.
+5. Right-click a heading, choose **Insert a new column after**, and name the column `subject`.
+   Add a `treatment` column the same way.
 6. Type each session's values. Every change is saved as you make it, to `guppy_session_table.csv`
    in the output root folder, so the table is still there the next time you open the page. You can
    also edit that file in a spreadsheet program while the page is closed.
-7. Click **Group by** in the `treatment` heading. It changes to show how many groups the selected
-   sessions make, two in this experiment: `drug` and `saline`.
-8. Choose `subject` in the **Average Within** box above the table. Each group then counts each mouse
-   once, and drug and saline are compared within each mouse.
 
 ```{image} ../_static/images/group_session_table.png
-:alt: The Label Groups page. The Average Within box above the table holds subject. The table lists the eight sessions, mouse1/day1 through mouse4/day2, with columns for run name, recording sites, subject, and treatment. The treatment heading reads 2 groups.
+:alt: The Label Groups page. The table lists the eight sessions, mouse1/day1 through mouse4/day2, with columns for run name, recording sites, subject, and treatment.
 :width: 100%
 ```
 
-Every selected session needs a value in each column you group by or average within. Until it has
-one, its cell is highlighted in red and a legend under the table counts the sessions still missing
-a value:
+## Choose the groups and the unit of analysis
+
+7. On the **Home** tab, open the **Significance Testing** section of the **Parameter Selection**
+   card and choose `treatment` in **Group By**. Group Analysis makes one group for each value in the
+   column, two in this experiment: `drug` and `saline`.
+8. Choose `subject` in **Unit of Analysis**. Each group then averages each mouse's sessions into one
+   response and counts each mouse once. Both groups hold the same four mice, so drug and saline are
+   compared within each mouse.
+9. Set **Compute PSTH Significance?** to `True`, so that the comparison between the groups gets a
+   confidence interval.
+
+```{image} ../_static/images/group_significance_testing.png
+:alt: The Significance Testing section of the Home tab, with treatment chosen in Group By, subject in Unit of Analysis, and Compute PSTH Significance set to True.
+:width: 100%
+```
+
+Every selected session needs a value in each column you group by and in the unit of analysis column.
+Until it has one, its cell on the **Label Groups** tab is highlighted in red and a legend under the
+table counts the sessions still missing a value:
 
 ```{image} ../_static/images/group_missing_value.png
 :alt: The last rows of the table, with mouse4/day2's empty treatment cell highlighted in red, and a legend below reading 1 session needs a value for Group Analysis
@@ -78,8 +89,6 @@ A value becomes the name of its group's folder, so it may not contain path separ
 
 ## Run Group Analysis
 
-9. On the **Home** tab, turn on **Compute PSTH Significance?**, so that the comparison between the
-   groups gets a confidence interval.
 10. Click **Group Analysis** in the sidebar.
 
 Group Analysis writes each group to `groups/<column>/<value>_group/` in the output root folder, and
@@ -89,50 +98,44 @@ the comparison of each pair of groups beside them. This experiment gets
 
 ## Compare the groups
 
-11. In the **Output Folder Selection** card, deselect the session runs, so that only the groups are
-    shown, and click **Open Visualization**.
-12. Choose the **Across Runs** tab. It draws the mean PSTH of one event from each group, with its
-    standard error across the group's mice.
-
-```{image} ../_static/images/group_across_runs.png
-:alt: The Across Runs tab overlaying the mean reward PSTH of the drug group and the saline group. The drug group's peak z-score is about 2.4 and the saline group's about 1.4.
-:width: 100%
-```
-
-13. Choose the **Group Comparisons** tab and pick an event in the **PSTH** dropdown. It draws both
-    groups' mean PSTHs, and below them the drug minus saline difference with its confidence interval
-    and a bar over the stretches where the interval excludes zero. The line above the plots says
-    whether the comparison was paired.
+11. Click **Open Visualization**. Along with the selected session runs, it offers the groups of
+    each column chosen in **Group By**.
+12. Choose the **PSTH Comparisons** tab. In the **Group A vs Group B** card, choose `treatment` in
+    **Group By**, `drug` and `saline` as the two groups, and an event. Above the plots, the card
+    names the comparison, how many units entered it, and whether it was paired. Below it, the card
+    draws both groups' mean PSTHs with their standard errors, one trace per mouse, and the drug minus
+    saline difference with its confidence interval and a bar over the stretches where the interval
+    excludes zero.
 
 ```{image} ../_static/images/group_comparison.png
-:alt: The Group Comparisons tab with treatment: drug vs saline and reward_dms_dff_dms chosen. The caption reads drug minus saline, paired, 4 units. The upper plot overlays the two groups' mean reward PSTHs, drug peaking near 5.4 and saline near 2.5. The lower plot shows their difference with its confidence interval and a red bar from just before the reward to about 3 seconds after it.
+:alt: The Group A vs Group B card on the PSTH Comparisons tab, comparing drug with saline grouped by treatment for the reward event, with subject as the unit of analysis. Above the plots, the comparison reads drug minus saline, n reads 4 in both, and the design reads Paired. Three plots follow: the two groups' mean PSTHs with their standard errors, drug peaking near 2.4 and saline near 1.4; one trace per subject; and their difference with its 95% confidence interval. A red bar over each plot spans the stretches where the interval excludes zero, the longest running from just before the reward to about 5 seconds after it.
 :width: 100%
 ```
 
-The other tabs show one group at a time, chosen with the **Output Folder** dropdown at the start of
-each tab's toolbar. A group's results have one column per mouse where a session's results have one
-column per trial, so its heat map has one row per mouse.
+The other tabs show one output folder at a time, chosen with the **Output Folder** dropdown at the
+start of each tab's toolbar. A group's results have one column per mouse where a session's results
+have one column per trial, so its heat map has one row per mouse.
 
 ## Other ways to group
 
-Each column you choose makes its own groups. Choosing both `sex` and `treatment` makes one group per
-sex and one per treatment, written to `groups/sex/` and `groups/treatment/`. Groups are compared
-only with the other groups of the same column.
+Each column you choose in **Group By** makes its own groups. Choosing both `sex` and `treatment`
+makes one group per sex and one per treatment, written to `groups/sex/` and `groups/treatment/`.
+Groups are compared only with the other groups of the same column.
 
-**Average Within** takes more than one column, outermost first. With `subject` then `day`, sessions
-recorded on the same day are averaged first, then each subject's days, then the subjects. A column
-you group by cannot also be averaged within.
+**Unit of Analysis** offers every session-table column you do not group by, such as `litter` or
+`cage`, and each unit's sessions are averaged together directly. Leave it at `Session` when each
+animal contributes one session.
 
-To compare two analyses of the same sessions, such as two parameter sets, click **Group by** in the
-**run name** heading. Group Analysis then makes one group for each run name selected in the
-**Output Folder Selection** card, written to `groups/run name/<run name>_group/`. Grouping by any
-other column takes one run from each session, so select only one run per session for it.
+To compare two analyses of the same sessions, such as two parameter sets, choose `run name` in
+**Group By**. Group Analysis then makes one group for each run name selected in the **Output Folder
+Selection** card, written to `groups/run name/<run name>_group/`. Grouping by any other column takes
+one run from each session, so select only one run per session for it.
 
 ## Re-running
 
 Group Analysis rebuilds each group from the current selection and the sessions' current results
-every time it runs. After re-analyzing a session, changing which sessions are selected, or changing
-a value in the table, click **Group Analysis** again.
+every time it runs. After re-analyzing a session, changing which sessions are selected, changing a
+value in the table, or changing **Group By** or **Unit of Analysis**, click **Group Analysis** again.
 
 Each group folder holds the same kinds of results as a run folder, plus `group_members.json`, which
 lists the run folders the group averaged. See
