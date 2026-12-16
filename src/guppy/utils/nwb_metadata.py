@@ -21,6 +21,8 @@ This module knows nothing about Panel or neuroconv. It provides:
 from __future__ import annotations
 
 import copy
+import json
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -395,8 +397,9 @@ def field_specs(category_key: str) -> list[FieldSpec]:
 NWBFILE_KEYS = ("session_description", "identifier", "session_start_time", "lab", "institution", "experimenter")
 SUBJECT_KEYS = ("subject_id", "sex", "age", "date_of_birth", "species", "genotype", "strain")
 
-# Top-level keys of the GuPPy-only sections, removed before the metadata reaches the converter: the
-# session-table column each field is read from, and each session's own values.
+# Top-level keys under which the metadata form holds, alongside the shared values, the session-table
+# column each field is read from and each session's own values. They are never written to a file:
+# each session's file holds its values resolved.
 SESSION_TABLE_COLUMNS_KEY = "SessionTableColumns"
 SESSION_OVERRIDES_KEY = "SessionOverrides"
 # The single-value fields, which a session-table cell can hold.
@@ -781,6 +784,211 @@ def session_metadata(*, metadata: dict, session: str, channels: list[Channel], s
             }
         fiber_photometry.update(_role_series(channels=channels))
     return resolved
+
+
+def session_file(*, metadata: dict, session: str, channels: list[Channel], session_values: dict[str, str]) -> dict:
+    """Return the NeuroConv-ready metadata saved for one session.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as the form holds it; see :func:`session_metadata`.
+    session : str
+        The session's path below the input root.
+    channels : list of Channel
+        The session's fiber-photometry channels.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    dict
+        The session's metadata, its start time a ``datetime`` when it is a valid ISO 8601 timestamp.
+        An invalid one is left as text for :func:`validate_metadata_dict` to report.
+    """
+    resolved = session_metadata(metadata=metadata, session=session, channels=channels, session_values=session_values)
+    nwbfile = resolved.get("NWBFile", {})
+    if not _is_empty(nwbfile.get("session_start_time")):
+        try:
+            nwbfile["session_start_time"] = parse_session_start_time(nwbfile["session_start_time"])
+        except ValueError:
+            pass
+    return resolved
+
+
+def combine_session_files(
+    *, files: dict[str, dict], column_mapping: dict[str, dict[str, str]], channels: list[Channel]
+) -> dict:
+    """Return the metadata the form holds, recovered from the files saved for each session.
+
+    A value is shared when most sessions hold it, and each session holding another keeps it as its own
+    value. Fields read from the session table are left out, since the table supplies them. Devices and
+    channels are shared the same way: a session whose devices or channels differ from the shared ones
+    keeps its own copy of all of them.
+
+    Parameters
+    ----------
+    files : dict of str to dict
+        Each session's saved metadata, by its path below the input root.
+    column_mapping : dict
+        ``{"NWBFile" | "Subject": {field: column}}``, the session-table column each linked field is read from.
+    channels : list of Channel
+        Every channel of the sessions, which the shared FiberPhotometryTable covers.
+
+    Returns
+    -------
+    dict
+        The shared values, with the column mapping under :data:`SESSION_TABLE_COLUMNS_KEY` and each
+        session's own values under :data:`SESSION_OVERRIDES_KEY` when there are any.
+    """
+    linked = {(section, key) for section, mapping in column_mapping.items() for key in mapping}
+    shared: dict = {}
+    overrides: dict[str, dict] = {session: {} for session in files}
+    for section, keys in (("NWBFile", NWBFILE_KEYS), ("Subject", SUBJECT_KEYS)):
+        for key in keys:
+            if (section, key) in linked:
+                continue
+            values = {session: file.get(section, {}).get(key) for session, file in files.items()}
+            common = _most_common(list(values.values()))
+            if not _is_empty(common):
+                shared.setdefault(section, {})[key] = common
+            for session, value in values.items():
+                if _normalized(value) != _normalized(common):
+                    overrides[session].setdefault(section, {})[key] = "" if _is_empty(value) else value
+
+    hardware = {session: hardware_sections(file) for session, file in files.items()}
+    shared_hardware = _shared_hardware(hardware=list(hardware.values()), channels=channels)
+    shared.update(shared_hardware)
+    for session, own in hardware.items():
+        rows = _table(own).get("rows", {})
+        if _without_role_series(own) != _without_role_series(_restricted(shared_hardware, row_keys=list(rows))):
+            own_copy = copy.deepcopy(own)
+            fiber_photometry = own_copy.setdefault(FIBER_PHOTOMETRY_KEY, {})
+            table = fiber_photometry.setdefault("FiberPhotometryTable", copy.deepcopy(_table(shared_hardware)))
+            table["rows"] = {**_table(shared_hardware).get("rows", {}), **rows}
+            fiber_photometry.update(_role_series(channels=channels))
+            overrides[session].update(own_copy)
+
+    if column_mapping:
+        shared[SESSION_TABLE_COLUMNS_KEY] = column_mapping
+    overrides = {session: own for session, own in overrides.items() if own}
+    if overrides:
+        shared[SESSION_OVERRIDES_KEY] = overrides
+    return shared
+
+
+def _most_common(values: list) -> object:
+    # Compared as text, since dicts cannot be counted; a tie goes to the value seen first.
+    if not values:
+        return None
+    counts = Counter(json.dumps(_normalized(value), sort_keys=True, default=str) for value in values)
+    winner = counts.most_common(1)[0][0]
+    return next(value for value in values if json.dumps(_normalized(value), sort_keys=True, default=str) == winner)
+
+
+def _table(hardware: dict) -> dict:
+    return hardware.get(FIBER_PHOTOMETRY_KEY, {}).get("FiberPhotometryTable", {})
+
+
+def _shared_hardware(*, hardware: list[dict], channels: list[Channel]) -> dict:
+    """Return the devices and channels most sessions share, the table covering every channel."""
+    shared: dict = {}
+    for key in dict.fromkeys(key for own in hardware for key in own if key != FIBER_PHOTOMETRY_KEY):
+        value = _most_common([own.get(key) for own in hardware])
+        if not _is_empty(value):
+            shared[key] = copy.deepcopy(value)
+    fiber_photometry_keys = dict.fromkeys(
+        key
+        for own in hardware
+        for key in own.get(FIBER_PHOTOMETRY_KEY, {})
+        if key != "FiberPhotometryTable" and key not in _ROLE_SERIES_DESCRIPTIONS
+    )
+    fiber_photometry = {}
+    for key in fiber_photometry_keys:
+        value = _most_common([own.get(FIBER_PHOTOMETRY_KEY, {}).get(key) for own in hardware])
+        if not _is_empty(value):
+            fiber_photometry[key] = copy.deepcopy(value)
+    tables = [_table(own) for own in hardware if _table(own)]
+    if tables:
+        rows = {}
+        for channel in channels:
+            candidates = [
+                table["rows"][channel.table_row_key]
+                for table in tables
+                if channel.table_row_key in table.get("rows", {})
+            ]
+            if candidates:
+                rows[channel.table_row_key] = copy.deepcopy(_most_common(candidates))
+        fiber_photometry["FiberPhotometryTable"] = {
+            "name": _most_common([table.get("name") for table in tables]),
+            "description": _most_common([table.get("description") for table in tables]),
+            "rows": rows,
+        }
+        fiber_photometry.update(_role_series(channels=channels))
+    if fiber_photometry:
+        shared[FIBER_PHOTOMETRY_KEY] = fiber_photometry
+    return shared
+
+
+def _restricted(hardware: dict, *, row_keys: list[str]) -> dict:
+    restricted = copy.deepcopy(hardware)
+    table = _table(restricted)
+    if table:
+        table["rows"] = {key: row for key, row in table.get("rows", {}).items() if key in row_keys}
+    return restricted
+
+
+def _without_role_series(hardware: dict) -> str:
+    # Compared as text with the response series left out, since they follow from the channels.
+    stripped = copy.deepcopy(hardware)
+    for role in _ROLE_SERIES_DESCRIPTIONS:
+        stripped.get(FIBER_PHOTOMETRY_KEY, {}).pop(role, None)
+    if FIBER_PHOTOMETRY_KEY in stripped and not stripped[FIBER_PHOTOMETRY_KEY]:
+        del stripped[FIBER_PHOTOMETRY_KEY]
+    return json.dumps(stripped, sort_keys=True, default=str)
+
+
+def stale_column_values(
+    *, file_metadata: dict, column_mapping: dict[str, dict[str, str]], session_values: dict[str, str]
+) -> list[str]:
+    """Return the linked fields whose saved value no longer matches the session table.
+
+    Parameters
+    ----------
+    file_metadata : dict
+        The metadata saved for one session.
+    column_mapping : dict
+        ``{"NWBFile" | "Subject": {field: column}}``.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    list of str
+        One ``"<section>.<field>"`` per field whose saved value differs from its cell.
+    """
+    stale = []
+    for section, mapping in column_mapping.items():
+        for key, column in mapping.items():
+            saved, cell = file_metadata.get(section, {}).get(key), session_values[column]
+            if key == "session_start_time":
+                # Compared as moments, so the same time written in another time zone matches.
+                if _start_time_or_text(saved) != _start_time_or_text(cell):
+                    stale.append(f"{section}.{key}")
+                continue
+            if _normalized(saved) != _normalized(cell):
+                stale.append(f"{section}.{key}")
+    return stale
+
+
+def _start_time_or_text(value: object) -> object:
+    # Timestamps written differently but naming the same moment are the same value.
+    if _is_empty(value):
+        return ""
+    try:
+        return parse_session_start_time(value)
+    except ValueError:
+        return value
 
 
 # ----------------------------------------------------------------------------------------------------------------------

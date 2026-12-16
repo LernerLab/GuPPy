@@ -19,6 +19,7 @@ from guppy.utils.nwb_metadata import (
     FieldSpec,
     build_metadata_dict,
     dumps_yaml,
+    loads_yaml,
 )
 
 CHANNELS = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
@@ -279,10 +280,12 @@ class TestMetadataSelector:
         assert rebuilt == built
 
     # -- YAML editor + alert + path -----------------------------------------------------------------------------------
-    def test_yaml_editor_round_trip(self, selector):
-        metadata = {"NWBFile": {"lab": "Lerner"}}
-        selector.set_yaml(metadata)
-        assert selector.get_yaml() == metadata
+    def test_the_saved_yaml_preview_is_read_only_and_follows_the_form(self, selector):
+        selector.lab.value = "Lerner"
+        selector.show_preview()
+
+        assert selector.code_editor.readonly is True
+        assert loads_yaml(selector.code_editor.value)["NWBFile"]["lab"] == "Lerner"
 
     def test_session_description_is_sized_by_the_browser_to_its_text(self, selector):
         assert selector.session_description.resizable is False
@@ -481,8 +484,11 @@ class TestColumnLinks:
 
         assert selector.get_session_table_columns() == {"Subject": {"subject_id": "animal"}}
 
-    def test_the_preview_carries_the_links(self, selector):
-        assert selector.get_yaml()["SessionTableColumns"] == {"Subject": {"sex": "sex"}}
+    def test_the_preview_is_neuroconv_ready(self, selector):
+        preview = loads_yaml(selector.code_editor.value)
+
+        assert "SessionTableColumns" not in preview
+        assert "SessionOverrides" not in preview
 
 
 TWO_SITES = [Channel("dms", "signal", "Dv1A"), Channel("dls", "signal", "Dv2A")]

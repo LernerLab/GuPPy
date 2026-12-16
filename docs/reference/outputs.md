@@ -33,11 +33,12 @@ Three further directories can appear:
 
 A group directory is not inside any session folder. Group Analysis creates one for each value of each session-table column chosen with **Group by** on the Label Groups page, in `groups/<column>/` under the output root folder, or one for each selected run name, in `groups/run name/`.
 
-One file sits directly in the `output_root_folder`:
+Two files sit directly in the `output_root_folder`:
 
 | File | Written by |
 |------|------------|
 | `guppy_session_table.csv` | the Label Groups page |
+| `guppy_metadata_columns.json` | Step 6 (Input Metadata), optional; see [Step 6](#step-6-input-metadata) |
 
 The session table has one row per session folder selected for the project, now or on an earlier visit to the Label Groups page. Its `session` column names each session by its path below the `input_root_folder`, written with forward slashes (`subject1/session1`). Every other column is one you added. Values are stored as text, an empty cell meaning no value. GuPPy adds rows for new sessions and removes a row only when you delete it. The Label Groups page shows only the selected sessions' rows, but renaming, adding or deleting a column there changes every row.
 
@@ -71,7 +72,7 @@ Provenance and configuration: `GuPPyParamtersUsed.json`, `completed_steps.json` 
 
 ### `.yaml`
 
-Plain text, written only by Step 6: the project's NWB metadata `nwb_metadata.yaml` in the output root folder. It is the authoritative artifact behind the metadata form, and is meant to be read, edited and copied between projects by hand.
+Plain text, written only by Step 6: each run's NWB metadata `nwb_metadata.yaml`, ready to pass to NeuroConv. It is meant to be read, edited and copied between sessions by hand.
 
 ### `.nwb`
 
@@ -275,11 +276,12 @@ Step 5 writes no data. The **Save As…** buttons deliver the figure to the brow
 
 | File | Contents |
 |------|----------|
-| `<output_root_folder>/nwb_metadata.yaml` | The NWB metadata shared by every session in the project |
+| `nwb_metadata.yaml` | The session's NWB metadata |
+| `<output_root_folder>/guppy_metadata_columns.json` | Which metadata fields are read from which session-table columns |
 
-**`nwb_metadata.yaml`** holds everything the NWB export needs that the data itself cannot supply. Its top-level keys are `NWBFile` (session description, identifier, start time, lab, institution, experimenter), `Subject`, `DeviceModels` and `Devices` (the optical hardware, models and instances), and `FiberPhotometry` — which nests `FiberPhotometryViruses`, `FiberPhotometryVirusInjections`, `FiberPhotometryIndicators`, the `FiberPhotometryTable` and its `rows` (one per channel, keyed `<recording_site>_<role>`), and the per-role `signal` and `control` entries naming which rows each response series covers. The table has a row for every channel found in any of the sessions. Two last, GuPPy-only keys follow. `SessionTableColumns` names the session-table column each single-value field is read from, as `{NWBFile | Subject: {field: column}}`. `SessionOverrides` holds the values entered for one session alone, keyed by the session's path below the `input_root_folder`: `NWBFile` and `Subject` fields, where an empty value clears the field, and, for a session given its own devices and channels, its own copy of every other top-level key.
+**`nwb_metadata.yaml`** holds everything the NWB export needs that the data itself cannot supply. Its top-level keys are `NWBFile` (session description, identifier, start time, lab, institution, experimenter), `Subject`, `DeviceModels` and `Devices` (the optical hardware, models and instances), and `FiberPhotometry` — which nests `FiberPhotometryViruses`, `FiberPhotometryVirusInjections`, `FiberPhotometryIndicators`, the `FiberPhotometryTable` and its `rows` (one per channel, keyed `<recording_site>_<role>`), and the per-role `signal` and `control` entries naming which rows each response series covers. The table has a row for each of the session's channels. The file holds the session's values resolved: those entered for all sessions, its session-table cells for the linked fields, and those entered for it alone. Step 7 passes it to NeuroConv as it is, as an overlay applied on top of what GuPPy and the acquisition files already supply, so it only ever adds or replaces. It applies only to sessions read from raw acquisition files; a session GuPPy processed out of an NWB file is exported without it, because its source already carries this information.
 
-There is one file per project, not one per session. At export, each session gets its own copy: fields named in `SessionTableColumns` take the session's cell from the session table, an empty cell leaving the field unset, the session's entry in `SessionOverrides` replaces both, the `FiberPhotometryTable` and response series keep only the session's own channels, and the two GuPPy-only keys are dropped. That copy is an overlay, not a complete metadata document: it is applied on top of what GuPPy and the acquisition files already supply, so it only ever adds or replaces. It applies only to sessions read from raw acquisition files; a session GuPPy processed out of an NWB file is exported without it, because its source already carries this information. See [Export a session to NWB](../how-to/export-to-nwb.md).
+**`guppy_metadata_columns.json`** names the session-table column each linked field is read from, as `{"NWBFile" | "Subject": {field: column}}`. Step 7 refuses a session whose saved value for a linked field no longer matches its cell, since the session table has changed since the metadata was saved. See [Export a session to NWB](../how-to/export-to-nwb.md).
 
 ---
 
@@ -406,7 +408,7 @@ The sidebar reads this file from the selected run folders to show which steps ha
   <name>.csv                                       imported custom event
 
 <output_root_folder>/
-  nwb_metadata.yaml                                step 6, optional
+  guppy_metadata_columns.json                      step 6, optional
 
 <output_root_folder>/<session path under the input root folder>/
   output_<run_name>/
@@ -451,6 +453,7 @@ The sidebar reads this file from the selected run folders to show which steps ha
     psth_significance_output/
       significance_<comparison>.h5                      step 4   DataFrame, key "df"
       significance_<comparison>.csv                     step 4
+    nwb_metadata.yaml                              step 6, optional
     <session_name>_output_<run_name>.nwb           step 7, optional
 
 <output_root_folder>/groups/<column>/

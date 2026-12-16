@@ -17,6 +17,7 @@ asset's header are unauthenticated (only streaming an asset's bulk data authenti
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -52,6 +53,7 @@ from guppy.orchestration.home import build_homepage
 from guppy.orchestration.metadata import (
     MetadataSession,
     build_metadata_template,
+    metadata_columns_path,
     metadata_yaml_path,
 )
 from guppy.orchestration.store_labeling import build_store_labeling_template
@@ -76,8 +78,13 @@ from guppy.utils.nwb_metadata import (
     dump_yaml,
     load_yaml,
     parse_metadata_dict,
+    session_file,
 )
-from guppy.utils.session_table import SESSION_UNIT, write_session_table
+from guppy.utils.session_table import (
+    SESSION_UNIT,
+    read_session_table,
+    write_session_table,
+)
 from guppy.utils.utils import parse_run_name
 
 if TYPE_CHECKING:
@@ -1191,8 +1198,8 @@ def _metadata_template() -> BasicTemplate:
 
     ``build_metadata_template`` takes each session's channels as an argument, so the form renders
     without a pipeline run behind it: the two channels below stand in for what ``derive_channels``
-    would read out of a session's ``storesList.csv``. The saved metadata and a small session table
-    go in a scratch output root folder, where the form reads them from.
+    would read out of a session's ``storesList.csv``. Each session's saved metadata, the column links
+    and a small session table go in a scratch project, where the form reads them from.
     """
     channels = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
     example = load_yaml(
@@ -1244,19 +1251,27 @@ def _metadata_template() -> BasicTemplate:
             }
         ),
     )
-    dump_yaml(
-        metadata=build_metadata_dict(
-            devices=devices,
-            channel_rows=channel_rows,
-            scalars=scalars,
-            channels=channels,
-            session_table_columns={
-                "NWBFile": {"session_start_time": "start_time"},
-                "Subject": {"subject_id": "subject", "sex": "sex"},
-            },
-        ),
-        path=metadata_yaml_path(output_root_folder=str(output_root_folder)),
+    column_mapping = {
+        "NWBFile": {"session_start_time": "start_time"},
+        "Subject": {"subject_id": "subject", "sex": "sex"},
+    }
+    metadata = build_metadata_dict(
+        devices=devices,
+        channel_rows=channel_rows,
+        scalars=scalars,
+        channels=channels,
+        session_table_columns=column_mapping,
     )
+    table = read_session_table(output_root_folder=str(output_root_folder)).set_index("session")
+    for name in session_names:
+        (output_root_folder / name / "output_1").mkdir(parents=True)
+        dump_yaml(
+            metadata=session_file(
+                metadata=metadata, session=name, channels=channels, session_values=table.loc[name].to_dict()
+            ),
+            path=metadata_yaml_path(run_folder=str(output_root_folder / name / "output_1")),
+        )
+    Path(metadata_columns_path(output_root_folder=str(output_root_folder))).write_text(json.dumps(column_mapping))
     sessions = [
         MetadataSession(
             session_path=str(output_root_folder / name),

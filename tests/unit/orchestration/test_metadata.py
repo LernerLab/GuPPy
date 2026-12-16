@@ -6,6 +6,8 @@ buttons are fired synchronously (``button.clicks += 1``), so the callbacks are e
 without a browser.
 """
 
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +27,13 @@ from guppy.orchestration.metadata import (
 )
 from guppy.utils import page_links
 from guppy.utils.completed_steps import read_completed_steps
-from guppy.utils.nwb_metadata import Channel, build_metadata_dict, dump_yaml, load_yaml
+from guppy.utils.nwb_metadata import (
+    Channel,
+    build_metadata_dict,
+    dump_yaml,
+    load_yaml,
+    loads_yaml,
+)
 from guppy.utils.session_table import write_session_table
 
 CHANNELS = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
@@ -140,7 +148,7 @@ class TestBuildMetadataTemplate:
 
         selector.build_config.clicks += 1
 
-        assert selector.get_yaml() != {}
+        assert loads_yaml(selector.code_editor.value) == _complete_metadata()
         assert "No alerts" in selector.alert.object
 
     def test_build_config_incomplete_metadata_lists_missing(self, selector):
@@ -148,45 +156,32 @@ class TestBuildMetadataTemplate:
 
         assert "Missing required metadata for NWB export" in selector.alert.object
 
-    def test_build_config_value_error_sets_alert_and_keeps_yaml(self, selector):
-        selector.set_yaml({"sentinel": True})
+    def test_build_config_value_error_sets_alert(self, selector):
         selector.session_start_time.value = "not a time"
 
         selector.build_config.clicks += 1
 
         assert "Invalid isoformat string: 'not a time'" in selector.alert.object
-        # The previewed YAML must be left untouched when the build fails.
-        assert selector.get_yaml() == {"sentinel": True}
 
-    def test_save_writes_the_project_metadata_to_the_output_root(self, selector, session, tmp_path):
-        built = _complete_metadata()
-        selector.set_yaml(built)
+    def test_save_writes_the_metadata_to_the_run_folder(self, selector, session, tmp_path):
+        selector.set_from_metadata(_complete_metadata())
 
         selector.save.clicks += 1
 
-        assert load_yaml(tmp_path / "nwb_metadata.yaml") == built
-        assert selector.path.value == str(tmp_path / "nwb_metadata.yaml")
+        path = Path(session.run_folder) / "nwb_metadata.yaml"
+        assert load_yaml(path) == _complete_metadata()
+        assert selector.path.value == str(path)
         assert "No alerts" in selector.alert.object
         assert list(read_completed_steps(folder=session.run_folder)) == ["input_metadata"]
 
-    def test_save_invalid_yaml_does_not_write(self, selector, tmp_path):
-        selector.code_editor.value = "*undefined_alias"
-
-        selector.save.clicks += 1
-
-        assert "Invalid YAML" in selector.alert.object
-        assert not (tmp_path / "nwb_metadata.yaml").exists()
-
-    def test_save_validation_errors_do_not_write(self, selector, tmp_path):
-        selector.set_yaml({})  # valid YAML but missing every required field
-
+    def test_save_validation_errors_do_not_write(self, selector, session):
         selector.save.clicks += 1
 
         assert "Missing required metadata for NWB export" in selector.alert.object
-        assert not (tmp_path / "nwb_metadata.yaml").exists()
+        assert not (Path(session.run_folder) / "nwb_metadata.yaml").exists()
 
-    def test_the_form_opens_on_the_saved_project_metadata(self, captured, session, tmp_path):
-        dump_yaml(metadata=_complete_metadata(), path=tmp_path / "nwb_metadata.yaml")
+    def test_the_form_opens_on_the_saved_metadata(self, captured, session, tmp_path):
+        dump_yaml(metadata=_complete_metadata(), path=Path(session.run_folder) / "nwb_metadata.yaml")
 
         build_metadata_template(sessions=[session], input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
 
@@ -215,25 +210,23 @@ class TestRequiredSessionStartTime:
     def test_save_reports_a_missing_session_start_time(self, selector, tmp_path):
         # A format that records no start time makes the form its only source, so Save must refuse
         # metadata that would otherwise be complete.
-        selector.set_yaml(_complete_metadata())
+        selector.set_from_metadata(_complete_metadata())
 
         selector.save.clicks += 1
 
         assert "NWBFile.session_start_time is required" in selector.alert.object
-        assert not (tmp_path / "nwb_metadata.yaml").exists()
+        assert not (tmp_path / "Photo" / "output_run1" / "nwb_metadata.yaml").exists()
 
     def test_save_writes_when_the_session_start_time_is_supplied(self, selector, tmp_path):
-        built = build_metadata_dict(
-            devices=COMPLETE_DEVICES,
-            channel_rows=COMPLETE_ROWS,
-            scalars={**COMPLETE_SCALARS, "session_start_time": "2018-10-30T10:33:32-05:00"},
-            channels=CHANNELS,
-        )
-        selector.set_yaml(built)
+        selector.set_from_metadata(_complete_metadata())
+        selector.session_start_time.value = "2018-10-30T10:33:32-05:00"
 
         selector.save.clicks += 1
 
-        assert load_yaml(tmp_path / "nwb_metadata.yaml") == built
+        saved = load_yaml(tmp_path / "Photo" / "output_run1" / "nwb_metadata.yaml")
+        assert saved["NWBFile"]["session_start_time"] == datetime(
+            2018, 10, 30, 10, 33, 32, tzinfo=timezone(timedelta(hours=-5))
+        )
         assert "No alerts" in selector.alert.object
 
 
@@ -317,12 +310,12 @@ class TestValuesFromTheSessionTable:
     def test_save_reports_a_column_the_table_lacks(self, captured, sessions, session_table, tmp_path):
         build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
         selector = captured[0]
-        selector.set_yaml(_complete_metadata(session_table_columns={"Subject": {"strain": "strain"}}))
+        selector.set_from_metadata(_complete_metadata(session_table_columns={"Subject": {"strain": "strain"}}))
 
         selector.save.clicks += 1
 
         assert "reads the session-table columns ['strain']" in selector.alert.object
-        assert not (tmp_path / "nwb_metadata.yaml").exists()
+        assert not (Path(sessions[0].run_folder) / "nwb_metadata.yaml").exists()
 
     def test_save_writes_the_column_mapping(self, captured, sessions, session_table, tmp_path):
         build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
@@ -333,7 +326,42 @@ class TestValuesFromTheSessionTable:
         selector.build_config.clicks += 1
         selector.save.clicks += 1
 
-        assert load_yaml(tmp_path / "nwb_metadata.yaml")["SessionTableColumns"] == {"Subject": {"subject_id": "animal"}}
+        assert json.loads((tmp_path / "guppy_metadata_columns.json").read_text()) == {
+            "Subject": {"subject_id": "animal"}
+        }
+        first, second = (load_yaml(Path(session.run_folder) / "nwb_metadata.yaml") for session in sessions)
+        assert (first["Subject"]["subject_id"], second["Subject"]["subject_id"]) == ("m1", "m2")
+        assert "SessionTableColumns" not in first
+
+    def test_the_form_opens_on_the_saved_files_and_links(self, captured, sessions, session_table, tmp_path):
+        for session, subject in zip(sessions, ("m1", "m2"), strict=False):
+            metadata = _complete_metadata()
+            metadata["Subject"]["subject_id"] = subject
+            dump_yaml(metadata=metadata, path=Path(session.run_folder) / "nwb_metadata.yaml")
+        (tmp_path / "guppy_metadata_columns.json").write_text('{"Subject": {"subject_id": "animal"}}')
+
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+
+        selector = captured[0]
+        assert selector.get_session_table_columns() == {"Subject": {"subject_id": "animal"}}
+        assert selector.column_displays["subject_id"].value == "m1, m2"
+        assert selector.species.value == "Mus musculus"
+
+    def test_the_form_opens_with_a_value_only_one_session_holds_as_its_own(
+        self, captured, sessions, session_table, tmp_path
+    ):
+        for session, strain in zip(sessions, ("", "C57BL/6J"), strict=False):
+            metadata = _complete_metadata()
+            if strain:
+                metadata["Subject"]["strain"] = strain
+            dump_yaml(metadata=metadata, path=Path(session.run_folder) / "nwb_metadata.yaml")
+
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+
+        selector = captured[0]
+        assert selector.strain.value == ""
+        selector.session_picker.value = "mouse2/day1"
+        assert selector.strain.value == "C57BL/6J"
 
     def test_save_writes_the_values_entered_for_one_session(self, captured, sessions, session_table, tmp_path):
         build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
@@ -345,9 +373,10 @@ class TestValuesFromTheSessionTable:
         selector.build_config.clicks += 1
         selector.save.clicks += 1
 
-        saved = load_yaml(tmp_path / "nwb_metadata.yaml")
-        assert saved["SessionOverrides"] == {"mouse2/day1": {"Subject": {"strain": "C57BL/6J"}}}
-        assert "strain" not in saved["Subject"]
+        first, second = (load_yaml(Path(session.run_folder) / "nwb_metadata.yaml") for session in sessions)
+        assert "strain" not in first["Subject"]
+        assert second["Subject"]["strain"] == "C57BL/6J"
+        assert "SessionOverrides" not in second
 
 
 class TestSessionTableValues:
@@ -500,5 +529,5 @@ class TestOrchestrateMetadataPage:
         assert pages == []
 
 
-def test_metadata_yaml_path_is_in_the_output_root(tmp_path):
-    assert metadata_yaml_path(output_root_folder=str(tmp_path)) == str(Path(tmp_path) / "nwb_metadata.yaml")
+def test_metadata_yaml_path_is_in_the_run_folder(tmp_path):
+    assert metadata_yaml_path(run_folder=str(tmp_path)) == str(Path(tmp_path) / "nwb_metadata.yaml")

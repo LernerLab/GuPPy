@@ -1,14 +1,14 @@
 """Step 6 orchestration: the Input Metadata page.
 
-Opens one form for every selected session, editing the project's single ``nwb_metadata.yaml``
-(saved in the output root folder). What is entered for all sessions applies to every session,
-except the fields read from a column of the project's session table, which take each session's own
-cell, and the values entered for one session alone. Modeled on
-the Label Stores page: structured widgets feed a YAML ``CodeEditor`` that is the authoritative
-artifact, and Save writes the editor's YAML to disk. The saved YAML is a reusable, hand-editable
-source of truth for the Step 7 export.
+Opens one form for every selected session. What is entered for all sessions applies to every
+session, except the fields read from a column of the project's session table, which take each
+session's own cell, and the values entered for one session alone. Save writes each run folder a
+NeuroConv-ready ``nwb_metadata.yaml`` holding its session's metadata resolved, which the Step 7
+export reads as it is. Which fields are read from which columns is kept apart, in the output root
+folder beside the session table.
 """
 
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,10 +24,13 @@ from ..utils.acquisition_format import (
 )
 from ..utils.completed_steps import record_step_completion
 from ..utils.nwb_metadata import (
+    SESSION_TABLE_COLUMNS_KEY,
     Channel,
+    combine_session_files,
     derive_channels,
     dump_yaml,
     load_yaml,
+    session_file,
     session_metadata,
     session_table_column_mapping,
     union_channels,
@@ -44,8 +47,10 @@ from ..utils.validation import validate_data_not_combined
 
 logger = logging.getLogger(__name__)
 
-# One metadata file per project, saved in the output root folder.
+# Each run folder's NWB metadata, ready for NeuroConv.
 METADATA_FILENAME = "nwb_metadata.yaml"
+# Which metadata fields are read from which session-table columns, kept beside the session table.
+METADATA_COLUMNS_FILENAME = "guppy_metadata_columns.json"
 
 
 @dataclass(frozen=True)
@@ -60,8 +65,24 @@ class MetadataSession:
     require_session_start_time: bool
 
 
-def metadata_yaml_path(*, output_root_folder: str) -> str:
-    """Return where a project's NWB metadata is saved.
+def metadata_yaml_path(*, run_folder: str) -> str:
+    """Return where a run's NWB metadata is saved.
+
+    Parameters
+    ----------
+    run_folder : str
+        The run folder.
+
+    Returns
+    -------
+    str
+        ``<run folder>/nwb_metadata.yaml``.
+    """
+    return str(Path(run_folder) / METADATA_FILENAME)
+
+
+def metadata_columns_path(*, output_root_folder: str) -> str:
+    """Return where a project records which metadata fields are read from which session-table columns.
 
     Parameters
     ----------
@@ -71,9 +92,26 @@ def metadata_yaml_path(*, output_root_folder: str) -> str:
     Returns
     -------
     str
-        ``<output root>/nwb_metadata.yaml``.
+        ``<output root>/guppy_metadata_columns.json``.
     """
-    return str(Path(output_root_folder) / METADATA_FILENAME)
+    return str(Path(output_root_folder) / METADATA_COLUMNS_FILENAME)
+
+
+def read_metadata_columns(*, output_root_folder: str) -> dict[str, dict[str, str]]:
+    """Return which metadata fields a project reads from which session-table columns.
+
+    Parameters
+    ----------
+    output_root_folder : str
+        The project's output root folder.
+
+    Returns
+    -------
+    dict
+        ``{"NWBFile" | "Subject": {field: column}}``; empty when the project reads no field from the table.
+    """
+    path = Path(metadata_columns_path(output_root_folder=output_root_folder))
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def session_table_values(
@@ -251,9 +289,10 @@ def build_metadata_template(
 ) -> pn.template.BootstrapTemplate:
     """Build the metadata page for a set of sessions (without serving it).
 
-    The form opens on the project's saved ``nwb_metadata.yaml`` when there is one, and offers each
-    session for editing on its own when there is more than one. Save checks the metadata against
-    every session and writes it to the output root folder.
+    The form opens on the metadata saved in the sessions' run folders, the values most of them hold
+    shown for all sessions and the others as each session's own. It offers each session for editing on
+    its own when there is more than one. Save checks the metadata against every session and writes each
+    run folder its session's resolved metadata.
 
     Parameters
     ----------
@@ -262,7 +301,7 @@ def build_metadata_template(
     input_root_folder : str
         The project's input root folder.
     output_root_folder : str
-        The project's output root folder, which holds the metadata file and the session table.
+        The project's output root folder, which holds the session table and the column links.
     on_saved : callable, optional
         Called with no arguments after the metadata is saved.
 
@@ -271,7 +310,6 @@ def build_metadata_template(
     pn.template.BootstrapTemplate
         The configured page.
     """
-    path = metadata_yaml_path(output_root_folder=output_root_folder)
     channels = union_channels(channel_lists=[session.channels for session in sessions])
     session_channels: dict[str, list[Channel]] = {}
     for session in sessions:
@@ -285,9 +323,19 @@ def build_metadata_template(
         table = read_session_table(output_root_folder=output_root_folder).set_index(SESSION_COLUMN)
         table_columns = list(table.columns)
         session_rows.update({key: table.loc[key].to_dict() for key in session_channels if key in table.index})
+    # One saved file per session stands for it; a session's runs hold the same metadata.
+    files: dict[str, dict] = {}
+    for session in sessions:
+        path = metadata_yaml_path(run_folder=session.run_folder)
+        if session.key not in files and Path(path).exists():
+            files[session.key] = load_yaml(path)
     selector = MetadataSelector(
         channels=channels,
-        initial_metadata=load_yaml(path) if Path(path).exists() else {},
+        initial_metadata=combine_session_files(
+            files=files,
+            column_mapping=read_metadata_columns(output_root_folder=output_root_folder),
+            channels=channels,
+        ),
         require_session_start_time=any(session.require_session_start_time for session in sessions),
         session_table_columns=table_columns,
         session_channels=session_channels,
@@ -313,7 +361,7 @@ def build_metadata_template(
         selector.refresh_link_options()
         try:
             built = selector.get_metadata()
-            selector.set_yaml(built)
+            selector.show_preview()
             errors = _errors(built)
         except ValueError as exception:
             selector.set_alert_message(f"####Alert !! \n {exception}", is_error=True)
@@ -322,22 +370,40 @@ def build_metadata_template(
 
     def save(event: object = None) -> None:
         try:
-            to_save = selector.get_yaml()
-        except Exception as exception:
-            selector.set_alert_message(f"####Alert !! \n Invalid YAML: {exception}", is_error=True)
-            return
-        try:
-            errors = _errors(to_save)
+            metadata = selector.get_metadata()
+            errors = _errors(metadata)
         except ValueError as exception:
             selector.set_alert_message(f"####Alert !! \n {exception}", is_error=True)
             return
         if errors:
             selector.set_alert_message(_format_errors(errors), is_error=True)
             return
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        dump_yaml(metadata=to_save, path=path)
+        values_by_session = session_table_values(
+            metadata=metadata,
+            session_paths=[session.session_path for session in sessions],
+            input_root_folder=input_root_folder,
+            output_root_folder=output_root_folder,
+        )
+        paths = []
+        for session in sessions:
+            path = metadata_yaml_path(run_folder=session.run_folder)
+            dump_yaml(
+                metadata=session_file(
+                    metadata=metadata,
+                    session=session.key,
+                    channels=session.channels,
+                    session_values=values_by_session[session.session_path],
+                ),
+                path=path,
+            )
+            paths.append(path)
+        Path(output_root_folder).mkdir(parents=True, exist_ok=True)
+        Path(metadata_columns_path(output_root_folder=output_root_folder)).write_text(
+            json.dumps(metadata.get(SESSION_TABLE_COLUMNS_KEY, {}), indent=2) + "\n"
+        )
         record_step_completion(folders=[session.run_folder for session in sessions], step="input_metadata")
-        selector.set_path(path)
+        selector.set_path(paths[0] if len(paths) == 1 else f"{len(paths)} files, one per run folder: {paths[0]}, ...")
+        selector.show_preview()
         selector.set_alert_message("#### No alerts !!", is_error=False)
         if on_saved is not None:
             on_saved()

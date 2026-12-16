@@ -1685,7 +1685,7 @@ def step6(
 
     Because nothing is served, this writes no ``nwb_metadata.yaml``; it exercises the page
     construction and the session-source resolution. Tests that need a saved metadata file should
-    build one with :func:`guppy.utils.nwb_metadata.build_metadata_dict` and write it to
+    build one with :func:`guppy.utils.nwb_metadata.build_metadata_dict` and write it to each run's
     :func:`guppy.orchestration.metadata.metadata_yaml_path` with :func:`guppy.utils.nwb_metadata.dump_yaml`.
 
     Parameters
@@ -1728,7 +1728,7 @@ def step7(
     Run pipeline Step 7 (Export to NWB) via the Panel-backed logic, headlessly.
 
     Writes one ``.nwb`` file per selected ``(session, run)`` into that run's output directory,
-    picking up the project's ``nwb_metadata.yaml`` from the output root folder when one is present.
+    picking up the ``nwb_metadata.yaml`` in each run folder when one is present.
 
     One failed session is skipped without aborting the rest of the batch, matching the GUI. Since
     no progress channel is bound headlessly, those failures are reported only through the log --

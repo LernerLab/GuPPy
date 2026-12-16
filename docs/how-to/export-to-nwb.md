@@ -9,8 +9,8 @@ Two **optional** steps handle this, and they follow *Step 5: Visualization* in
 the sidebar:
 
 - **Step 6: Input Metadata** — describe the hardware, the reagents and the
-  subjects, once for every selected session. Writes `nwb_metadata.yaml` into
-  the output root folder.
+  subjects, once for every selected session. Writes an `nwb_metadata.yaml`
+  into each run folder.
 - **Step 7: Export to NWB** — write the file.
 
 If you only need GuPPy's plots and tables, skip both.
@@ -127,45 +127,37 @@ them all.
    above the buttons turns red and names every missing field; a problem that
    only some sessions have is followed by the sessions it affects, such as an
    empty `sex` cell. **Save Metadata**
-   refuses until it is clean. On success the file lands at
-   `<output_root_folder>/nwb_metadata.yaml` and the path appears below the
-   buttons.
+   refuses until it is clean. On success each run folder gets its own
+   `nwb_metadata.yaml` and the paths appear below the buttons.
 
 ## The saved metadata
 
-The YAML is the authoritative artifact, and it is plain text — readable,
-diffable, and editable outside GuPPy:
+Each run folder's `nwb_metadata.yaml` holds that session's complete metadata:
+the values shared by every session, its session-table cells, the values entered
+for it alone, and only its own channels. It is plain NeuroConv metadata, so it
+can be read, diffed, edited, or passed to NeuroConv without GuPPy:
 
 ```yaml
 NWBFile:
   session_description: Recording during RI60 training.
+  session_start_time: 2018-10-30 10:33:32-05:00
 Subject:
-  subject_id: Photo_63_207
+  subject_id: mouse1
   sex: M
   species: Mus musculus
-SessionTableColumns:
-  NWBFile:
-    session_start_time: start_time
-  Subject:
-    subject_id: subject
-    sex: sex
-SessionOverrides:
-  mouse2/day2:
-    NWBFile:
-      session_description: Recording during RI60 training, after a missed day.
 ```
 
-`SessionTableColumns` names the column each linked field is read from, and
-`SessionOverrides` holds the values entered for one session alone, by the
-session's path below the input root folder.
+Which fields are read from which session-table columns is saved separately, in
+`guppy_metadata_columns.json` beside the session table.
 
 Opening Input Metadata again, for the same sessions or for sessions added
-later, starts from this file. To start another project from it, use the
-**Reuse metadata from another session** strip at the top of the page to load
-any `nwb_metadata.yaml` on disk.
+later, starts from these files: a value most sessions hold is shown for all
+sessions, and any other value as that session's own. To start from metadata
+saved elsewhere, use the strip at the top of the page to load any
+`nwb_metadata.yaml` on disk; its values fill in the form for all sessions.
 
-The **Raw YAML (advanced)** card at the bottom of the page shows the same
-document live. Edit it directly if the form cannot express something, then save.
+The **Saved YAML** card at the bottom of the page previews the file Save writes
+for the session picked in the Session dropdown.
 
 ## Step 7: Export to NWB
 
@@ -177,8 +169,7 @@ the button and advances once per session.
 :width: 50%
 ```
 
-Each session is exported with the shared metadata, its own session-table
-values, the values entered for it alone, and its own channels, and written to its own run folder as
+Each session is exported with the `nwb_metadata.yaml` saved in its run folder, and written to that run folder as
 `<session_name>_output_<run_name>.nwb` — named after the session and run, so exports
 from several runs can be pooled into one directory without renaming.
 

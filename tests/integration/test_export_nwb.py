@@ -17,7 +17,7 @@ from pynwb import NWBHDF5IO
 from guppy.extractors.nwb_recording_extractor import _find_nwb_file
 from guppy.orchestration.export_nwb import export_session_to_nwb
 from guppy.orchestration.metadata import (
-    metadata_yaml_path as project_metadata_yaml_path,
+    metadata_yaml_path as run_metadata_yaml_path,
 )
 from guppy.testing import default_output_root_folder
 from guppy.testing.api import step7
@@ -29,7 +29,8 @@ from guppy.utils.acquisition_format import (
 )
 from guppy.utils.nwb_io import open_nwbfile_io
 from guppy.utils.nwb_metadata import dump_yaml, load_yaml
-from guppy.utils.session_table import write_session_table
+from guppy.utils.progress import StepProgress, _current_step
+from guppy.utils.session_table import session_table_path, write_session_table
 from guppy.utils.utils import parse_run_name, run_folder_label
 from guppy_test_data import STUBBED_TESTING_DATA
 
@@ -369,19 +370,17 @@ class TestExportMixedFormatSession:
 
 class TestStep7EndToEnd:
     """The orchestration layer driven the way the GUI drives it: batching, the upfront
-    prerequisite checks, and the project metadata picked up from the output root folder."""
+    prerequisite checks, and the metadata picked up from each run folder."""
 
     @pytest.fixture
     def session_with_metadata(self, step5_output_tdt) -> Path:
-        """A pipeline-processed session whose project holds the Step 6 metadata YAML."""
+        """A pipeline-processed session whose run folder holds the Step 6 metadata YAML."""
         session = Path(step5_output_tdt["session_copy"])
         write_metadata_yaml(
             session_folder_path=str(session),
             output_directory=str(step5_output_tdt["output_directory"]),
             acquisition_format="tdt",
-            path=Path(
-                project_metadata_yaml_path(output_root_folder=default_output_root_folder(base_dir=str(session.parent)))
-            ),
+            path=Path(run_metadata_yaml_path(run_folder=str(step5_output_tdt["output_directory"]))),
         )
         return session
 
@@ -405,20 +404,27 @@ class TestStep7EndToEnd:
             assert nwbfile.session_description == "RI30 photometry session"
             assert "guppy" in nwbfile.processing
 
-    def test_step7_reads_per_session_values_from_the_session_table_and_its_own_values(
-        self, session_with_metadata, step5_output_tdt
+    @pytest.fixture
+    def linked_to_the_session_table(self, session_with_metadata, step5_output_tdt) -> str:
+        """Link Subject ID to the session table's 'animal' column, saved as 'mouse7' for this session."""
+        output_root_folder = default_output_root_folder(base_dir=str(session_with_metadata.parent))
+        metadata_path = run_metadata_yaml_path(run_folder=str(step5_output_tdt["output_directory"]))
+        metadata = load_yaml(metadata_path)
+        metadata["Subject"]["subject_id"] = "mouse7"
+        dump_yaml(metadata=metadata, path=metadata_path)
+        (Path(output_root_folder) / "guppy_metadata_columns.json").write_text('{"Subject": {"subject_id": "animal"}}')
+        yield output_root_folder
+        # step5_output_tdt is session-scoped, so the link must not leak into sibling tests.
+        (Path(output_root_folder) / "guppy_metadata_columns.json").unlink()
+        Path(session_table_path(output_root_folder=output_root_folder)).unlink(missing_ok=True)
+
+    def test_step7_exports_the_linked_value_saved_in_the_run_folder(
+        self, session_with_metadata, step5_output_tdt, linked_to_the_session_table
     ):
         output_directory = Path(step5_output_tdt["output_directory"])
-        output_root_folder = default_output_root_folder(base_dir=str(session_with_metadata.parent))
-        metadata_path = project_metadata_yaml_path(output_root_folder=output_root_folder)
-        metadata = load_yaml(metadata_path)
-        metadata["SessionTableColumns"] = {"Subject": {"subject_id": "animal", "sex": "sex"}}
-        del metadata["Subject"]["subject_id"]
-        metadata["SessionOverrides"] = {session_with_metadata.name: {"NWBFile": {"session_description": "Own session"}}}
-        dump_yaml(metadata=metadata, path=metadata_path)
         write_session_table(
-            output_root_folder=output_root_folder,
-            table=pd.DataFrame({"session": [session_with_metadata.name], "animal": ["mouse7"], "sex": ["F"]}),
+            output_root_folder=linked_to_the_session_table,
+            table=pd.DataFrame({"session": [session_with_metadata.name], "animal": ["mouse7"]}),
         )
 
         step7(
@@ -428,10 +434,32 @@ class TestStep7EndToEnd:
         )
 
         with NWBHDF5IO(str(output_directory / f"{run_folder_label(str(output_directory))}.nwb"), "r") as io:
-            nwbfile = io.read()
-            assert nwbfile.subject.subject_id == "mouse7"
-            assert nwbfile.subject.sex == "F"
-            assert nwbfile.session_description == "Own session"
+            assert io.read().subject.subject_id == "mouse7"
+
+    def test_step7_refuses_a_run_whose_linked_value_the_session_table_has_since_changed(
+        self, session_with_metadata, step5_output_tdt, linked_to_the_session_table
+    ):
+        output_directory = Path(step5_output_tdt["output_directory"])
+        nwbfile_path = output_directory / f"{run_folder_label(str(output_directory))}.nwb"
+        nwbfile_path.unlink(missing_ok=True)
+        write_session_table(
+            output_root_folder=linked_to_the_session_table,
+            table=pd.DataFrame({"session": [session_with_metadata.name], "animal": ["mouse8"]}),
+        )
+        step_progress = StepProgress()
+        token = _current_step.set(step_progress)
+        try:
+            step7(
+                base_dir=str(session_with_metadata.parent),
+                selected_folders=[str(session_with_metadata)],
+                selected_runs={str(session_with_metadata): [parse_run_name(str(output_directory))]},
+            )
+        finally:
+            _current_step.reset(token)
+
+        assert "Subject.subject_id in" in step_progress.error_message
+        assert "no longer match the session table" in step_progress.error_message
+        assert not nwbfile_path.exists()
 
     def test_step7_refuses_a_combined_run_before_writing_anything(self, session_with_metadata, step5_output_tdt):
         output_directory = Path(step5_output_tdt["output_directory"])

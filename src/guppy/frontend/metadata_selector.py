@@ -5,8 +5,8 @@ annotates each channel with wavelengths and device links (dropdowns), and define
 device library once. With several sessions, the form edits either the values every session shares
 or the values of one session alone, and each single-value field can be read from a column of the
 project's session table. Field labels, required markers, and help text come from the
-installed ndx specs via :func:`guppy.utils.nwb_metadata.field_specs`. Structured
-widgets feed a YAML ``CodeEditor`` that is the authoritative serialized artifact.
+installed ndx specs via :func:`guppy.utils.nwb_metadata.field_specs`. A read-only YAML
+``CodeEditor`` previews the NeuroConv-ready file saved for the picked session.
 
 The visual design ("Clean clinical" register) lives in
 :mod:`guppy.frontend.nwb_form_style`: tokens, per-widget shadow-root stylesheets,
@@ -40,6 +40,7 @@ from ..utils.nwb_metadata import (
     hardware_sections,
     loads_yaml,
     parse_metadata_dict,
+    session_file,
     session_overrides,
     session_overrides_from,
     session_table_column_mapping,
@@ -231,12 +232,16 @@ class MetadataSelector:
         channel_card = self._build_channel_table(channel_rows)
 
         self.code_editor = pn.widgets.CodeEditor(
-            value="", theme="tomorrow", language="yaml", height=400, sizing_mode="stretch_width"
+            value="", theme="tomorrow", language="yaml", height=400, sizing_mode="stretch_width", readonly=True
         )
+        self.preview_note = style.help_note("")
         self.load_existing = pn.widgets.FileInput(accept=".yaml,.yml", width=320)
         self.load_existing.param.watch(self._on_file_upload, "value")
         load_strip = pn.Row(
-            style.intro_note("Reuse metadata from another session: load any <code>nwb_metadata.yaml</code> on disk."),
+            style.intro_note(
+                "Start from metadata saved elsewhere: load any <code>nwb_metadata.yaml</code> on disk to fill in the "
+                "values for all sessions."
+            ),
             pn.Spacer(sizing_mode="stretch_width"),
             self.load_existing,
             sizing_mode="stretch_width",
@@ -265,12 +270,9 @@ class MetadataSelector:
         )
 
         advanced_card = pn.Card(
-            style.help_note(
-                "The structured form above is the source of truth. Edit this YAML directly only if the form "
-                "can't express something, then Save."
-            ),
+            self.preview_note,
             self.code_editor,
-            title="Raw YAML (advanced)",
+            title="Saved YAML",
             collapsed=True,
             sizing_mode="stretch_width",
             styles=CARD_STYLES,
@@ -308,7 +310,7 @@ class MetadataSelector:
         )
 
         self._show_view()
-        self.set_yaml(self.get_metadata())
+        self.show_preview()
 
     # ------------------------------------------------------------------------------------------------------------------
     # Session picker
@@ -472,6 +474,8 @@ class MetadataSelector:
         self._loading = False
         self._show_links()
         self._show_overrides()
+        if hasattr(self, "code_editor"):
+            self.show_preview()
 
     # ------------------------------------------------------------------------------------------------------------------
     # Column links and one session's own values, per field
@@ -1170,13 +1174,30 @@ class MetadataSelector:
     # ------------------------------------------------------------------------------------------------------------------
     # YAML editor + callbacks
     # ------------------------------------------------------------------------------------------------------------------
-    def get_yaml(self) -> dict:
-        """Parse and return the metadata dict from the YAML code editor."""
-        return loads_yaml(self.code_editor.value)
+    def show_preview(self) -> None:
+        """Show the NeuroConv-ready YAML that Save writes for the picked session, or for the first one."""
+        self._commit_view()
+        session = self.view if self.view != ALL_SESSIONS else next(iter(self.session_channels), None)
+        if session is None:
+            self.preview_note.object = self._preview_text("The file Save writes in the run folder.")
+            self.code_editor.value = dumps_yaml(self._shared_metadata())
+            return
+        self.preview_note.object = self._preview_text(
+            f"The file Save writes in the run folder of <strong>{session}</strong>, ready for NeuroConv."
+            + (" Pick another session to see its file." if self.view == ALL_SESSIONS else "")
+        )
+        self.code_editor.value = dumps_yaml(
+            session_file(
+                metadata=self.metadata,
+                session=session,
+                channels=self.session_channels[session],
+                session_values=self._session_values(session),
+            )
+        )
 
-    def set_yaml(self, metadata: dict) -> None:
-        """Serialize ``metadata`` into the YAML code editor."""
-        self.code_editor.value = dumps_yaml(metadata)
+    def _preview_text(self, text: str) -> str:
+        # The note's own markup, kept from help_note, around new text.
+        return style.help_note(text).object
 
     def set_alert_message(self, message: str, *, is_error: bool) -> None:
         """Set the alert text, colored red when it reports a problem and green otherwise."""
@@ -1197,8 +1218,10 @@ class MetadataSelector:
         except Exception as exception:
             self.set_alert_message(f"####Alert !! \n Could not read uploaded YAML: {exception}", is_error=True)
             return
-        self.set_from_metadata(metadata)
-        self.set_yaml(metadata)
+        # The loaded values become the shared ones; the fields read from the session table stay linked.
+        self.set_from_metadata(
+            {**metadata, SESSION_TABLE_COLUMNS_KEY: self._column_mapping()} if self.column_links else metadata
+        )
         self.set_alert_message(f"#### Loaded metadata from {self.load_existing.filename}", is_error=False)
 
     def attach_callbacks(self, button_name_to_onclick_fn: dict[str, object]) -> None:

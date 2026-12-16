@@ -80,13 +80,15 @@ def main() -> None:
         }
         metadata = build_metadata_dict(devices=devices, channel_rows=rows, scalars=scalars, channels=channels)
 
-    # The form opens on the project's saved metadata, so the prefill goes through a scratch project.
+    # The form opens on the run folder's saved metadata, so the prefill goes through a scratch project.
     output_root_folder = tempfile.mkdtemp()
-    dump_yaml(metadata=metadata, path=metadata_yaml_path(output_root_folder=output_root_folder))
+    run_folder = Path(output_root_folder) / "Photo_63" / "output_1"
+    run_folder.mkdir(parents=True)
+    dump_yaml(metadata=metadata, path=metadata_yaml_path(run_folder=str(run_folder)))
     session = MetadataSession(
         session_path=str(Path(output_root_folder) / "Photo_63"),
         key="Photo_63",
-        run_folder=str(Path(output_root_folder) / "Photo_63" / "output_1"),
+        run_folder=str(run_folder),
         label="Photo_63 (1)",
         channels=channels,
         require_session_start_time=False,

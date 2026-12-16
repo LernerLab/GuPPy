@@ -17,7 +17,7 @@ from pathlib import Path
 from pynwb import NWBFile
 from pynwb.device import DeviceModel
 
-from .metadata import metadata_yaml_path, session_table_values
+from .metadata import metadata_yaml_path, read_metadata_columns, session_table_values
 from .save_parameters import read_artifact_provenance
 from ..extractors.dandi_nwb_recording_extractor import (
     _stream_nwb,
@@ -29,13 +29,12 @@ from ..utils.acquisition_format import resolve_session_source
 from ..utils.completed_steps import clear_step_completion, record_step_completion
 from ..utils.nwb_io import open_nwbfile_io, write_nwbfile_from_source
 from ..utils.nwb_metadata import (
-    derive_channels,
+    SESSION_TABLE_COLUMNS_KEY,
     load_yaml,
     parse_session_start_time,
-    session_metadata,
+    stale_column_values,
 )
 from ..utils.progress import step_error_handler
-from ..utils.session_table import session_key
 from ..utils.utils import (
     RAISE_ISSUE_URL,
     run_folder_for_run,
@@ -221,8 +220,7 @@ def export_session_to_nwb(
     guppy_folder_path : str
         Path to the GuPPy ``<session>_output_<run>`` directory.
     metadata_overlay : dict
-        The session's metadata, as returned by :func:`~guppy.utils.nwb_metadata.session_metadata`.
-        Applied on top of the auto-filled metadata; empty to export the auto-filled metadata alone.
+        The session's metadata, as saved in its run folder by Step 6. Applied on top of the auto-filled metadata; empty to export the auto-filled metadata alone.
         Not used when ``nwb_source`` is given.
     nwbfile_path : str or Path
         Output path for the written ``.nwb`` file.
@@ -271,7 +269,7 @@ def export_session_to_nwb(
             f"'{acquisition_format}' raw files do not record one, so it must be supplied in "
             f"Step 6 (Input Metadata) before exporting."
         )
-    # A start time read from the session table arrives as the cell's text, which NWBFile rejects.
+    # A start time saved by an older GuPPy, or edited by hand, may be text, which NWBFile rejects.
     metadata["NWBFile"]["session_start_time"] = parse_session_start_time(metadata["NWBFile"]["session_start_time"])
 
     converter.run_conversion(
@@ -298,13 +296,12 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
     _validate_artifact_removal_methods(
         pairs=pairs, output_root_folder=output_root_folder, input_root_folder=input_root_folder
     )
-    project_metadata_path = metadata_yaml_path(output_root_folder=output_root_folder)
-    project_metadata = load_yaml(project_metadata_path) if Path(project_metadata_path).exists() else {}
+    column_mapping = read_metadata_columns(output_root_folder=output_root_folder)
     # Checks up front that the session table has every column the metadata reads, so a missing one
     # stops the step once rather than failing each session.
-    session_table_values(
-        metadata=project_metadata,
-        session_paths=[],
+    values_by_session = session_table_values(
+        metadata={SESSION_TABLE_COLUMNS_KEY: column_mapping},
+        session_paths=[session_path for session_path, _run_name in pairs],
         input_root_folder=input_root_folder,
         output_root_folder=output_root_folder,
     )
@@ -327,19 +324,22 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
                 session_folder_path=session_path, inputParameters=inputParameters
             )
             metadata_overlay = {}
-            if nwb_source is None and project_metadata:
-                session_values = session_table_values(
-                    metadata=project_metadata,
-                    session_paths=[session_path],
-                    input_root_folder=input_root_folder,
-                    output_root_folder=output_root_folder,
-                )[session_path]
-                metadata_overlay = session_metadata(
-                    metadata=project_metadata,
-                    session=session_key(session_path=session_path, input_root_folder=input_root_folder),
-                    channels=derive_channels(output_dir=guppy_folder_path),
-                    session_values=session_values,
+            metadata_path = metadata_yaml_path(run_folder=guppy_folder_path)
+            if nwb_source is None and Path(metadata_path).exists():
+                metadata_overlay = load_yaml(metadata_path)
+                stale = stale_column_values(
+                    file_metadata=metadata_overlay,
+                    column_mapping=column_mapping,
+                    session_values=values_by_session[session_path],
                 )
+                # The saved file is what is exported, so a session table edited since would be
+                # silently ignored.
+                if stale:
+                    raise ValueError(
+                        f"{', '.join(stale)} in {metadata_path} no longer match the session table, which "
+                        "changed after the metadata was saved. Save the metadata again in Step 6 (Input "
+                        "Metadata) to read the new values."
+                    )
             export_session_to_nwb(
                 session_folder_path=session_path,
                 acquisition_format=acquisition_format,

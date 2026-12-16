@@ -336,6 +336,144 @@ class TestSessionOverridesFrom:
         }
 
 
+TWO_SITE_CHANNELS = [m.Channel("dms", "signal", "Dv1A"), m.Channel("dls", "signal", "Dv2A")]
+
+
+def _session_file(*, subject_id: str, strain: str | None = None, sites: tuple[str, ...] = ("dms", "dls")) -> dict:
+    subject = {"subject_id": subject_id, "species": "Mus musculus"}
+    if strain is not None:
+        subject["strain"] = strain
+    channels = [channel for channel in TWO_SITE_CHANNELS if channel.recording_site in sites]
+    return {
+        "NWBFile": {"lab": "Lerner Lab"},
+        "Subject": subject,
+        "Devices": {"fiber": {"name": "fiber"}},
+        "FiberPhotometry": {
+            "FiberPhotometryTable": {
+                "name": "FiberPhotometryTable",
+                "description": "channels",
+                "rows": {channel.table_row_key: {"location": channel.recording_site} for channel in channels},
+            },
+            **m._role_series(channels=channels),
+        },
+    }
+
+
+class TestCombineSessionFiles:
+    def test_values_every_session_holds_are_shared(self):
+        files = {"a": _session_file(subject_id="m1"), "b": _session_file(subject_id="m1")}
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined == _session_file(subject_id="m1")
+
+    def test_a_value_most_sessions_hold_is_shared_and_the_others_keep_their_own(self):
+        files = {
+            "a": _session_file(subject_id="m1"),
+            "b": _session_file(subject_id="m1", strain="C57BL/6J"),
+            "c": _session_file(subject_id="m1"),
+        }
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert "strain" not in combined["Subject"]
+        assert combined[m.SESSION_OVERRIDES_KEY] == {"b": {"Subject": {"strain": "C57BL/6J"}}}
+
+    def test_a_shared_value_one_session_lacks_is_cleared_for_it(self):
+        files = {
+            "a": _session_file(subject_id="m1", strain="C57BL/6J"),
+            "b": _session_file(subject_id="m1"),
+            "c": _session_file(subject_id="m1", strain="C57BL/6J"),
+        }
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined["Subject"]["strain"] == "C57BL/6J"
+        assert combined[m.SESSION_OVERRIDES_KEY] == {"b": {"Subject": {"strain": ""}}}
+
+    def test_linked_fields_are_left_to_the_session_table(self):
+        files = {"a": _session_file(subject_id="m1"), "b": _session_file(subject_id="m2")}
+
+        combined = m.combine_session_files(
+            files=files, column_mapping={"Subject": {"subject_id": "animal"}}, channels=TWO_SITE_CHANNELS
+        )
+
+        assert "subject_id" not in combined["Subject"]
+        assert m.SESSION_OVERRIDES_KEY not in combined
+        assert combined[m.SESSION_TABLE_COLUMNS_KEY] == {"Subject": {"subject_id": "animal"}}
+
+    def test_a_session_recording_fewer_sites_shares_the_devices(self):
+        files = {"a": _session_file(subject_id="m1", sites=("dms",)), "b": _session_file(subject_id="m1")}
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined["FiberPhotometry"]["FiberPhotometryTable"]["rows"] == {
+            "dms_signal": {"location": "dms"},
+            "dls_signal": {"location": "dls"},
+        }
+        assert m.SESSION_OVERRIDES_KEY not in combined
+
+    def test_a_session_with_other_devices_keeps_its_own(self):
+        other = _session_file(subject_id="m1")
+        other["Devices"] = {"fiber": {"name": "fiber", "description": "borrowed"}}
+        files = {"a": _session_file(subject_id="m1"), "b": other, "c": _session_file(subject_id="m1")}
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined["Devices"] == {"fiber": {"name": "fiber"}}
+        assert combined[m.SESSION_OVERRIDES_KEY]["b"]["Devices"] == {
+            "fiber": {"name": "fiber", "description": "borrowed"}
+        }
+
+    def test_round_trips_through_session_file(self):
+        files = {
+            "a": _session_file(subject_id="m1", sites=("dms",)),
+            "b": _session_file(subject_id="m2", strain="C57BL/6J"),
+        }
+        mapping = {"Subject": {"subject_id": "animal"}}
+        rows = {"a": {"animal": "m1"}, "b": {"animal": "m2"}}
+        channels = {"a": TWO_SITE_CHANNELS[:1], "b": TWO_SITE_CHANNELS}
+
+        combined = m.combine_session_files(files=files, column_mapping=mapping, channels=TWO_SITE_CHANNELS)
+
+        for session, file in files.items():
+            assert (
+                m.session_file(
+                    metadata=combined, session=session, channels=channels[session], session_values=rows[session]
+                )
+                == file
+            )
+
+
+class TestStaleColumnValues:
+    def test_a_saved_value_matching_its_cell_is_current(self):
+        assert (
+            m.stale_column_values(
+                file_metadata={"Subject": {"subject_id": "m1"}},
+                column_mapping={"Subject": {"subject_id": "animal"}},
+                session_values={"animal": "m1"},
+            )
+            == []
+        )
+
+    def test_a_cell_changed_since_saving_is_stale(self):
+        assert m.stale_column_values(
+            file_metadata={"Subject": {"subject_id": "m1"}},
+            column_mapping={"Subject": {"subject_id": "animal"}},
+            session_values={"animal": "m9"},
+        ) == ["Subject.subject_id"]
+
+    def test_a_start_time_saved_as_a_timestamp_matches_its_text(self):
+        assert (
+            m.stale_column_values(
+                file_metadata={"NWBFile": {"session_start_time": datetime(2018, 10, 30, 15, 33, 32, tzinfo=UTC)}},
+                column_mapping={"NWBFile": {"session_start_time": "start"}},
+                session_values={"start": "2018-10-30T10:33:32-05:00"},
+            )
+            == []
+        )
+
+
 class TestSessionStartTime:
     def test_build_normalizes_the_form_string_to_a_datetime(self, channels):
         # NWBFile rejects a string, so the value must not survive as one through the YAML.
