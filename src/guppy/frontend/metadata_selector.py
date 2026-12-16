@@ -88,6 +88,42 @@ _COLUMN_SECTION = {key: section for section, keys in COLUMN_KEYS.items() for key
 _LINK_MENU_STYLESHEET = (
     ".bk-Menu { width: max-content !important; white-space: nowrap; left: auto !important; right: 0 !important; }"
 )
+# About how many characters a locked field shows before its text is cut off: a single field, and a
+# field as wide as the page.
+_FIELD_CHARACTERS = 34
+_WIDE_FIELD_CHARACTERS = 110
+
+
+def _hover_tip(text: str) -> str:
+    """Return a stylesheet showing ``text`` in a small dark box above a widget while it is hovered.
+
+    For widgets such as the dropdown button, which have no tooltip of their own.
+    """
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f"""
+:host {{ position: relative; }}
+:host::after {{
+  content: "{escaped}";
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: 260px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #212529;
+  color: white;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  pointer-events: none;
+  z-index: 20;
+  visibility: hidden;
+}}
+:host(:hover)::after {{ visibility: visible; transition: visibility 0s 0.5s; }}
+"""
+
+
 # A field holding one session's own value, set apart from the shared values around it.
 _OVERRIDDEN_STYLESHEET = f"""
 :host input, :host select, :host textarea {{
@@ -447,6 +483,7 @@ class MetadataSelector:
         # Shown in the field's place while it is read from a column: the column's values, locked.
         display = pn.widgets.TextInput(
             name=widget.name,
+            description=widget.description,
             disabled=True,
             visible=False,
             stylesheets=[sheet for sheet in widget.stylesheets if sheet == style.REQUIRED_STYLESHEET],
@@ -509,14 +546,23 @@ class MetadataSelector:
             display.visible = bool(column)
             if column:
                 display.name = f"{self.base_labels[key]} (column '{column}')"
-                display.description = (
-                    f"Each session takes its cell in the session table's '{column}' column, so this field is "
-                    "set in the session table, not here. Pick one session to see its own cell."
+                display.value, display.placeholder = self._column_summary(
+                    column, characters=_WIDE_FIELD_CHARACTERS if display.sizing_mode else _FIELD_CHARACTERS
                 )
-                display.value, display.placeholder = self._column_summary(column)
+            tip = (
+                f"Read from the session table's '{column}' column: each session takes its own cell, set in the "
+                "session table."
+                if column
+                else "Read this field from a session-table column."
+            )
+            menu.stylesheets = [_LINK_MENU_STYLESHEET, _hover_tip(tip)]
 
-    def _column_summary(self, column: str) -> tuple[str, str]:
-        """Return what a linked field shows: the column's values for the sessions in view, and a placeholder."""
+    def _column_summary(self, column: str, *, characters: int) -> tuple[str, str]:
+        """Return what a linked field shows: the column's values for the sessions in view, and a placeholder.
+
+        The values are listed in session order when they fit in ``characters``; otherwise the first and
+        last stand for the rest, beside how many there are.
+        """
         if column not in self.session_table_columns:
             return "", "this column is not in the session table"
         sessions = list(self.session_channels) if self.view == ALL_SESSIONS else [self.view]
@@ -525,7 +571,14 @@ class MetadataSelector:
         empty = len(cells) - sum(1 for cell in cells if cell)
         if not values:
             return "", "empty cell" if self.view != ALL_SESSIONS else "every cell is empty"
-        return ", ".join(values) + (f" ({empty} empty)" if empty else ""), ""
+        suffix = f" ({empty} empty)" if empty else ""
+        for text in (
+            ", ".join(values) + suffix,
+            f"{values[0]} … {values[-1]} ({len(values)} values{f', {empty} empty' if empty else ''})",
+        ):
+            if len(text) <= characters:
+                return text, ""
+        return f"{len(values)} values" + suffix, ""
 
     def _overridden_keys(self) -> set[str]:
         if self.view == ALL_SESSIONS:

@@ -523,6 +523,35 @@ class TestSessionPicker:
 
         assert (display.value, display.disabled) == ("M1 (1 empty)", True)
 
+    def test_a_locked_field_keeps_its_own_help_and_the_link_button_explains_the_link(self, selector):
+        assert selector.column_displays["subject_id"].description == selector.subject_id.description
+        assert "Read from the session table's 'animal' column" in selector.link_menus["subject_id"].stylesheets[-1]
+        assert "Read this field from a session-table column." in selector.link_menus["lab"].stylesheets[-1]
+
+    def test_too_many_values_to_list_show_the_first_and_last(self, panel_extension):
+        sessions = [f"sub-{number:02d}/day1" for number in range(1, 11)]
+        selector = MetadataSelector(
+            channels=CHANNELS,
+            initial_metadata={"SessionTableColumns": {"Subject": {"subject_id": "animal"}}},
+            session_table_columns=["animal"],
+            session_channels={session: CHANNELS for session in sessions},
+            session_rows={session: {"animal": session.split("/")[0]} for session in sessions},
+        )
+
+        assert selector.column_displays["subject_id"].value == "sub-01 … sub-10 (10 values)"
+
+    def test_values_too_long_for_first_and_last_are_counted(self, panel_extension):
+        times = ["2018-10-30T10:33:32-05:00", "2018-10-31T10:41:07-05:00"]
+        selector = MetadataSelector(
+            channels=CHANNELS,
+            initial_metadata={"SessionTableColumns": {"NWBFile": {"session_start_time": "start"}}},
+            session_table_columns=["start"],
+            session_channels={"m1/day1": CHANNELS, "m1/day2": CHANNELS},
+            session_rows={"m1/day1": {"start": times[0]}, "m1/day2": {"start": times[1]}},
+        )
+
+        assert selector.column_displays["session_start_time"].value == "2 values"
+
     def test_a_session_shows_its_own_cell_in_a_linked_field(self, selector):
         selector.session_picker.value = "m1/day1"
 
