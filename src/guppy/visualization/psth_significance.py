@@ -21,7 +21,7 @@ BAND_COLOR = SIGNAL
 SIGNIFICANT_COLOR = HIGHLIGHT
 
 # Fraction of the plotted vertical range the significance bar occupies.
-_BAR_HEIGHT_FRACTION = 0.04
+BAR_HEIGHT_FRACTION = 0.04
 
 
 def significant_intervals(*, timestamps: np.ndarray, significant: np.ndarray) -> list[tuple[float, float]]:
@@ -69,7 +69,7 @@ def build_significance_bar(
     hv.Rectangles
         One rectangle per significant stretch, empty when nothing is significant.
     """
-    height = (top - bottom) * _BAR_HEIGHT_FRACTION
+    height = (top - bottom) * BAR_HEIGHT_FRACTION
     bars = [
         (start, top - height, end, top)
         for start, end in significant_intervals(timestamps=timestamps, significant=significant)
@@ -124,7 +124,7 @@ def build_significance_panel(
     bottom = float(np.nanmin(ci_lower))
     top = float(np.nanmax(ci_upper))
     # Headroom so the significance bar does not sit on top of the band itself.
-    top = top + (top - bottom) * (_BAR_HEIGHT_FRACTION * 2)
+    top = top + (top - bottom) * (BAR_HEIGHT_FRACTION * 2)
 
     band = hv.Spread(
         (timestamps, estimate, estimate - ci_lower, ci_upper - estimate),

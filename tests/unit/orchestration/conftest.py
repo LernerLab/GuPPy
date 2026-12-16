@@ -57,4 +57,6 @@ def base_input_parameters(tmp_path) -> dict[str, object]:
         "transient_minimum_rise": 2.0,
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
+        "group_by": [],
+        "unit_of_analysis": "Session",
     }

@@ -241,16 +241,22 @@ If the thing measured on its own schedule was recorded as data rather than watch
 
 ### Significance Testing
 
-*Used by: Step 4 (Compute the PSTH), and Group Analysis.*
+*Used by: Step 4 (Compute the PSTH), Group Analysis, and Step 5 (Visualization).*
 
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
+| Group By | Columns whose values split the selected sessions into groups. | list | none | `run name` and the session-table columns |
+| Unit of Analysis | What one independent sample in a group is. | str | `Session` | `Session` and the session-table columns not grouped by |
 | Compute PSTH Significance? | Bootstrap which stretches of the PSTH window are significant. | bool | `False` | `True` / `False` |
 | Significance Level (α) | Two-sided threshold the confidence interval is computed at. | float | `0.05` | strictly between 0 and 1 |
 | Bootstrap Resamples | How many resamples each interval is built from. | int | `1000` | positive |
 | Event A / Event B | Pairs of events to compare against each other. | table | one blank row | event labels from Step 1 |
 
-**Compute PSTH Significance?** turns on bootstrap significance testing. With it on, every event is tested against zero — "is there a response at all, and when?" — for each recording site and metric. The results are written into `psth_significance_output/` and shown on the **Significance** tab in Step 5. Off by default, since the test adds several seconds per comparison. See the [explainer](../explanation/psth_significance.md) for what the test does and how to read it.
+**Group By** names the columns Group Analysis makes groups by: the selected sessions sharing a value in a column form one group, and each column makes its own groups. The columns come from the session table edited on the Label Groups page, plus `run name`, which makes one group per selected run name. Step 5 opens the groups of the chosen columns alongside the selected runs. See [Analyze a group of sessions](../how-to/group-analysis.md).
+
+**Unit of Analysis** sets what each group treats as one independent sample. With `Session`, each member session is its own unit. With a column such as `subject`, the sessions sharing a value are averaged into one trace before the group's mean and standard error, so the group's *n* is the number of subjects. Groups holding the same units are compared paired. See [Pseudoreplication](../explanation/pseudoreplication.md) for how to choose it.
+
+**Compute PSTH Significance?** turns on bootstrap significance testing. With it on, every event is tested against zero — "is there a response at all, and when?" — for each recording site and metric. The results are written into `psth_significance_output/` and shown on the **PSTH Comparisons** tab in Step 5. In Group Analysis it also puts a confidence interval on the difference between each pair of groups, shown in that tab's **Group A vs Group B** card. Off by default, since the test adds several seconds per comparison. See the [explainer](../explanation/psth_significance.md) for what the test does and how to read it.
 
 **Significance Level (α)** is the two-sided threshold: `0.05` gives a 95% interval, `0.01` a 99% one. A stricter alpha widens the interval, so fewer stretches clear zero. The value is recorded in each result file alongside the significance flags, since the flags mean nothing without it.
 
@@ -258,7 +264,7 @@ If the thing measured on its own schedule was recorded as data rather than watch
 
 **Event A / Event B** is the table of pairs to compare against each other, using the event labels assigned in Step 1 (Label Stores). It starts with one blank row; **+ Add Comparison** appends another, and the ✕ beside a row removes it. There is no limit on the number of pairs. Testing against zero needs no configuration because there is only one sensible version of it; which two events are worth contrasting is a scientific judgement, so you name those. Each pair is compared within every recording site and metric present. Leave the table blank to run only the tests against zero.
 
-Comparisons run **inside a single output folder**. Run the step on a session run folder and its trials are resampled; run Group Analysis on a group folder and that group's session averages are, which is the correct unit for a group-level claim. Comparing two different folders — one session against another, or one group against another — is not yet supported.
+Comparisons run **inside a single output folder**. In a session run folder the trials are resampled. In a group folder the group's units of analysis, its sessions or subjects, are resampled, and two events are compared paired over the units both hold. Group Analysis also compares every pair of groups made from the same Group By column.
 
 Requires a non-zero **Window for Moving Average Filter**, since the minimum duration of a significant stretch is derived from it.
 
@@ -309,6 +315,7 @@ The table is sorted alphabetically by internal name. Each row links to the secti
 | `controlFitWindowStart` | Control Fit Window Start Time (s) | [Control Channel Fitting](#control-channel-fitting) |
 | `dandi_uri_map` | (DANDI selector) | [Input Folder Selection](#input-folder-selection) |
 | `filter_window` | Window for Moving Average Filter | [Signal Filtering](#signal-filtering) |
+| `group_by` | Group By | [Significance Testing](#significance-testing) |
 | `highAmpFilt` | HAFT | [Transient Detection](#transient-detection) |
 | `input_root_folder` | (input root folder browser) | [Root Folder Selection](#root-folder-selection) |
 | `isosbestic_control` | Isosbestic Control Channel? | [Control Channel Fitting](#control-channel-fitting) |
@@ -335,6 +342,7 @@ The table is sorted alphabetically by internal name. Each row links to the secti
 | `transient_detection_method` | Transient Detection Method | [Transient Detection](#transient-detection) |
 | `transient_minimum_rise` | Minimum Rise | [Transient Detection](#transient-detection) |
 | `transientsThresh` | TD Thresh | [Transient Detection](#transient-detection) |
+| `unit_of_analysis` | Unit of Analysis | [Significance Testing](#significance-testing) |
 | `use_time_or_trials` | Bin PSTH Trials By | [PSTH Computation](#psth-computation) |
 | `useTransientsAsEvents` | Use Transients as Events? | [Transient Detection](#transient-detection) |
 | `zscore_method` | Z-Score Computation Method | [Z-Score Normalization](#z-score-normalization) |

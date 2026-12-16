@@ -10,6 +10,7 @@ import pytest
 
 from guppy.analysis.standard_io import (
     read_covariate_correlations_from_hdf5,
+    read_psth_significance_from_hdf5,
     read_tonic_from_hdf5,
 )
 from guppy.frontend.visualization_dashboard import VisualizationDashboard
@@ -28,13 +29,20 @@ from guppy.testing.api import (
 from guppy.testing.covariate_session import RECORDING_SITE as COVARIATE_RECORDING_SITE
 from guppy.testing.covariate_session import SESSION_NAME as COVARIATE_SESSION_NAME
 from guppy.testing.covariate_session import run_covariate_session
-from guppy.utils.utils import output_label_under, parse_run_name, run_folder_for_run
+from guppy.utils.completed_steps import read_completed_steps
+from guppy.utils.utils import (
+    output_label_under,
+    parse_run_name,
+    run_folder_for_run,
+)
 from guppy_test_data import STUBBED_TESTING_DATA
 
 SESSION_SUBDIRS = [
     "tdt/Photo_048_392-200728-121222",
     "tdt/Photo_63_207-181030-103332",
 ]
+# Each copied session's path below the input root folder, which names it as a unit of analysis.
+SESSION_KEYS = [Path(subdirectory).name for subdirectory in SESSION_SUBDIRS]
 STORE_ID_TO_STORE_LABEL = {
     "Dv1A": "control_dms",
     "Dv2A": "signal_dms",
@@ -125,7 +133,7 @@ def saline_group(processed_sessions):
         base_dir=base_dir,
         selected_folders=selected_folders,
         selected_runs={folder: ["1"] for folder in selected_folders},
-        compare_by=["treatment"],
+        group_by=["treatment"],
     )
     return member_run_folders
 
@@ -200,14 +208,14 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
     set_session_table_column(
         base_dir=base_dir, column="condition", values={folder: "cross_condition" for folder in selected_folders}
     )
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["condition"])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["condition"])
 
     # Both events must be averaged even though no session has both -- cross-condition
     # averaging that the pre-#368 validation rejected outright.
     average_directory = _group_folder(base_dir=base_dir, column="condition", group_name="cross_condition")
     expected_columns_by_event = {
-        "rewarded_nose_pokes": "Photo_048_392-200728-121222/output_1",
-        "unrewarded_nose_pokes": "Photo_63_207-181030-103332/output_1",
+        "rewarded_nose_pokes": "Photo_048_392-200728-121222",
+        "unrewarded_nose_pokes": "Photo_63_207-181030-103332",
     }
     for event, contributing_session in expected_columns_by_event.items():
         average_path = average_directory / f"{event}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
@@ -227,7 +235,7 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
         base_dir=base_dir,
         selected_folders=selected_folders,
         selected_runs=selected_runs,
-        compare_by=["condition"],
+        group_by=["condition"],
     )
 
     # The page offers each selected session run and the group; choosing the group builds its dashboard.
@@ -247,6 +255,41 @@ def test_group_analysis_different_event_names_per_session(copied_sessions):
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_dashboard_opens_when_a_folder_name_holds_a_spaced_dash(tmp_path):
+    """A group's trial columns name each member by its path, so a folder named with " - " lands in them."""
+    temporary_base_directory = tmp_path / "input_root_folder"
+    dashed_folder = temporary_base_directory / "my data - folder"
+    dashed_folder.mkdir(parents=True)
+    _, selected_folders = _copy_sessions(dashed_folder)
+    base_dir = str(temporary_base_directory)
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL)
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    step4(**common_kwargs, selected_runs=selected_runs)
+    set_session_table_column(
+        base_dir=base_dir, column="treatment", values={folder: "saline" for folder in selected_folders}
+    )
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
+
+    hv.extension("bokeh")
+    page = step5(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
+    page.choose_folder(path=str(_group_folder(base_dir=base_dir, column="treatment", group_name="saline")))
+
+    plotter = page.dashboard.plotter
+    assert list(plotter.psth_y) == ["1 - my data - folder/Photo_048_392-200728-121222"]
+    plotter.psth_y = list(plotter.param.psth_y.objects.values())
+    plotter.select_trials_checkbox = ["just trials"]
+    overlay = plotter.plot_specific_trials()
+    assert list(overlay.keys()) == [
+        "my data - folder/Photo_048_392-200728-121222",
+        "my data - folder/Photo_63_207-181030-103332",
+    ]
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
 def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, saline_group):
     """The Group Analysis step averages the runs sharing a value into <output root>/groups/<column>/<value>_group.
 
@@ -261,7 +304,11 @@ def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, 
     assert not (Path(base_dir) / "average").exists()
 
     with (group_folder / "group_members.json").open() as manifest_file:
-        assert json.load(manifest_file) == {"member_run_folders": member_run_folders}
+        assert json.load(manifest_file) == {
+            "member_run_folders": member_run_folders,
+            "unit_of_analysis": "Session",
+            "member_units": dict(zip(member_run_folders, SESSION_KEYS, strict=True)),
+        }
 
     assert (group_folder / "GuPPyParamtersUsed.json").exists()
 
@@ -270,12 +317,104 @@ def test_group_analysis_step_writes_a_named_group_directory(processed_sessions, 
 
     group_psth_path = group_folder / f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
     group_psth = pd.read_hdf(group_psth_path, key="df")
-    # One column per member run, named by its path under the output directory, plus
+    # One column per member session, named by its path below the input root folder, plus
     # mean/err/timestamps.
-    output_base = default_output_root_folder(base_dir=base_dir)
-    for run_folder in member_run_folders:
-        assert output_label_under(path=run_folder, root=output_base) in group_psth.columns
-    assert list(group_psth.columns[-3:]) == ["timestamps", "mean", "err"]
+    assert list(group_psth.columns) == SESSION_KEYS + ["timestamps", "mean", "err"]
+
+
+def test_group_analysis_step_records_itself_in_each_member_run(saline_group):
+    for run_folder in saline_group:
+        assert "group_analysis" in read_completed_steps(folder=run_folder)
+
+
+def test_group_analysis_step_saves_its_parameters_in_each_member_run(processed_sessions, saline_group):
+    base_dir, selected_folders = processed_sessions
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs={folder: ["1"] for folder in selected_folders},
+        group_by=["treatment"],
+    )
+
+    for run_folder in saline_group:
+        with (Path(run_folder) / "GuPPyParamtersUsed.json").open() as parameters_file:
+            parameters = json.load(parameters_file)
+        assert (parameters["group_by"], parameters["unit_of_analysis"]) == (["treatment"], "Session")
+
+
+def test_group_analysis_refuses_members_computed_with_different_parameters(copied_sessions):
+    base_dir, selected_folders = copied_sessions
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL)
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    for folder, bin_psth_trials in zip(selected_folders, [0, 2], strict=True):
+        step4(
+            base_dir=base_dir,
+            selected_folders=[folder],
+            selected_runs={folder: ["1"]},
+            bin_psth_trials=bin_psth_trials,
+        )
+    set_session_table_column(
+        base_dir=base_dir, column="treatment", values={folder: "saline" for folder in selected_folders}
+    )
+
+    with pytest.raises(ValueError, match="different values of 'bin_psth_trials'"):
+        group_analysis(
+            base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, group_by=["treatment"]
+        )
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize(
+    ("subject_column", "subjects", "expected_columns"),
+    [("subject_alike", ["m1", "m1"], ["m1"]), ("subject_apart", ["m1", "m2"], ["m1", "m2"])],
+)
+def test_group_analysis_averages_runs_into_subjects(
+    processed_sessions, saline_group, subject_column, subjects, expected_columns
+):
+    """With a subject column as the unit of analysis, a group has one PSTH column per subject, not per run."""
+    base_dir, selected_folders = processed_sessions
+    member_run_folders = saline_group
+    cohort_column = f"cohort_{subject_column}"
+    set_session_table_column(
+        base_dir=base_dir, column=cohort_column, values={folder: "all" for folder in selected_folders}
+    )
+    set_session_table_column(
+        base_dir=base_dir, column=subject_column, values=dict(zip(selected_folders, subjects, strict=True))
+    )
+
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs={folder: ["1"] for folder in selected_folders},
+        group_by=[cohort_column],
+        unit_of_analysis=subject_column,
+    )
+
+    group_folder = _group_folder(base_dir=base_dir, column=cohort_column, group_name="all")
+    with (group_folder / "group_members.json").open() as manifest_file:
+        assert json.load(manifest_file) == {
+            "member_run_folders": member_run_folders,
+            "unit_of_analysis": subject_column,
+            "member_units": dict(zip(member_run_folders, subjects, strict=True)),
+        }
+    psth_name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
+    nested_psth = pd.read_hdf(group_folder / psth_name, key="df")
+    flat_psth = pd.read_hdf(
+        _group_folder(base_dir=base_dir, column="treatment", group_name="saline") / psth_name, key="df"
+    )
+    run_columns = SESSION_KEYS
+
+    assert list(nested_psth.columns) == expected_columns + ["timestamps", "mean", "err"]
+    if len(expected_columns) == 1:
+        np.testing.assert_allclose(nested_psth["m1"], flat_psth[run_columns].mean(axis=1), rtol=1e-6)
+        # A single subject has no between-subject spread.
+        np.testing.assert_array_equal(nested_psth["err"], np.zeros(len(nested_psth)))
+    else:
+        np.testing.assert_allclose(nested_psth[expected_columns].to_numpy(), flat_psth[run_columns].to_numpy())
+        np.testing.assert_allclose(nested_psth["err"], flat_psth["err"], rtol=1e-6)
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
@@ -289,7 +428,7 @@ def test_group_analysis_step_rebuilds_the_group_when_a_member_is_dropped(process
         base_dir=base_dir, column="batch", values={folder: "dropped" for folder in selected_folders}
     )
     group_analysis(
-        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, compare_by=["batch"]
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, group_by=["batch"]
     )
     group_folder = _group_folder(base_dir=base_dir, column="batch", group_name="dropped")
     psth_path = group_folder / f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
@@ -300,20 +439,22 @@ def test_group_analysis_step_rebuilds_the_group_when_a_member_is_dropped(process
         base_dir=base_dir,
         selected_folders=selected_folders[:1],
         selected_runs={selected_folders[0]: ["1"]},
-        compare_by=["batch"],
+        group_by=["batch"],
     )
 
     with (group_folder / "group_members.json").open() as manifest_file:
-        assert json.load(manifest_file) == {"member_run_folders": member_run_folders[:1]}
+        assert json.load(manifest_file) == {
+            "member_run_folders": member_run_folders[:1],
+            "unit_of_analysis": "Session",
+            "member_units": {member_run_folders[0]: SESSION_KEYS[0]},
+        }
     remaining = pd.read_hdf(psth_path, key="df")
-    output_base = default_output_root_folder(base_dir=base_dir)
-    assert output_label_under(path=member_run_folders[0], root=output_base) in remaining.columns
-    assert output_label_under(path=member_run_folders[1], root=output_base) not in remaining.columns
+    assert list(remaining.columns) == SESSION_KEYS[:1] + ["timestamps", "mean", "err"]
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_group_analysis_makes_one_group_per_value(processed_sessions):
-    """Sessions with different values in the compare-by column land in different groups."""
+    """Sessions with different values in the group-by column land in different groups."""
     base_dir, selected_folders = processed_sessions
     member_run_folders = [locate_run_folder(session=folder) for folder in selected_folders]
     set_session_table_column(
@@ -324,17 +465,20 @@ def test_group_analysis_makes_one_group_per_value(processed_sessions):
         base_dir=base_dir,
         selected_folders=selected_folders,
         selected_runs={folder: ["1"] for folder in selected_folders},
-        compare_by=["sex"],
+        group_by=["sex"],
     )
 
-    for group_name, member_run_folder in zip(["F", "M"], member_run_folders, strict=True):
+    for group_name, member_run_folder, session in zip(["F", "M"], member_run_folders, SESSION_KEYS, strict=True):
         group_folder = _group_folder(base_dir=base_dir, column="sex", group_name=group_name)
         with (group_folder / "group_members.json").open() as manifest_file:
-            assert json.load(manifest_file) == {"member_run_folders": [member_run_folder]}
+            assert json.load(manifest_file) == {
+                "member_run_folders": [member_run_folder],
+                "unit_of_analysis": "Session",
+                "member_units": {member_run_folder: session},
+            }
         psth_path = group_folder / f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5"
-        output_base = default_output_root_folder(base_dir=base_dir)
         assert list(pd.read_hdf(psth_path, key="df").columns) == [
-            output_label_under(path=member_run_folder, root=output_base),
+            session,
             "timestamps",
             "mean",
             "err",
@@ -352,22 +496,92 @@ def test_group_analysis_by_run_name_makes_one_group_per_run(copied_sessions):
     step3(**common_kwargs, selected_runs=selected_runs)
     step4(**common_kwargs, selected_runs=selected_runs)
 
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["run name"])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["run name"])
 
     for run_name in ["1", "2"]:
         group_folder = _group_folder(base_dir=base_dir, column="run name", group_name=run_name)
+        member_run_folders = [
+            run_folder_for_run(
+                folder,
+                run_name,
+                output_root_folder=default_output_root_folder(base_dir=base_dir),
+                input_root_folder=base_dir,
+            )
+            for folder in selected_folders
+        ]
         with (group_folder / "group_members.json").open() as manifest_file:
             assert json.load(manifest_file) == {
-                "member_run_folders": [
-                    run_folder_for_run(
-                        folder,
-                        run_name,
-                        output_root_folder=default_output_root_folder(base_dir=base_dir),
-                        input_root_folder=base_dir,
-                    )
-                    for folder in selected_folders
-                ]
+                "member_run_folders": member_run_folders,
+                "unit_of_analysis": "Session",
+                "member_units": dict(zip(member_run_folders, SESSION_KEYS, strict=True)),
             }
+
+    # Both groups hold the same two sessions, so the comparison pairs each session's two runs.
+    comparison_folder = _group_folder(base_dir=base_dir, column="run name", group_name="1").parent / "1_vs_2_comparison"
+    name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}"
+    result = read_psth_significance_from_hdf5(filepath=comparison_folder, name=name)
+    assert result["paired"].iloc[0] == 1
+    assert (result["n"].iloc[0], result["n_b"].iloc[0]) == (2, 2)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_analysis_compares_the_groups_of_a_column(processed_sessions):
+    """Two values of the group-by column are compared unpaired, and Step 5 shows their comparison."""
+    base_dir, selected_folders = processed_sessions
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    set_session_table_column(
+        base_dir=base_dir, column="condition", values={selected_folders[0]: "drug", selected_folders[1]: "saline"}
+    )
+
+    group_analysis(
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, group_by=["condition"]
+    )
+
+    drug_group = _group_folder(base_dir=base_dir, column="condition", group_name="drug")
+    saline_group = _group_folder(base_dir=base_dir, column="condition", group_name="saline")
+    comparison_folder = drug_group.parent / "drug_vs_saline_comparison"
+    name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}"
+    result = read_psth_significance_from_hdf5(filepath=comparison_folder, name=name)
+    drug_mean = pd.read_hdf(drug_group / f"{name}.h5", key="df")["mean"].to_numpy()
+    saline_mean = pd.read_hdf(saline_group / f"{name}.h5", key="df")["mean"].to_numpy()
+    np.testing.assert_allclose(result["mean_a"], drug_mean, rtol=1e-6)
+    np.testing.assert_allclose(result["mean_b"], saline_mean, rtol=1e-6)
+    np.testing.assert_allclose(result["estimate"], drug_mean - saline_mean, rtol=1e-6, atol=1e-9)
+    # Each session holds one value, so with the session as the unit of analysis the groups share no unit.
+    assert result["paired"].iloc[0] == 0
+    assert (result["n"].iloc[0], result["n_b"].iloc[0]) == (1, 1)
+
+    page = step5(
+        base_dir=base_dir, selected_folders=selected_folders, selected_runs=selected_runs, group_by=["condition"]
+    )
+    assert page.dashboard.tab_names[-1] == "PSTH Comparisons"
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_group_analysis_pairs_groups_that_share_a_subject(processed_sessions):
+    """With the subject as the unit of analysis, two groups of one mouse's sessions share that mouse and are compared paired."""
+    base_dir, selected_folders = processed_sessions
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    set_session_table_column(
+        base_dir=base_dir, column="dose", values={selected_folders[0]: "high", selected_folders[1]: "low"}
+    )
+    set_session_table_column(base_dir=base_dir, column="mouse", values={folder: "m1" for folder in selected_folders})
+
+    group_analysis(
+        base_dir=base_dir,
+        selected_folders=selected_folders,
+        selected_runs=selected_runs,
+        group_by=["dose"],
+        unit_of_analysis="mouse",
+    )
+
+    comparison_folder = _group_folder(base_dir=base_dir, column="dose", group_name="high").parent / (
+        "high_vs_low_comparison"
+    )
+    name = f"{EXPECTED_TTL}_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}"
+    result = read_psth_significance_from_hdf5(filepath=comparison_folder, name=name)
+    assert result["paired"].iloc[0] == 1
+    assert (result["n"].iloc[0], result["n_b"].iloc[0]) == (1, 1)
 
 
 # The covariate sample session runs 600 s; one epoch in each half.
@@ -412,7 +626,7 @@ def tonic_and_covariate_group(tmp_path_factory):
     set_session_table_column(
         base_dir=base_dir, column="condition", values={session: "injected" for session in sessions}
     )
-    group_analysis(base_dir=base_dir, selected_folders=sessions, selected_runs=selected_runs, compare_by=["condition"])
+    group_analysis(base_dir=base_dir, selected_folders=sessions, selected_runs=selected_runs, group_by=["condition"])
     group_folder = _group_folder(base_dir=base_dir, column="condition", group_name="injected")
     return group_folder, member_run_folders, base_dir
 

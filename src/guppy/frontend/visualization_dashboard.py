@@ -17,7 +17,6 @@ from .plot_card import (
     range_separator,
     toolbar_field,
 )
-from .psth_significance_view import build_psth_significance_view
 from .tonic_epochs import _tonic_result_sites, build_tonic_results_view
 
 pn.extension()
@@ -68,8 +67,8 @@ class VisualizationDashboard:
     externally; this class is responsible for widget creation, layout
     assembly, and serving the application.
 
-    With a plotter, the dashboard shows the PSTH, Heat Map, Tonic, Binned, Covariates
-    and Significance tabs. Without one, the output directory has no PSTH results, and
+    With a plotter, the dashboard shows the PSTH, Heat Map, Tonic, Binned and Covariates
+    tabs. Without one, the output directory has no PSTH results, and
     the dashboard shows only the Tonic, Binned and Covariates tabs that have results.
 
     Parameters
@@ -131,14 +130,12 @@ class VisualizationDashboard:
 
         self._psth_tab = self._build_psth_tab()
         self._heatmap_tab = self._build_heatmap_tab()
-        self._significance_tab = build_psth_significance_view(filepath, run_fields=self._run_fields())
         self._tabs = pn.Tabs(
             ("PSTH", self._psth_tab),
             ("Heat Map", self._heatmap_tab),
             ("Tonic", self._tonic_tab),
             ("Binned", self._binned_tab),
             ("Covariates", self._covariate_tab),
-            ("Significance", self._significance_tab),
             *trailing_tabs,
             # A tab's plots are drawn when it is first opened, so a multi-panel layout sizes
             # itself against the visible page; drawn while hidden, it collapses to zero width.

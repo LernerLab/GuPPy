@@ -877,7 +877,7 @@ class ParameterizedPlotter(param.Parameterized):
 
         if not self.psth_y:
             return None
-        selected_trials = [trial_label.split(" - ")[1] for trial_label in list(self.psth_y)]
+        selected_trials = [trial_label.split(" - ", 1)[1] for trial_label in list(self.psth_y)]
 
         # Refit the y-axis whenever the event / trial selection / display mode changes.
         self._reset_y_on_selection_change(

@@ -1,10 +1,14 @@
+from pathlib import Path
+
+import pandas as pd
 import panel as pn
 import pytest
 
-from guppy.frontend.across_runs_view import OutputFolder
-from guppy.frontend.visualization_page import VisualizationPage
+from guppy.analysis.io_utils import PSTH_SIGNIFICANCE_DIRNAME
+from guppy.analysis.standard_io import write_psth_significance_to_hdf5
+from guppy.frontend.visualization_page import OutputFolder, VisualizationPage
 
-DASHBOARD_TABS = ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates", "Significance"]
+DASHBOARD_TABS = ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates"]
 
 
 def field_labels(layout):
@@ -71,9 +75,6 @@ class TestVisualizationPage:
         assert select.options == {"mouse_01": output_folders[0].path, "mouse_02": output_folders[1].path}
         assert select.value == output_folders[0].path
 
-    def test_the_across_runs_tab_has_no_output_folder_dropdown(self, page, output_folders):
-        assert folder_selects(tab(page, "Across Runs"), output_folders) == []
-
     def test_one_folder_has_no_output_folder_dropdown(self, single_folder_page, output_folders):
         assert folder_selects(single_folder_page.layout, output_folders[:1]) == []
         assert "Output Folder" not in field_labels(single_folder_page.layout)
@@ -87,19 +88,31 @@ class TestVisualizationPage:
         (new_select,) = folder_selects(tab(page, "PSTH"), output_folders)
         assert new_select.value == output_folders[1].path
 
-    def test_the_across_runs_tab_follows_the_dashboards_own(self, page):
-        assert page.dashboard.tab_names == [
-            "PSTH",
-            "Heat Map",
-            "Tonic",
-            "Binned",
-            "Covariates",
-            "Significance",
-            "Across Runs",
-        ]
+    def test_without_computed_comparisons_only_the_dashboards_own_tabs_show(self, page):
+        assert page.dashboard.tab_names == DASHBOARD_TABS
 
-    def test_one_folder_has_no_across_runs_tab(self, single_folder_page):
-        assert "Across Runs" not in single_folder_page.dashboard.tab_names
+    def test_the_psth_comparisons_tab_follows_the_dashboards_own(self, output_folders, panel_extension):
+        results = Path(output_folders[0].path) / PSTH_SIGNIFICANCE_DIRNAME
+        results.mkdir()
+        write_psth_significance_to_hdf5(
+            filepath=results,
+            significance=pd.DataFrame(
+                {
+                    "timestamps": [-1.0, 0.0, 1.0],
+                    "estimate": [0.0, 1.0, 2.0],
+                    "ci_lower": [-1.0, 0.5, 1.5],
+                    "ci_upper": [1.0, 1.5, 2.5],
+                    "significant": [0, 0, 0],
+                    "alpha": 0.05,
+                    "n": 2,
+                }
+            ),
+            name="reward_dms_z_score_dms",
+        )
+
+        page = VisualizationPage(output_folders=output_folders, x_min=-1.0, x_max=1.0)
+
+        assert page.dashboard.tab_names == [*DASHBOARD_TABS, "PSTH Comparisons"]
 
     def test_choosing_a_folder_shows_its_dashboard(self, page, output_folders):
         page.choose_folder(path=output_folders[1].path)

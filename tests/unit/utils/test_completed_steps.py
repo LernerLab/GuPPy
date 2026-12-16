@@ -8,11 +8,9 @@ from guppy.utils.completed_steps import (
     StepSummary,
     clear_step_completion,
     read_completed_steps,
-    read_group_completed_steps,
     record_step_completion,
     summarize_step,
 )
-from guppy.utils.utils import write_group_members
 
 
 def at_hour(hour: int) -> datetime:
@@ -72,22 +70,6 @@ class TestClearStepCompletion:
     def test_folder_without_record_stays_without_one(self, tmp_path):
         clear_step_completion(folders=[str(tmp_path)], step="read_raw_data")
         assert not (tmp_path / COMPLETED_STEPS_FILENAME).exists()
-
-
-class TestReadGroupCompletedSteps:
-    def test_merges_latest_member_times_with_group_steps(self, tmp_path, run_folders):
-        write_record(run_folders[0], {"psth": at_hour(10), "preprocess": at_hour(9)})
-        write_record(run_folders[1], {"psth": at_hour(12)})
-        group_folder = tmp_path / "control_group"
-        group_folder.mkdir()
-        write_group_members(group_folder=str(group_folder), member_run_folders=[str(f) for f in run_folders])
-        write_record(group_folder, {"group_analysis": at_hour(11)})
-
-        assert read_group_completed_steps(group_folder=str(group_folder)) == {
-            "preprocess": at_hour(9),
-            "psth": at_hour(12),
-            "group_analysis": at_hour(11),
-        }
 
 
 class TestSummarizeStep:

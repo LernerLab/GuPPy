@@ -48,6 +48,7 @@ from guppy.orchestration.visualize import visualizeResults
 from guppy.utils import page_links
 from guppy.utils.session_table import (
     SESSION_COLUMN,
+    SESSION_UNIT,
     read_session_table,
     session_key,
     session_table_path,
@@ -1403,7 +1404,8 @@ def group_analysis(
     base_dir: str,
     selected_folders: Iterable[str],
     selected_runs: dict[str, list[str]],
-    compare_by: list[str],
+    group_by: list[str],
+    unit_of_analysis: str = SESSION_UNIT,
     select_for_compute_psth: str = "z_score",
     select_for_transients: str = "z_score",
     use_transients_as_events: bool = False,
@@ -1415,7 +1417,7 @@ def group_analysis(
     """Run the Group Analysis step headlessly, grouping the selected sessions by session-table columns.
 
     The project's session table must already exist in the output root folder and list every
-    selected session. Each value of each ``compare_by`` column among the selected sessions becomes a
+    selected session. Each value of each ``group_by`` column among the selected sessions becomes a
     group at ``<output root>/groups/<column>/<value>_group``.
 
     Parameters
@@ -1426,8 +1428,13 @@ def group_analysis(
         Session directories to group.
     selected_runs : dict of str to list of str
         Run names per session; each grouped session needs exactly one.
-    compare_by : list of str
-        Session-table columns the sessions are grouped by, or ``"run name"``. Chosen on the Label Groups page.
+    group_by : list of str
+        Session-table columns the sessions are grouped by, or ``"run name"``. Chosen in the homepage's
+        Significance Testing section.
+    unit_of_analysis : str
+        ``"Session"``, which keeps each session as its own unit, or the session-table column whose values each
+        group's runs are averaged into before the group mean and error. Chosen in the homepage's Significance
+        Testing section.
     select_for_compute_psth : str
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
@@ -1442,7 +1449,8 @@ def group_analysis(
     template = build_homepage()
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
-    template._widgets["compare_by"].value = list(compare_by)
+    template._widgets["group_by"].value = list(group_by)
+    template._widgets["unit_of_analysis"].value = unit_of_analysis
     input_params = template._hooks["getInputParameters"]()
 
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
@@ -1513,7 +1521,7 @@ def step5(
     npm_split_events: list[bool] | None = None,
     use_transients_as_events: bool = False,
     select_for_transients: str = "z_score",
-    compare_by: Iterable[str] = (),
+    group_by: Iterable[str] = (),
     selected_runs: dict[str, list[str]],
 ) -> VisualizationPage:
     """
@@ -1544,9 +1552,9 @@ def step5(
     select_for_transients : str
         Metric the transient detector ran on in step 4; must match the value step 4 ran
         with. One of ``'z_score'``, ``'dff'`` or ``'Both'``. Defaults to ``'z_score'``.
-    compare_by : iterable of str
+    group_by : iterable of str
         Session-table columns whose groups to visualize alongside the selected session runs,
-        chosen on the Label Groups page. Defaults to none (no groups).
+        chosen in the homepage's Significance Testing section. Defaults to none (no groups).
 
     Returns
     -------
@@ -1586,7 +1594,7 @@ def step5(
     # Select folders and fetch input parameters
     _point_form_at_output_directory(template=template, base_dir=base_dir)
     template._widgets["files_1"].value = abs_sessions
-    template._widgets["compare_by"].value = list(compare_by)
+    template._widgets["group_by"].value = list(group_by)
     input_params = template._hooks["getInputParameters"]()
 
     # Inject explicit NPM parameters

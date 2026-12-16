@@ -133,7 +133,7 @@ class TestVisualizationDashboard:
         assert requested["events"] == EVENTS
         assert requested["filepath"] == plotter.filepath
         assert dashboard.metric == "dff"
-        assert dashboard._tabs._names == ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates", "Significance"]
+        assert dashboard._tabs._names == ["PSTH", "Heat Map", "Tonic", "Binned", "Covariates"]
         assert list(dashboard._tabs.objects[2:]) == unchanged_tabs
 
     def test_changing_the_metric_in_one_tab_moves_the_other_tab_selector(self, dashboard, plotter, monkeypatch):
@@ -165,13 +165,7 @@ class TestVisualizationDashboard:
             "Tonic",
             "Binned",
             "Covariates",
-            "Significance",
         ]
-
-    def test_significance_tab_reports_an_empty_state_for_a_session_without_results(self, dashboard):
-        # The plotter fixture's directory holds no significance output, so the tab renders
-        # its note rather than failing -- which is what lets it be added unconditionally.
-        assert "No PSTH significance results" in dashboard._significance_tab[0].object
 
     def test_each_tab_is_drawn_when_first_opened(self, dashboard):
         # Drawn while hidden, the multi-panel Tonic, Binned and Covariates plots size

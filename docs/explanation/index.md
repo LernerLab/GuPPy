@@ -11,6 +11,7 @@ transient_detection
 cross_correlation
 psth
 psth_significance
+pseudoreplication
 artifacts
 isosbestic_correction
 nwb

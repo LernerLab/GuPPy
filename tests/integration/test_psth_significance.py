@@ -40,7 +40,7 @@ ALPHA = 0.01
 # The fewest resamples that resolve an ALPHA two-sided interval. Each resample batch of this
 # session's full-length PSTH holds about half a gigabyte, so the default 1000 is slow.
 BOOTSTRAP_RESAMPLES = 200
-EXPECTED_TWO_SAMPLE_COLUMNS = EXPECTED_ONE_SAMPLE_COLUMNS + ["n_b"]
+EXPECTED_TWO_SAMPLE_COLUMNS = EXPECTED_ONE_SAMPLE_COLUMNS + ["n_b", "paired"]
 
 
 def results_path(output_directory):
@@ -123,6 +123,8 @@ class TestSessionScopeSignificance:
         )
 
         assert list(significance.columns) == EXPECTED_TWO_SAMPLE_COLUMNS
+        # A run's two events are different trials, so they are compared unpaired.
+        assert (significance["paired"] == 0).all()
 
     def test_sample_counts_match_the_psth_trials(self, significance_output):
         psth = pd.read_hdf(Path(significance_output) / "port_entries_dms_z_score_dms.h5", key="df", mode="r")
@@ -263,7 +265,7 @@ class TestGroupScopeSignificance:
                 session: [parse_run_name(run_folder)]
                 for session, run_folder in zip(sessions, member_run_folders, strict=True)
             },
-            compare_by=["treatment"],
+            group_by=["treatment"],
             compute_psth_significance=True,
             psth_comparisons=[COMPARISON],
             psth_bootstrap_resamples=BOOTSTRAP_RESAMPLES,

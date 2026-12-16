@@ -38,7 +38,7 @@ from ..analysis.standard_io import (
 from ..utils import progress
 from ..utils.process_pool import run_starmap
 from ..utils.stores_list import read_stores_list
-from ..utils.utils import event_labels_for_analysis, read_Df
+from ..utils.utils import event_labels_for_analysis, is_group_folder, read_Df
 from ..utils.validation import (
     validate_comparison_events_available,
     validate_psth_comparisons,
@@ -80,9 +80,32 @@ def psth_metrics(inputParameters: dict[str, object]) -> list[str]:
     return ["z_score", "dff"]
 
 
+def psth_sample_columns(psth: pd.DataFrame) -> list[str]:
+    """Return the columns of a PSTH table that hold one trial or one group unit each.
+
+    Parameters
+    ----------
+    psth : pd.DataFrame
+        A PSTH table as written by ``create_Df_for_psth``.
+
+    Returns
+    -------
+    list of str
+        Column names, in table order, without the time axis, the summary columns and the
+        binned-trial columns.
+    """
+    # Selected by name rather than position: binned-trial columns sit between the trials
+    # and the time axis whenever bin_psth_trials is set.
+    return [
+        column
+        for column in psth.columns
+        if column not in _NON_SAMPLE_COLUMNS and not str(column).startswith(_BIN_COLUMN_PREFIX)
+    ]
+
+
 def read_psth_samples(
     *, filepath: str, event: str, recording_site: str, basename: str
-) -> tuple[np.ndarray, np.ndarray] | None:
+) -> tuple[np.ndarray, np.ndarray, list[str]] | None:
     """Read one PSTH file's resampling columns and its time axis.
 
     Parameters
@@ -98,33 +121,29 @@ def read_psth_samples(
 
     Returns
     -------
-    tuple of np.ndarray, or None
-        ``(samples, timestamps)`` where ``samples`` has shape
-        ``(num_samples, num_timepoints)``, or None when the directory holds no PSTH for
-        this combination.
+    tuple, or None
+        ``(samples, timestamps, units)`` where ``samples`` has shape
+        ``(num_samples, num_timepoints)`` and ``units`` names each sample: a trial in a run
+        folder, a unit such as a subject in a group folder. None when the directory holds no
+        PSTH for this combination.
     """
     psth_path = Path(filepath) / (f"{event}_{recording_site}_{basename}.h5")
     if not Path(psth_path).exists():
         return None
 
     psth = read_Df(filepath, f"{event}_{recording_site}", basename)
-    # Selected by name rather than position: binned-trial columns sit between the trials
-    # and the time axis whenever bin_psth_trials is set.
-    sample_columns = [
-        column
-        for column in psth.columns
-        if column not in _NON_SAMPLE_COLUMNS and not str(column).startswith(_BIN_COLUMN_PREFIX)
-    ]
-    samples = np.asarray(psth[sample_columns], dtype=float).T
+    units = psth_sample_columns(psth)
+    samples = np.asarray(psth[units], dtype=float).T
     timestamps = np.asarray(psth["timestamps"], dtype=float)
 
-    return samples, timestamps
+    return samples, timestamps, [str(unit) for unit in units]
 
 
 def compute_comparison(
     *,
     samples_a: np.ndarray,
     samples_b: np.ndarray | None,
+    paired: bool,
     timestamps: np.ndarray,
     minimum_consecutive_samples: int,
     significance_level: float,
@@ -140,6 +159,9 @@ def compute_comparison(
     samples_b : np.ndarray or None
         Resampling columns of the second PSTH for a two-sample comparison, or None to
         test ``samples_a`` against zero.
+    paired : bool
+        Whether row ``i`` of both sets is the same unit, so each unit's difference is
+        resampled. Otherwise the two sets are resampled independently.
     timestamps : np.ndarray
         PSTH time axis.
     minimum_consecutive_samples : int
@@ -155,12 +177,19 @@ def compute_comparison(
     -------
     pd.DataFrame
         One row per timepoint, with columns ``timestamps``, ``estimate``, ``ci_lower``,
-        ``ci_upper``, ``significant``, ``alpha`` and ``n`` (plus ``n_b`` when two-sample).
+        ``ci_upper``, ``significant``, ``alpha`` and ``n`` (plus ``n_b`` and ``paired`` when
+        two-sample).
     """
     if samples_b is None:
         estimate = np.nanmean(samples_a, axis=0)
         lower, upper = bootstrap_mean_confidence_interval(
             samples=samples_a, rng=rng, significance_level=significance_level, num_resamples=num_resamples
+        )
+    elif paired:
+        differences = samples_a - samples_b
+        estimate = np.nanmean(differences, axis=0)
+        lower, upper = bootstrap_mean_confidence_interval(
+            samples=differences, rng=rng, significance_level=significance_level, num_resamples=num_resamples
         )
     else:
         estimate = np.nanmean(samples_a, axis=0) - np.nanmean(samples_b, axis=0)
@@ -187,6 +216,7 @@ def compute_comparison(
     )
     if samples_b is not None:
         significance["n_b"] = samples_b.shape[0]
+        significance["paired"] = int(paired)
 
     return significance
 
@@ -230,6 +260,9 @@ def execute_one_comparison(
         Full pipeline input parameters; uses ``filter_window``, ``psthSignificanceAlpha``
         and ``psthBootstrapResamples``.
 
+    Two events in a group folder are compared paired over the units both PSTHs hold, and
+    two events in a run folder unpaired over their trials.
+
     Returns
     -------
     str or None
@@ -242,14 +275,20 @@ def execute_one_comparison(
     loaded_a = read_psth_samples(filepath=filepath, event=event_a, recording_site=recording_site, basename=basename)
     if loaded_a is None:
         return None
-    samples_a, timestamps = loaded_a
+    samples_a, timestamps, units_a = loaded_a
 
     samples_b = None
+    paired = False
     if event_b is not None:
         loaded_b = read_psth_samples(filepath=filepath, event=event_b, recording_site=recording_site, basename=basename)
         if loaded_b is None:
             return None
-        samples_b, _ = loaded_b
+        samples_b, _, units_b = loaded_b
+        paired = is_group_folder(filepath)
+        if paired:
+            shared = [unit for unit in units_a if unit in units_b]
+            samples_a = samples_a[[units_a.index(unit) for unit in shared]]
+            samples_b = samples_b[[units_b.index(unit) for unit in shared]]
 
     name = comparison_name(event_a=event_a, event_b=event_b, recording_site=recording_site, basename=basename)
 
@@ -273,6 +312,7 @@ def execute_one_comparison(
     significance = compute_comparison(
         samples_a=samples_a,
         samples_b=samples_b,
+        paired=paired,
         timestamps=timestamps,
         minimum_consecutive_samples=minimum_consecutive_samples_for(filter_window=inputParameters["filter_window"]),
         significance_level=inputParameters["psthSignificanceAlpha"],

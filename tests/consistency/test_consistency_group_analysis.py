@@ -80,7 +80,7 @@ def test_consistency_group_analysis(tmp_path):
     set_session_table_column(
         base_dir=str(tmp_base), column="cohort", values={folder: "consistency" for folder in selected_folders}
     )
-    group_analysis(**common_kwargs, selected_runs=selected_runs, compare_by=["cohort"])
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["cohort"])
 
     actual_output_dir = str(
         Path(default_output_root_folder(base_dir=str(tmp_base))) / "groups" / "cohort" / "consistency_group"
@@ -95,7 +95,7 @@ def test_consistency_group_analysis(tmp_path):
         # visualizer could read recording-site names off their filenames. Sites now come
         # from storesList.csv, so a group no longer writes them.
         name_map={"z_score_region.hdf5": None},
-        # A group labels each member run by its path below the output root folder, where the
-        # reference was written when a run folder carried its session in its own name.
-        label_map={f"{session}_output_1": f"{session}/output_1" for session in (Path(s).name for s in SESSION_SUBDIRS)},
+        # A group labels each member by its session's path below the input root folder, where the
+        # reference was written when it labeled each member by its run folder's name.
+        label_map={f"{session}_output_1": session for session in (Path(s).name for s in SESSION_SUBDIRS)},
     )
