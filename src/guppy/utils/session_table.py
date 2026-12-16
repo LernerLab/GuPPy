@@ -29,6 +29,9 @@ RUN_NAME_COLUMN = "run name"
 # this name, so no column of the table may take it either.
 RECORDING_SITES_COLUMN = "recording sites"
 
+# The unit of analysis that averages nothing beyond a session's own trials.
+SESSION_UNIT = "Session"
+
 
 def session_table_path(*, output_root_folder: str) -> str:
     """Return where a project's session table is stored.

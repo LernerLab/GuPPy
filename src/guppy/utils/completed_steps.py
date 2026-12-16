@@ -1,4 +1,4 @@
-"""The record of which pipeline steps have finished in a run or group folder, and when.
+"""The record of which pipeline steps have finished in a run folder, and when.
 
 Each step that leaves results on disk writes its name and finishing time into the
 ``completed_steps.json`` of every folder it worked on, so a reopened GuPPy can show how far
@@ -10,8 +10,6 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-
-from .utils import read_group_members
 
 COMPLETED_STEPS_FILENAME = "completed_steps.json"
 
@@ -25,7 +23,8 @@ UPSTREAM_STEPS = {
     "remove_artifacts": ("preprocess", "select_artifact_windows"),
     "tonic_analysis": ("preprocess", "remove_artifacts"),
     "psth": ("preprocess", "remove_artifacts"),
-    "group_analysis": ("psth",),
+    "label_groups": (),
+    "group_analysis": ("psth", "label_groups"),
     "input_metadata": (),
     "export_nwb": ("psth", "input_metadata"),
 }
@@ -60,7 +59,7 @@ def read_completed_steps(*, folder: str) -> dict[str, datetime]:
     Parameters
     ----------
     folder : str
-        Run or group folder.
+        Run folder.
 
     Returns
     -------
@@ -87,7 +86,7 @@ def record_step_completion(*, folders: list[str], step: str) -> None:
     Parameters
     ----------
     folders : list of str
-        Run or group folders the step worked on.
+        Run folders the step worked on.
     step : str
         A key of ``UPSTREAM_STEPS``.
     """
@@ -104,7 +103,7 @@ def clear_step_completion(*, folders: list[str], step: str) -> None:
     Parameters
     ----------
     folders : list of str
-        Run or group folders the step is about to work on.
+        Run folders the step is about to work on.
     step : str
         A key of ``UPSTREAM_STEPS``.
     """
@@ -113,32 +112,6 @@ def clear_step_completion(*, folders: list[str], step: str) -> None:
         if step in completed_steps:
             del completed_steps[step]
             _write_completed_steps(folder=folder, completed_steps=completed_steps)
-
-
-def read_group_completed_steps(*, group_folder: str) -> dict[str, datetime]:
-    """Return the steps finished for a group, including those of the runs it averages.
-
-    A group's own folder records only the group steps; the run steps its results depend on are
-    recorded in its member run folders. For a run step, the latest finishing time across the
-    members is taken, since any member's newer output makes the group's average out of date.
-
-    Parameters
-    ----------
-    group_folder : str
-        Group folder holding a membership manifest.
-
-    Returns
-    -------
-    dict of str to datetime
-        Finishing time keyed by step name.
-    """
-    completed_steps: dict[str, datetime] = {}
-    for member_run_folder in read_group_members(group_folder=group_folder):
-        for step, finished_at in read_completed_steps(folder=member_run_folder).items():
-            if step not in completed_steps or finished_at > completed_steps[step]:
-                completed_steps[step] = finished_at
-    completed_steps.update(read_completed_steps(folder=group_folder))
-    return completed_steps
 
 
 def _all_upstream_steps(step: str) -> list[str]:

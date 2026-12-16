@@ -46,6 +46,8 @@ def default_parameters():
         "transient_minimum_rise": 2.0,
         "computeBinnedMetrics": False,
         "binnedMetricsWidth": 120,
+        "group_by": [],
+        "unit_of_analysis": "Session",
     }
 
 
