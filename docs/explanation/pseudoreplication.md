@@ -64,15 +64,17 @@ You might worry that dropping your N from 1,000 trials to 10 mice would defeat t
 Power to detect a knockout that lowers the mean response by 2, twice the spread between mice, testing mouse averages over 4,000 simulated experiments per point. Trials are recorded ten per session, so 1,000 trials per mouse means 100 sessions. The gray line, with twice as many mice, is shown for comparison.
 ```
 
+## Hierarchical models
+
+The main limitation of summarizing is imbalance. An average gives every mouse equal weight, whether it was recorded for one session or twenty, so when mice contribute very different amounts of data, the test makes less use of the better-measured mice and loses some power. Hierarchical (mixed-effects) models avoid this by modeling every level of the data directly, at the cost of a more complex model to specify, fit and check. With balanced data, the two approaches give the same answer, and even with moderate imbalance, McNabb and Murayama (2021) found that summarizing controls false positives and keeps enough power.
+
 ## Choosing the unit of analysis
 
 The appropriate {term}`unit of analysis <unit_of_analysis>` is the smallest unit that can be treated as statistically independent in an experiment. Often, this is simply the subject due to reasons discussed above, but depending on the experimental setup, it might be the litter, cage, or something else. In general, the appropriate unit of analysis is the unit for which experimental conditions are assigned or computed. When mice are sorted into learners and non-learners, learner status is computed from each mouse's performance, so the unit is the mouse. When knockout and wild-type mice come from separate litters, every mouse in a litter has the same genotype, so the unit is the litter. When a drug is given in the drinking water, every mouse in a cage receives it together, so the unit is the cage. When two events are compared within a single session and the conclusion is about that session, the unit is the trial.
 
 ## In GuPPy
 
-Across sessions, GuPPy takes the summarizing approach and does not fit hierarchical (mixed-effects) models, because summarizing is simpler and good enough. Its main limitation is imbalance. An average gives every animal equal weight, whether it was recorded for one session or twenty, so when animals contribute very different amounts of data, the test makes less use of the better-measured animals and loses some power. Hierarchical models avoid this by modeling every level of the data directly, at the cost of a more complex model to specify, fit and check. With balanced data, the two approaches give the same answer, and even with moderate imbalance, McNabb and Murayama (2021) found that summarizing controls false positives and keeps enough power.
-
-A significance test within a single run compares trials, so its result describes that session.
+GuPPy avoids pseudoreplication by summarizing, which is simpler than hierarchical modeling and good enough. The appropriate unit of analysis depends on how the experiment was designed, so GuPPy leaves that choice to you and averages down to whatever unit you pick. Within a single run, the units are trials: the run's mean PSTH, its standard error and its significance tests treat each trial as one sample, so their results describe that session. Within a group, the units are sessions by default, or any column of the session table you choose as the **Unit of Analysis**, such as subject, litter or cage. GuPPy then averages in nested steps, each session's trials into one response and each unit's sessions into one response, and computes the group's mean, standard error and significance tests across those units.
 
 [Group analysis](../how-to/group-analysis.md) shows how to choose the unit of analysis for a group. [PSTH significance](psth_significance.md) describes how each comparison resamples these units, and when two groups are compared paired.
 
