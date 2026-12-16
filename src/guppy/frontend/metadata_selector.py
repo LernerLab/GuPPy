@@ -302,19 +302,11 @@ class MetadataSelector:
             margin=(5, 10),
             visible=False,
         )
-        # The page's toolbar, as on the other per-session pages: kept in view while scrolling, so
-        # the long form always says whose values it shows.
+        # The page's toolbar, as on the other per-session pages.
         return pn.FlexBox(
             toolbar_field("Session", self.session_picker),
             sizing_mode="stretch_width",
-            styles={
-                "border-bottom": f"1px solid {style.RULE_COLOR}",
-                "padding": "8px 0 12px 0",
-                "position": "sticky",
-                "top": "0",
-                "z-index": "10",
-                "background": "white",
-            },
+            styles={"border-bottom": f"1px solid {style.RULE_COLOR}", "padding": "8px 0 12px 0"},
             margin=(4, 10, 8, 10),
             visible=len(self.session_channels) > 1,
         )
