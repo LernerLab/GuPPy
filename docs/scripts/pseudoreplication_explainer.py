@@ -11,8 +11,8 @@
 Every figure is drawn from simulated peak reward responses, generated top down: each
 subject's mean is drawn from a Gaussian around the population mean, each session's mean
 from a Gaussian around its subject's mean, and each trial from a Gaussian around its
-session's mean. In Figures 1 to 3 both genotypes come from the same population, so every
-significant result is a false positive. In Figure 4 the knockout lowers the mean response.
+session's mean. In Figures 1 to 5 both genotypes come from the same population, so every
+significant result is a false positive. In Figure 6 the knockout lowers the mean response.
 
 Run with:
 
@@ -50,6 +50,7 @@ plt.rcParams.update(
 COLOR_WILD_TYPE = "#1f77b4"
 COLOR_KNOCKOUT = "#ff7f0e"
 LEVEL_COLORS = {"Trials": "#d62728", "Mice": "#222222"}
+LEVEL_NAMES = {"Trials": "Trials pooled", "Mice": "Mouse averages"}
 
 POPULATION_MEAN = 3.0
 SUBJECT_SD = 1.0
@@ -162,12 +163,40 @@ def figure_1_generative_model() -> None:
     plt.close(figure)
 
 
-def figure_2_example_experiment() -> None:
-    """Draw one simulated experiment and its group means computed from trials and from mice."""
-    wild_type, knockout = example_experiment()
+def draw_group_summary(
+    *, axes: plt.Axes, wild_type: np.ndarray, knockout: np.ndarray, levels: tuple[str, ...]
+) -> None:
+    """Draw each group's mean and standard error, computed from the samples at each of the levels."""
+    wild_type_samples = samples_at_each_level(wild_type[None])
+    knockout_samples = samples_at_each_level(knockout[None])
+    tick_labels = []
+    for level_index, level in enumerate(levels):
+        wild_type_values, knockout_values = wild_type_samples[level][0], knockout_samples[level][0]
+        p_value = stats.ttest_ind(wild_type_values, knockout_values).pvalue
+        tick_labels.append(f"{LEVEL_NAMES[level]}\nn = {wild_type_values.size}\np = {p_value:.2g}")
+        for offset, values, color in ((-0.15, wild_type_values, COLOR_WILD_TYPE), (0.15, knockout_values, COLOR_KNOCKOUT)):
+            mean, standard_error = mean_and_standard_error(values)
+            axes.errorbar(level_index + offset, mean, yerr=standard_error, fmt="o", color=color, ms=6, capsize=4, lw=1.6)
+    axes.set_xticks(range(len(levels)), tick_labels)
+    axes.tick_params(axis="x", length=0)
+    axes.set_xlim(-0.6, len(levels) - 0.4)
+    axes.set_title("Group mean ± standard error", loc="left")
+    axes.set_ylabel("Peak reward response (z-score)")
+    axes.legend(
+        handles=[
+            plt.Line2D([], [], marker="o", ls="", color=COLOR_WILD_TYPE, label="Wild-type"),
+            plt.Line2D([], [], marker="o", ls="", color=COLOR_KNOCKOUT, label="Knockout"),
+        ],
+        frameon=False,
+        loc="lower left",
+    )
+
+
+def figure_2_example_experiment(*, wild_type: np.ndarray, knockout: np.ndarray) -> None:
+    """Draw one simulated experiment and its group means computed from pooled trials."""
     rng = np.random.default_rng(1)
     figure, (data_axes, summary_axes) = plt.subplots(
-        1, 2, figsize=(11, 4.2), gridspec_kw={"width_ratios": [2.2, 1]}
+        1, 2, figsize=(10, 4.2), gridspec_kw={"width_ratios": [2.2, 0.7]}
     )
 
     for group_index, (group, color) in enumerate(((wild_type, COLOR_WILD_TYPE), (knockout, COLOR_KNOCKOUT))):
@@ -194,39 +223,24 @@ def figure_2_example_experiment() -> None:
     data_axes.set_ylabel("Peak reward response (z-score)")
     data_axes.set_title("Faint dots: trials.  Solid dots: session averages.  Black line: mouse average", loc="left")
 
-    wild_type_samples = samples_at_each_level(wild_type[None])
-    knockout_samples = samples_at_each_level(knockout[None])
-    tick_labels = []
-    for level_index, level in enumerate(LEVEL_COLORS):
-        wild_type_values, knockout_values = wild_type_samples[level][0], knockout_samples[level][0]
-        p_value = stats.ttest_ind(wild_type_values, knockout_values).pvalue
-        tick_labels.append(f"{level}\nn = {wild_type_values.size}\np = {p_value:.2g}")
-        for offset, values, color in ((-0.15, wild_type_values, COLOR_WILD_TYPE), (0.15, knockout_values, COLOR_KNOCKOUT)):
-            mean, standard_error = mean_and_standard_error(values)
-            summary_axes.errorbar(
-                level_index + offset, mean, yerr=standard_error, fmt="o", color=color, ms=6, capsize=4, lw=1.6
-            )
-    summary_axes.set_xticks(range(len(LEVEL_COLORS)), tick_labels)
-    summary_axes.tick_params(axis="x", length=0)
-    summary_axes.set_xlim(-0.6, len(LEVEL_COLORS) - 0.4)
-    summary_axes.set_title("Group mean ± standard error", loc="left")
-    summary_axes.set_ylabel("Peak reward response (z-score)")
-    summary_axes.legend(
-        handles=[
-            plt.Line2D([], [], marker="o", ls="", color=COLOR_WILD_TYPE, label="Wild-type"),
-            plt.Line2D([], [], marker="o", ls="", color=COLOR_KNOCKOUT, label="Knockout"),
-        ],
-        frameon=False,
-        loc="lower left",
-    )
+    draw_group_summary(axes=summary_axes, wild_type=wild_type, knockout=knockout, levels=("Trials",))
 
     figure.tight_layout()
     figure.savefig(OUT / "fig2_example_experiment.svg", bbox_inches="tight")
     plt.close(figure)
 
 
-def figure_3_false_positive_rate() -> None:
-    """Draw the false positive rate of pooled trials and of mouse averages against trials per session."""
+def figure_4_pooled_versus_averaged(*, wild_type: np.ndarray, knockout: np.ndarray) -> None:
+    """Draw the example experiment's group means computed from pooled trials and from mouse averages."""
+    figure, axes = plt.subplots(figsize=(4.4, 4.2))
+    draw_group_summary(axes=axes, wild_type=wild_type, knockout=knockout, levels=tuple(LEVEL_COLORS))
+    figure.tight_layout()
+    figure.savefig(OUT / "fig4_pooled_versus_averaged.svg", bbox_inches="tight")
+    plt.close(figure)
+
+
+def false_positive_rates() -> tuple[np.ndarray, dict[str, list[float]]]:
+    """Return the trials per session simulated and the false positive rate at each level for each."""
     rng = np.random.default_rng(0)
     trial_counts = np.array([1, 5, 10, 20, 30, 45, 60])
     rates = {level: [] for level in LEVEL_COLORS}
@@ -238,19 +252,20 @@ def figure_3_false_positive_rate() -> None:
     print("trials", trial_counts.tolist())
     for level, level_rates in rates.items():
         print(level, np.round(level_rates, 3).tolist())
+    return trial_counts, rates
 
+
+def draw_false_positive_rate(
+    *, trial_counts: np.ndarray, rates: dict[str, list[float]], levels: tuple[str, ...], filename: str
+) -> None:
+    """Draw the false positive rate at each of the levels against trials per session."""
     figure, axes = plt.subplots(figsize=(7, 3.8))
     axes.axhline(0.05, color="#999999", ls="--", lw=1)
-    labels = {"Trials": "Trials pooled", "Mice": "Mouse averages,\nat the 5% the test promises"}
-    for level, color in LEVEL_COLORS.items():
+    for level in levels:
+        color = LEVEL_COLORS[level]
         axes.plot(trial_counts, rates[level], "o-", color=color, lw=2, ms=5)
-        axes.text(
-            trial_counts[-1] + 1.5,
-            rates[level][-1] + (0.01 if level == "Mice" else 0),
-            labels[level],
-            va="bottom" if level == "Mice" else "center",
-            color=color,
-        )
+        label_offset = 0.09 if level == "Mice" else 0
+        axes.text(trial_counts[-1] + 1.5, rates[level][-1] + label_offset, LEVEL_NAMES[level], va="center", color=color)
     axes.set_xlim(0, trial_counts[-1] + 22)
     axes.set_xticks(range(0, trial_counts[-1] + 1, 10))
     axes.set_ylim(0, 1)
@@ -261,7 +276,7 @@ def figure_3_false_positive_rate() -> None:
         f"{NUMBER_OF_SIMULATED_EXPERIMENTS:,} simulated experiments per point, genotype has no effect", loc="left"
     )
     figure.tight_layout()
-    figure.savefig(OUT / "fig3_false_positive_rate.svg", bbox_inches="tight")
+    figure.savefig(OUT / filename, bbox_inches="tight")
     plt.close(figure)
 
 
@@ -277,7 +292,7 @@ def simulate_mouse_averages(
     return trials.mean(axis=(2, 3))
 
 
-def figure_4_power() -> None:
+def figure_6_power() -> None:
     """Draw the power of a test on mouse averages against trials per mouse."""
     rng = np.random.default_rng(11)
     number_of_experiments = 4000
@@ -313,12 +328,20 @@ def figure_4_power() -> None:
         f"Knockout lowers the mean by {KNOCKOUT_EFFECT:g}, tested on mouse averages", loc="left"
     )
     figure.tight_layout()
-    figure.savefig(OUT / "fig4_power.svg", bbox_inches="tight")
+    figure.savefig(OUT / "fig6_power.svg", bbox_inches="tight")
     plt.close(figure)
 
 
 if __name__ == "__main__":
     figure_1_generative_model()
-    figure_2_example_experiment()
-    figure_3_false_positive_rate()
-    figure_4_power()
+    example_wild_type, example_knockout = example_experiment()
+    figure_2_example_experiment(wild_type=example_wild_type, knockout=example_knockout)
+    trial_counts, rates = false_positive_rates()
+    draw_false_positive_rate(
+        trial_counts=trial_counts, rates=rates, levels=("Trials",), filename="fig3_false_positive_rate_pooled.svg"
+    )
+    figure_4_pooled_versus_averaged(wild_type=example_wild_type, knockout=example_knockout)
+    draw_false_positive_rate(
+        trial_counts=trial_counts, rates=rates, levels=tuple(LEVEL_COLORS), filename="fig5_false_positive_rate.svg"
+    )
+    figure_6_power()

@@ -16,37 +16,53 @@ Let's work through the knockout experiment from above, with a dopamine sensor in
 How the simulated data are generated. Top: subject means drawn around a population mean of 3 with a standard deviation of 1. Middle: session means drawn around three of those subjects' means with a standard deviation of 0.4. Bottom: trials drawn around one session mean from each of those subjects with a standard deviation of 3.
 ```
 
-```{figure} ../_static/images/pseudoreplication_explainer/fig2_example_experiment.svg
-:alt: Two panels. The left panel has ten columns, five wild-type mice in blue and five knockout mice in orange, each holding a cloud of faint trial dots, ten solid session dots and a black line at the mouse's average. Two of the wild-type mice sit higher than the rest and two of the knockout mice sit lower. The right panel shows each group's mean with standard error bars, computed once from every trial, where the bars are short and do not overlap, and once from the five mouse averages, where the bars are long and overlap.
+Running this simulation once gives one experiment: five wild-type and five knockout mice, each recorded for ten sessions of ten trials.
 
-One simulated experiment. Left: each column is one mouse, with its 100 trials as faint dots, its ten session averages as solid dots, and its overall average as a black line. Right: the mean and standard error of each group, computed from every trial and from the five mouse averages.
+```{figure} ../_static/images/pseudoreplication_explainer/fig2_example_experiment.svg
+:alt: Two panels. The left panel has ten columns, five wild-type mice in blue and five knockout mice in orange, each holding a cloud of faint trial dots, ten solid session dots and a black line at the mouse's average. Two of the wild-type mice sit higher than the rest and two of the knockout mice sit lower. The right panel shows each group's mean with standard error bars computed from every trial, where the bars are short and do not overlap.
+
+One simulated experiment. Left: each column is one mouse, with its 100 trials as faint dots, its ten session averages as solid dots, and its overall average as a black line. Right: the mean and standard error of each group, computed from every trial.
 ```
 
 If you pool every trial, a t-test on 500 trials against 500 gives p = 0.0005, and the knockout appears to blunt the reward response. Look at where the difference comes from, though. Two of the wild-type mice happen to respond strongly and two of the knockout mice weakly, and each brings 100 trials with it. The test treats every trial as a fresh draw from the population, so it believes it has seen many strong and weak responders when it has seen two of each.
 
-Averaging each mouse's trials leaves the test with five numbers per group, one per mouse, and gives p = 0.33. With five mice per group, a gap this size between two random sets of mice is unremarkable.
-
 Repeating the experiment 10,000 times, with the knockout still doing nothing, shows how often this happens.
 
-```{figure} ../_static/images/pseudoreplication_explainer/fig3_false_positive_rate.svg
-:alt: A line plot of the share of experiments called significant against trials per session. The red line for pooled trials starts at about 16% with one trial per session and climbs to about 79% at sixty. The black line for mouse averages stays on the dashed 5% line throughout.
+```{figure} ../_static/images/pseudoreplication_explainer/fig3_false_positive_rate_pooled.svg
+:alt: A line plot of the share of experiments called significant against trials per session. The red line for pooled trials starts at about 16% with one trial per session and climbs to about 79% at sixty, far above the dashed 5% line.
 
-The share of 10,000 simulated experiments in which a t-test calls the knockout significant at p < 0.05, for different numbers of trials per session, with ten sessions per mouse. The dashed line marks 5%.
+The share of 10,000 simulated experiments in which a t-test on pooled trials calls the knockout significant at p < 0.05, for different numbers of trials per session, with ten sessions per mouse. The dashed line marks 5%.
 ```
 
-With 10 trials per session, pooling trials calls the knockout significant in 56% of the experiments, where the test promises 5%. Recording more trials makes it worse, reaching 79% at 60 trials per session, because each extra trial adds to N without adding a mouse. Testing the mouse averages holds at 5% however many trials you record.
+With 10 trials per session, pooling trials calls the knockout significant in 56% of the experiments, where the test promises 5%. Recording more trials makes it worse, reaching 79% at 60 trials per session, because each extra trial adds to N without adding a mouse.
 
 ## Avoiding pseudoreplication
 
-The simplest remedy is to summarize the statistic of interest at each level of the hierarchy until you reach the appropriate unit of analysis. In our example, instead of pooling every trial into one big list, you average each session's trials, then each mouse's sessions, and treat the mouse averages as your data points. The test then has one sample per mouse, so its N is the number of mice and its error estimate is no longer artificially small. The trials still pay off. Averaging them makes each mouse's estimate less noisy, so recording more trials or more sessions increases power, and when single trials are noisy it can increase it a lot. The gain continues until the trial-to-trial noise left in each mouse's average is small next to the real differences between mice. In our simulation, where single trials vary three times as much as mice do, that takes about 100 trials per mouse. Beyond that, only more mice add power.
+The simplest remedy is to summarize the statistic of interest at each level of the hierarchy until you reach the appropriate unit of analysis. In our example, instead of pooling every trial into one big list, you average each session's trials, then each mouse's sessions, and treat the mouse averages as your data points. The test then has one sample per mouse, so its N is the number of mice and its error estimate is no longer artificially small.
 
-```{figure} ../_static/images/pseudoreplication_explainer/fig4_power.svg
+Back in the example experiment, the test now has five numbers per group, one per mouse, and gives p = 0.33. With five mice per group, a gap this size between two random sets of mice is unremarkable.
+
+```{figure} ../_static/images/pseudoreplication_explainer/fig4_pooled_versus_averaged.svg
+:alt: Each group's mean with standard error bars for the example experiment, computed once from every trial, where the bars are short and do not overlap, and once from the five mouse averages, where the bars are long and overlap.
+
+The mean and standard error of each group in the example experiment, computed from every trial and from the five mouse averages.
+```
+
+Across the 10,000 simulated experiments, testing the mouse averages calls the knockout significant in 5% of them, however many trials you record.
+
+```{figure} ../_static/images/pseudoreplication_explainer/fig5_false_positive_rate.svg
+:alt: The false positive plot from before with a second line added. The red line for pooled trials climbs from about 16% to about 79%. The black line for mouse averages stays on the dashed 5% line throughout.
+
+The share of the same 10,000 simulated experiments called significant at p < 0.05, testing pooled trials and testing mouse averages. The dashed line marks 5%.
+```
+
+The trials still pay off. Averaging them makes each mouse's estimate less noisy, so recording more trials or more sessions increases power, and when single trials are noisy it can increase it a lot. The gain continues until the trial-to-trial noise left in each mouse's average is small next to the real differences between mice. In our simulation, where single trials vary three times as much as mice do, that takes about 100 trials per mouse. Beyond that, only more mice add power.
+
+```{figure} ../_static/images/pseudoreplication_explainer/fig6_power.svg
 :alt: A line plot of power against trials per mouse on a logarithmic axis from 1 to 1,000. The dark blue line for five mice per group rises from about 15% at one trial to about 75% at 100 trials and levels off near 80%. The gray line for ten mice per group rises from about 26% at one trial to about 97% at 50 trials and levels off near 98%.
 
 Power to detect a knockout that lowers the mean response by 2, twice the spread between mice, testing mouse averages over 4,000 simulated experiments per point. Trials are recorded ten per session, so 1,000 trials per mouse means 100 sessions. The gray line, with twice as many mice, is shown for comparison.
 ```
-
-The main limitation of summarizing is imbalance. An average gives every mouse equal weight, whether it was recorded for one session or twenty, so when mice contribute very different amounts of data, the test makes less use of the better-measured mice and loses some power. Hierarchical (mixed-effects) models avoid this by modeling every level of the data directly. With balanced data, the two approaches give the same answer. Even with moderate imbalance, McNabb and Murayama (2021) found that summarizing controls false positives and keeps enough power.
 
 ## Choosing the unit of analysis
 
@@ -54,9 +70,11 @@ The appropriate {term}`unit of analysis <unit_of_analysis>` is the smallest unit
 
 ## In GuPPy
 
-A significance test within a single run compares trials, so its result describes that session. Across sessions, GuPPy uses the summarizing approach described above and does not fit hierarchical models. Group Analysis reduces each session to one average response per event, and the **Unit of Analysis** setting in the Home tab's Significance Testing section sets the unit for each group. The default, **Session**, treats every session as its own unit, which is right when each animal contributes one session. When animals contribute several sessions, choose the session-table column that identifies them, such as `subject`. GuPPy then averages each animal's sessions into one response before computing the group's mean, standard error and significance test, so a group of five animals with ten sessions each has an n of five. A `litter` or `cage` column works the same way, with every session counted equally within its litter or cage.
+Across sessions, GuPPy takes the summarizing approach and does not fit hierarchical (mixed-effects) models, because summarizing is simpler and good enough. Its main limitation is imbalance. An average gives every animal equal weight, whether it was recorded for one session or twenty, so when animals contribute very different amounts of data, the test makes less use of the better-measured animals and loses some power. Hierarchical models avoid this by modeling every level of the data directly, at the cost of a more complex model to specify, fit and check. With balanced data, the two approaches give the same answer, and even with moderate imbalance, McNabb and Murayama (2021) found that summarizing controls false positives and keeps enough power.
 
-[PSTH significance](psth_significance.md) describes how each comparison resamples these units, and when two groups are compared paired.
+A significance test within a single run compares trials, so its result describes that session.
+
+[Group analysis](../how-to/group-analysis.md) shows how to choose the unit of analysis for a group. [PSTH significance](psth_significance.md) describes how each comparison resamples these units, and when two groups are compared paired.
 
 ## Further reading
 
