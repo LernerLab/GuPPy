@@ -78,8 +78,6 @@ The **Group A vs Group B** card on the PSTH Comparisons tab in Step 5 draws both
 
 ## Limitations
 
-**Sessions in a group are treated as independent when the session is the unit of analysis.** If several sessions come from the same animal, the interval will be too narrow; see [Pseudoreplication](pseudoreplication.md).
-
 **A significant stretch does not pin down when the response started.** The result says the effect lies somewhere in that stretch, not that it begins at its left edge. Reading a precise onset off a boundary is the most common way this kind of analysis is over-read.
 
 **A response shorter than the duration threshold is discarded.** The threshold cannot tell a brief real response from a chance hit, so it removes both. A wider moving-average filter window raises the threshold and discards more.
