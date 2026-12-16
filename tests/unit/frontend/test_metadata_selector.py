@@ -544,6 +544,21 @@ class TestSessionPicker:
         assert selector.column_displays["subject_id"].value == "M1"
         assert selector.lab.value == "Lerner Lab"
 
+    def test_links_are_chosen_only_with_all_sessions_picked(self, selector):
+        assert selector.link_menus["subject_id"].disabled is False
+
+        selector.session_picker.value = "m1/day1"
+        assert (selector.link_menus["subject_id"].disabled, selector.link_menus["lab"].disabled) == (True, True)
+
+        selector.session_picker.value = "__all_sessions__"
+        assert selector.link_menus["subject_id"].disabled is False
+
+    def test_in_a_session_the_link_button_says_where_to_change_a_linked_value(self, selector):
+        selector.session_picker.value = "m1/day1"
+
+        assert "Change this session's value in the session table" in selector.link_menus["subject_id"].stylesheets[-1]
+        assert "with All sessions picked" in selector.link_menus["lab"].stylesheets[-1]
+
     def test_an_empty_cell_shows_as_empty(self, selector):
         selector.session_picker.value = "m2/day1"
 

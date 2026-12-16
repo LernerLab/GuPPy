@@ -523,6 +523,8 @@ class MetadataSelector:
             ] + ([None, ("Enter one value for every session", _NO_COLUMN)] if column else [])
             menu.visible = bool(columns)
             menu.button_type = "primary" if column else "light"
+            # A link applies to every session, so it is chosen only while all sessions are shown.
+            menu.disabled = self.view != ALL_SESSIONS
             display = self.column_displays[key]
             widget.visible = not column
             display.visible = bool(column)
@@ -531,12 +533,20 @@ class MetadataSelector:
                 display.value, display.placeholder = self._column_summary(
                     column, characters=_WIDE_FIELD_CHARACTERS if display.sizing_mode else _FIELD_CHARACTERS
                 )
-            tip = (
-                f"Read from the session table's '{column}' column: each session takes its own cell, set in the "
-                "session table."
-                if column
-                else "Read this field from a session-table column."
-            )
+            if self.view == ALL_SESSIONS:
+                tip = (
+                    f"Read from the session table's '{column}' column: each session takes its own cell, set in the "
+                    "session table."
+                    if column
+                    else "Read this field from a session-table column."
+                )
+            elif column:
+                tip = (
+                    f"Read from the session table's '{column}' column. Change this session's value in the session "
+                    "table, on the Label Groups page."
+                )
+            else:
+                tip = "Link a field to a session-table column with All sessions picked."
             menu.stylesheets = [_LINK_MENU_STYLESHEET, _hover_tip(tip)]
 
     def _column_summary(self, column: str, *, characters: int) -> tuple[str, str]:
