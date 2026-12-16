@@ -323,6 +323,48 @@ def test_average_psth_for_group_averages_the_members_cross_correlations(tmp_path
     np.testing.assert_allclose(averaged["timestamps"].values, np.array([0.0, 1.0, 2.0]))
 
 
+def test_average_psth_for_group_averages_each_correlated_pair_into_its_own_file(tmp_path, group_folder):
+    """Three recording sites give three correlated pairs, each averaged across members on its own."""
+    session1 = tmp_path / "session1" / "output_1"
+    session2 = tmp_path / "session2" / "output_1"
+    # Pairs (a, b), (b, c) and the wrap-around (c, a); session2 holds each value plus 2.
+    pair_values = {"a_b": 1.0, "b_c": 2.0, "c_a": 3.0}
+    for session, offset in ((session1, 0.0), (session2, 2.0)):
+        session.mkdir(parents=True)
+        for site in ["a", "b", "c"]:
+            (session / f"z_score_{site}.hdf5").touch()
+        correlation_folder = session / "cross_correlation_output"
+        correlation_folder.mkdir()
+        for pair, value in pair_values.items():
+            create_Df_for_cross_correlation(
+                str(correlation_folder),
+                "corr_event_lever",
+                "z_score_" + pair,
+                np.array([np.full(3, value + offset), [0.0, 1.0, 2.0]]),
+                columns=["trial1", "timestamps"],
+            )
+
+    average_psth_for_group(
+        member_run_folders=[str(session1), str(session2)],
+        member_units={folder: Path(folder).parent.name for folder in [str(session1), str(session2)]},
+        event="event_lever",
+        group_folder=str(group_folder),
+        inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
+    )
+
+    assert sorted(path.name for path in (group_folder / "cross_correlation_output").iterdir()) == [
+        "corr_event_lever_z_score_a_b.h5",
+        "corr_event_lever_z_score_b_c.h5",
+        "corr_event_lever_z_score_c_a.h5",
+    ]
+    for pair, expected_mean in [("a_b", 2.0), ("b_c", 3.0), ("c_a", 4.0)]:
+        averaged = pd.read_hdf(
+            group_folder / "cross_correlation_output" / f"corr_event_lever_z_score_{pair}.h5", key="df", mode="r"
+        )
+        assert list(averaged.columns) == ["session1", "session2", "timestamps", "mean", "err"]
+        np.testing.assert_allclose(averaged["mean"].values, np.full(3, expected_mean), atol=1e-6)
+
+
 def test_average_psth_for_group_handles_non_overlapping_stores_without_indexerror(tmp_path, group_folder):
     """Sessions with entirely non-overlapping store_ids must not raise IndexError.
 
