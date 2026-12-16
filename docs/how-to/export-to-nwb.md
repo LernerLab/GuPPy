@@ -91,12 +91,13 @@ them all.
    time, are easier to read from the session table: the project's
    `guppy_session_table.csv` in the output root folder, one row per session,
    with columns of your own such as the subject, its sex and its date of birth
-   (see [Record what each session is](session-table.md)). Click the link button
-   beside a field and pick a column. Every single-value field can be read from
+   (see [Record what each session is](session-table.md)). With **All sessions**
+   picked, click the link button beside a field and pick a column. Every
+   single-value field can be read from
    a column, and columns added to the table appear the next time you open Input
    Metadata. A field read from a column is locked and shows the column's values
    for the selected sessions, or with one session picked, that session's cell;
-   change it in the table. A session whose cell is empty has no value for the
+   to change one session's value, edit its cell on the Label Groups page. A session whose cell is empty has no value for the
    field, and Save reports it if the field is required.
 
 3. Define your **Optical Hardware**. Each category holds *models* (the part as
