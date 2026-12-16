@@ -701,40 +701,6 @@ def screenshot_group_session_table(page: Page, tmp_path: Path) -> None:
     pn.state.kill_all_servers()
 
 
-def screenshot_group_missing_value(page: Page, tmp_path: Path) -> None:
-    """How-to: the table's highlight and legend for a session with no treatment yet."""
-    input_root, sessions = _group_experiment(tmp_path)
-    url = _serve(_group_labeling_template(input_root=input_root, sessions=sessions))
-
-    page.set_viewport_size(WIDE_VIEWPORT)
-    page.goto(url)
-    page.locator(".guppy-spreadsheet").first.wait_for()
-    page.wait_for_timeout(1500)
-    # Clear mouse4/day2's treatment the way a user would, so the page flags it.
-    cell = page.locator('.guppy-spreadsheet td[data-x="4"][data-y="7"]')
-    cell.click()
-    page.keyboard.press("Delete")
-    legend = page.get_by_text(re.compile("needs a value for Group Analysis"))
-    legend.wait_for()
-    page.wait_for_timeout(500)
-    table_box = page.locator(".guppy-spreadsheet").first.bounding_box()
-    legend_box = legend.bounding_box()
-    top = table_box["y"] + table_box["height"] - 130
-    page.screenshot(
-        path=OUTPUT_DIR / "group_missing_value.png",
-        clip={
-            "x": table_box["x"] - 10,
-            "y": top,
-            "width": table_box["width"] + 20,
-            "height": legend_box["y"] + legend_box["height"] + 14 - top,
-        },
-    )
-    print("Saved group_missing_value.png")
-
-    page.set_viewport_size(VIEWPORT)
-    pn.state.kill_all_servers()
-
-
 def screenshot_group_significance_testing(page: Page, tmp_path: Path) -> None:
     """How-to: the Home tab's Significance Testing section, grouping by treatment with the subject as the unit."""
     input_root, _ = _group_experiment(tmp_path)
@@ -1412,7 +1378,6 @@ def main() -> None:
             ),
             lambda page: screenshot_group_session_table(page, tmp_path),
             lambda page: screenshot_group_significance_testing(page, tmp_path),
-            lambda page: screenshot_group_missing_value(page, tmp_path),
             lambda page: screenshot_group_comparison(page, tmp_path),
             lambda page: screenshot_sidebar(
                 page,

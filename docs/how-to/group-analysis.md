@@ -71,22 +71,6 @@ steps work for any fact that separates your sessions, such as sex, genotype, or 
 :width: 100%
 ```
 
-Every selected session needs a value in each column you group by and in the unit of analysis column.
-Until it has one, its cell on the **Label Groups** tab is highlighted in red and a legend under the
-table counts the sessions still missing a value:
-
-```{image} ../_static/images/group_missing_value.png
-:alt: The last rows of the table, with mouse4/day2's empty treatment cell highlighted in red, and a legend below reading 1 session needs a value for Group Analysis
-:width: 100%
-```
-
-The recording sites of a group whose sessions were recorded from different sites are highlighted in
-amber, since such a group cannot be averaged. Relabel the stores in Step 1 or change the grouping
-before going on.
-
-A value becomes the name of its group's folder, so it may not contain path separators, `..`,
-`_output_`, or `_group`.
-
 ## Run Group Analysis
 
 10. Click **Group Analysis** in the sidebar.
