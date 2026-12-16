@@ -579,6 +579,8 @@ def screenshot_parameters(page: Page, tmp_path: Path) -> None:
     pn.state.kill_all_servers()
 
 
+# The drug and saline comparison of this seed is significant only over the reward response.
+GROUP_EXPERIMENT_SEED = 2
 GROUP_EXPERIMENT_STORE_LABELS = {"Isosbestic_405": "control_dms", "Calcium_465": "signal_dms", "Reward": "reward"}
 
 
@@ -599,7 +601,7 @@ def _write_group_experiment(*, input_root: Path) -> dict[str, dict[str, str]]:
     after_reward = np.maximum(timestamps[None, :] - reward_times[:, None], 0.0)
     kernel = np.exp(-after_reward / 2.0) - np.exp(-after_reward / 0.2)
     response_shape = (kernel / kernel.max()).sum(axis=0)
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(GROUP_EXPERIMENT_SEED)
 
     facts = {"subject": {}, "treatment": {}}
     for mouse in range(1, 5):

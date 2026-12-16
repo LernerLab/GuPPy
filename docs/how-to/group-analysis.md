@@ -92,7 +92,7 @@ the comparison of each pair of groups beside them. This experiment gets
     excludes zero.
 
 ```{image} ../_static/images/group_comparison.png
-:alt: The Group A vs Group B card on the PSTH Comparisons tab, comparing drug with saline grouped by treatment for the reward event, with subject as the unit of analysis. Above the plots, the comparison reads drug minus saline, n reads 4 in both, and the design reads Paired. Three plots follow: the two groups' mean PSTHs with their standard errors, drug peaking near 2.4 and saline near 1.4; one trace per subject; and their difference with its 95% confidence interval. A red bar over each plot spans the stretches where the interval excludes zero, the longest running from just before the reward to about 5 seconds after it.
+:alt: The Group A vs Group B card on the PSTH Comparisons tab, comparing drug with saline grouped by treatment for the reward event, with subject as the unit of analysis. Above the plots, the comparison reads drug minus saline, n reads 4 in both, and the design reads Paired. Three plots follow: the two groups' mean PSTHs with their standard errors, drug peaking near 2.2 and saline near 1.3; one trace per subject; and their difference with its 95% confidence interval. A red bar over each plot spans the stretch where the interval excludes zero, from just before the reward to about 5.5 seconds after it.
 :width: 100%
 ```
 
