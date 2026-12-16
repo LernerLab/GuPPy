@@ -28,6 +28,7 @@ from ..analysis.io_utils import (
 from ..analysis.standard_io import read_psth_significance_from_hdf5
 from ..orchestration.psth_significance import comparison_name, psth_sample_columns
 from ..utils.group_comparisons import read_comparison_manifest
+from ..utils.session_table import SESSION_UNIT
 from ..utils.utils import (
     GROUP_MEMBERS_FILENAME,
     is_group_folder,
@@ -69,7 +70,9 @@ def folder_unit(path: str) -> str:
     if not is_group_folder(path):
         return TRIAL_UNIT
     with (Path(path) / GROUP_MEMBERS_FILENAME).open() as file:
-        return json.load(file)["unit_of_analysis"]
+        manifest = json.load(file)
+    # Group Analysis kept one column per member session before it recorded a unit of analysis.
+    return manifest.get("unit_of_analysis", SESSION_UNIT)
 
 
 def folder_comparisons(*, path: str, events: list[str], metrics: list[str]) -> dict[tuple, str]:

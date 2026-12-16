@@ -125,6 +125,12 @@ class TestFolderUnit:
 
         assert folder_unit(str(group_folders["drug"])) == "Session"
 
+    def test_a_group_written_before_units_of_analysis_has_the_session_unit(self, group_folders):
+        # Group Analysis kept one column per member session before it recorded a unit of analysis.
+        (group_folders["drug"] / "group_members.json").write_text(json.dumps({"member_run_folders": []}))
+
+        assert folder_unit(str(group_folders["drug"])) == "Session"
+
 
 class TestFolderComparisons:
     def test_finds_each_result_by_metric_and_events(self, run_folder):
