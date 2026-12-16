@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from guppy.utils.validation import (
+    summarize_folders,
     validate_data_not_combined,
     validate_group_by_selected,
     validate_group_definitions,
@@ -343,6 +344,32 @@ class TestValidateOutputRootFolder:
                 output_root_folder=str(tmp_path / "data" / "sessionA" / "outputs"),
                 input_root_folder=str(tmp_path / "data"),
             )
+
+    def test_many_sessions_outside_the_input_root_folder_are_summarized(self, tmp_path):
+        sessions = [str(tmp_path / "elsewhere" / f"session{index}") for index in range(1, 6)]
+        with pytest.raises(ValueError) as error:
+            validate_output_root_folder(
+                session_folders=sessions,
+                output_root_folder=str(tmp_path / "derivatives"),
+                input_root_folder=str(tmp_path / "data"),
+            )
+        assert str(error.value) == (
+            f"Session folder(s) '{tmp_path}/elsewhere/session1', '{tmp_path}/elsewhere/session2', "
+            f"'{tmp_path}/elsewhere/session3', and 2 more are not inside the input root folder "
+            f"'{tmp_path}/data', so GuPPy cannot mirror them into the output root folder. Choose an input root "
+            "folder that contains every selected session."
+        )
+
+
+class TestSummarizeFolders:
+    def test_names_every_folder_up_to_the_limit(self):
+        assert summarize_folders(folders=["/a", "/b", "/c"]) == "'/a', '/b', '/c'"
+
+    def test_counts_the_folders_past_the_limit(self):
+        assert summarize_folders(folders=["/a", "/b", "/c", "/d", "/e"]) == "'/a', '/b', '/c', and 2 more"
+
+    def test_limit_is_adjustable(self):
+        assert summarize_folders(folders=["/a", "/b", "/c"], shown=1) == "'/a', and 2 more"
 
 
 class TestValidateSignificanceLevel:

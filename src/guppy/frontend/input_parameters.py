@@ -53,6 +53,7 @@ from ..utils.utils import (
     session_relative_path,
 )
 from ..utils.validation import (
+    summarize_folders,
     validate_non_negative,
     validate_output_root_folder,
     validate_positive,
@@ -1315,8 +1316,11 @@ class ParameterForm:
             and not grouped.get(session)
         ]
         if missing:
+            relative_missing = [
+                session_relative_path(session_path=session, input_root_folder=input_root_folder) for session in missing
+            ]
             raise ValueError(
-                f"No output directory selected for session(s) {missing!r}. "
+                f"No output directory selected for session(s) {summarize_folders(folders=relative_missing)}. "
                 "Open the Output Folder Selection panel and pick at least one run "
                 "directory per selected session."
             )

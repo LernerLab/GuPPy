@@ -835,6 +835,31 @@ class TestOutputsSelector:
         with pytest.raises(ValueError, match="No output directory selected"):
             bare_parameter_form.validate_selected_runs_for_consumers()
 
+    def test_validate_selected_outputs_names_only_the_first_few_sessions(
+        self, bare_parameter_form, tmp_path, output_root_folder
+    ):
+        sessions = [tmp_path / f"session{index}" for index in range(1, 6)]
+        for session in sessions:
+            session.mkdir()
+            Path(
+                run_folder_for_run(
+                    str(session),
+                    "baseline",
+                    output_root_folder=str(output_root_folder),
+                    input_root_folder=str(tmp_path),
+                )
+            ).mkdir(parents=True)
+
+        bare_parameter_form.files_1.value = [str(session) for session in sessions]
+        bare_parameter_form.outputs_selector.value = []
+
+        with pytest.raises(ValueError) as error:
+            bare_parameter_form.validate_selected_runs_for_consumers()
+        assert str(error.value) == (
+            "No output directory selected for session(s) 'session1', 'session2', 'session3', and 2 more. "
+            "Open the Output Folder Selection panel and pick at least one run directory per selected session."
+        )
+
     def test_validate_selected_outputs_skips_sessions_without_output_dirs(self, bare_parameter_form, tmp_path):
         session = tmp_path / "sessionA"
         session.mkdir()
