@@ -310,7 +310,7 @@ A group directory is named `<value>_group` after a value of the session-table co
 | `group_members.json` | The run folders this group averaged, in averaging order |
 | `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
-| `<event>_<site>_<metric>.h5` | Group PSTH: one column per member run, or per unit when the unit of analysis is a session-table column |
+| `<event>_<site>_<metric>.h5` | Group PSTH: one column per unit of analysis |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
 | `freqAndAmp_<metric>.h5` and `.csv` | One row per member run |
 | `cross_correlation_output/corr_<event>_<metric-prefix>_<siteA>_<siteB>.h5` | One column per member run, or per unit |
@@ -320,11 +320,11 @@ A group directory is named `<value>_group` after a value of the session-table co
 | `group_covariate_correlations_<site>.h5` and `.csv` | Every member's covariate correlations |
 | `group_covariate_correlations_summary_<site>.h5` and `.csv` | Covariate correlations summarized across members or units |
 
-The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per member run, followed by the same `timestamps`, `mean` and `err` columns. Column order matches `group_members.json`, so column *n* is member *n*. Each column is labeled `<session folder name>_output_<run name>`, and when two members come from sessions sharing a folder name their mirrored parent directories are prepended until the labels differ — so a group mixing `subject1/session1` and `subject2/session1` gets `subject1_session1_output_1` and `subject2_session1_output_1`.
+The group PSTH has the same shape as a per-session PSTH, but its trial columns are replaced by one column per unit of analysis, followed by the same `timestamps`, `mean` and `err` columns. With the session as the unit, each column is one member run, labeled by its session's path below the input root folder (for example `subject1/session1`), in the order of `group_members.json`.
 
-When the group's unit of analysis is a session-table column, the member columns are replaced by one column per unit, labeled by the unit's value (for example `m1`) in the order the units first appear among the members. Each unit column is the average of that unit's member runs. The binned-trial columns `bin_(<a>-<b>)` and `bin_err_(<a>-<b>)` hold each bin's mean and standard error across the same columns.
+When the group's unit of analysis is a session-table column, each column is labeled by the unit's value (for example `m1`), in the order the units first appear among the members, and holds the average of that unit's member runs. The binned-trial columns `bin_(<a>-<b>)` and `bin_err_(<a>-<b>)` hold each bin's mean and standard error across the same columns.
 
-`group_members.json` holds `member_run_folders`, the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs. It also holds `unit_of_analysis`, the **Unit of Analysis** chosen in the Home tab's Significance Testing section: `Session`, or the session-table column the group's statistics treat as independent, usually the subject. For a column it holds `member_units` too, which maps each member run folder to its session's value in that column. Group Analysis averages the runs sharing a value with equal weight, leaving one value per unit.
+`group_members.json` holds `member_run_folders`, the absolute paths of the runs the group averages. Group Analysis writes it from the selected sessions that share the group's value, one selected run per session, before averaging those runs. It also holds `unit_of_analysis`, the **Unit of Analysis** chosen in the Home tab's Significance Testing section: `Session`, or the session-table column the group's statistics treat as independent, usually the subject. `member_units` maps each member run folder to its unit: its session's path below the input root folder for `Session`, or its session's value in the chosen column. Group Analysis averages the runs sharing a value with equal weight, leaving one value per unit.
 
 Because the step averages what its members already hold, `storesList.csv` lists only the events a PSTH was actually written for. An event that no member recorded is dropped rather than listed.
 

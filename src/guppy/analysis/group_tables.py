@@ -26,7 +26,7 @@ def stack_member_tables(*, member_tables: dict[str, pd.DataFrame]) -> pd.DataFra
 def summarize_member_tables(
     *,
     member_tables: dict[str, pd.DataFrame],
-    member_units: dict[str, str | None],
+    member_units: dict[str, str],
     value_columns: list[str],
 ) -> pd.DataFrame:
     """Summarize each value across the group's independent units as its mean, standard error and count.
@@ -38,9 +38,8 @@ def summarize_member_tables(
     ----------
     member_tables : dict of str to pd.DataFrame
         Each member run's table, keyed by the member's label, all sharing one index.
-    member_units : dict of str to str or None
-        Each member label's unit of analysis, such as its subject. None for every member makes
-        each member its own unit.
+    member_units : dict of str to str
+        Each member label's unit of analysis, such as its subject or its session.
     value_columns : list of str
         Columns to summarize.
 

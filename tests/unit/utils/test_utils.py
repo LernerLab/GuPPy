@@ -872,14 +872,20 @@ class TestGroupMembersManifest:
     def test_write_then_read_round_trips(self, tmp_path):
         members = ["/data/A/A_output_1", "/data/B/B_output_2"]
         write_group_members(
-            group_folder=str(tmp_path), member_run_folders=members, unit_of_analysis="Session", member_units=None
+            group_folder=str(tmp_path),
+            member_run_folders=members,
+            unit_of_analysis="Session",
+            member_units={"/data/A/A_output_1": "A", "/data/B/B_output_2": "B"},
         )
         assert read_group_members(group_folder=str(tmp_path)) == members
 
     def test_write_preserves_member_order(self, tmp_path):
         members = ["/data/Z/Z_output_1", "/data/A/A_output_1"]
         write_group_members(
-            group_folder=str(tmp_path), member_run_folders=members, unit_of_analysis="Session", member_units=None
+            group_folder=str(tmp_path),
+            member_run_folders=members,
+            unit_of_analysis="Session",
+            member_units={"/data/Z/Z_output_1": "Z", "/data/A/A_output_1": "A"},
         )
         assert read_group_members(group_folder=str(tmp_path)) == members
 
@@ -888,23 +894,27 @@ class TestGroupMembersManifest:
             group_folder=str(tmp_path),
             member_run_folders=["/data/A/A_output_1"],
             unit_of_analysis="Session",
-            member_units=None,
+            member_units={"/data/A/A_output_1": "A"},
         )
         with (tmp_path / GROUP_MEMBERS_FILENAME).open() as file:
-            assert json.load(file) == {"member_run_folders": ["/data/A/A_output_1"], "unit_of_analysis": "Session"}
+            assert json.load(file) == {
+                "member_run_folders": ["/data/A/A_output_1"],
+                "unit_of_analysis": "Session",
+                "member_units": {"/data/A/A_output_1": "A"},
+            }
 
     def test_read_raises_when_manifest_absent(self, tmp_path):
         with pytest.raises(ValueError, match=GROUP_MEMBERS_FILENAME):
             read_group_members(group_folder=str(tmp_path))
 
-    def test_each_member_is_its_own_unit_for_the_session(self, tmp_path):
+    def test_session_units_read_back_each_members_session(self, tmp_path):
         write_group_members(
             group_folder=str(tmp_path),
             member_run_folders=["/data/A/A_output_1"],
             unit_of_analysis="Session",
-            member_units=None,
+            member_units={"/data/A/A_output_1": "A"},
         )
-        assert read_group_member_units(group_folder=str(tmp_path)) == {"/data/A/A_output_1": None}
+        assert read_group_member_units(group_folder=str(tmp_path)) == {"/data/A/A_output_1": "A"}
 
     def test_member_units_read_back_each_members_unit(self, tmp_path):
         write_group_members(

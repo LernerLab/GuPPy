@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -123,7 +125,7 @@ def test_average_psth_for_group_averages_the_members_means(tmp_path, group_folde
     input_parameters = {"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)}
     wrote_psth = average_psth_for_group(
         member_run_folders=[str(session1), str(session2)],
-        member_units={folder: None for folder in [str(session1), str(session2)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session1), str(session2)]},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters=input_parameters,
@@ -131,8 +133,8 @@ def test_average_psth_for_group_averages_the_members_means(tmp_path, group_folde
 
     assert wrote_psth is True
     result = pd.read_hdf(group_folder / "event_lever_dms_z_score_dms.h5", key="df", mode="r")
-    np.testing.assert_allclose(result["session1/output_1"].values, np.array([1.0, 2.0, 3.0]))
-    np.testing.assert_allclose(result["session2/output_1"].values, np.array([3.0, 4.0, 5.0]))
+    np.testing.assert_allclose(result["session1"].values, np.array([1.0, 2.0, 3.0]))
+    np.testing.assert_allclose(result["session2"].values, np.array([3.0, 4.0, 5.0]))
     # Group mean is the across-session mean; err is the SEM over the 2 sessions:
     # mean = [2, 3, 4], std (population, ddof=0) = 1.0 → 1.0 / sqrt(2) ≈ 0.7071068
     np.testing.assert_allclose(result["mean"].values, np.array([2.0, 3.0, 4.0]), atol=1e-6)
@@ -167,7 +169,7 @@ def test_average_psth_for_group_binned_trial_error_is_the_standard_error_across_
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
-        member_units={folder: None for folder in member_run_folders},
+        member_units={folder: Path(folder).parent.name for folder in member_run_folders},
     )
 
     result = pd.read_hdf(group_folder / "event_lever_dms_z_score_dms.h5", key="df", mode="r")
@@ -192,7 +194,7 @@ def test_average_psth_for_group_writes_into_the_given_group_folder(tmp_path, gro
 
     average_psth_for_group(
         member_run_folders=[str(session)],
-        member_units={folder: None for folder in [str(session)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session)]},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -210,7 +212,7 @@ def test_average_psth_for_group_reports_false_when_no_member_has_the_event(tmp_p
 
     wrote_psth = average_psth_for_group(
         member_run_folders=[str(session)],
-        member_units={folder: None for folder in [str(session)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session)]},
         event="event_never_recorded",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -241,7 +243,7 @@ def test_average_psth_for_group_dff_mode_averages_the_dff_files(tmp_path, group_
 
     wrote_psth = average_psth_for_group(
         member_run_folders=[str(session1), str(session2)],
-        member_units={folder: None for folder in [str(session1), str(session2)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session1), str(session2)]},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "dff", "output_root_folder": str(tmp_path)},
@@ -269,7 +271,7 @@ def test_average_psth_for_group_both_modes_averages_z_score_and_dff(tmp_path, gr
 
     wrote_psth = average_psth_for_group(
         member_run_folders=[str(session)],
-        member_units={folder: None for folder in [str(session)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session)]},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "both", "output_root_folder": str(tmp_path)},
@@ -304,7 +306,7 @@ def test_average_psth_for_group_averages_the_members_cross_correlations(tmp_path
 
     average_psth_for_group(
         member_run_folders=[str(session1), str(session2)],
-        member_units={folder: None for folder in [str(session1), str(session2)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session1), str(session2)]},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -313,8 +315,8 @@ def test_average_psth_for_group_averages_the_members_cross_correlations(tmp_path
     averaged = pd.read_hdf(
         group_folder / "cross_correlation_output" / "corr_event_lever_z_score_dms_nac.h5", key="df", mode="r"
     )
-    np.testing.assert_allclose(averaged["session1/output_1"].values, np.array([1.0, 2.0, 3.0]), atol=1e-6)
-    np.testing.assert_allclose(averaged["session2/output_1"].values, np.array([3.0, 4.0, 5.0]), atol=1e-6)
+    np.testing.assert_allclose(averaged["session1"].values, np.array([1.0, 2.0, 3.0]), atol=1e-6)
+    np.testing.assert_allclose(averaged["session2"].values, np.array([3.0, 4.0, 5.0]), atol=1e-6)
     # Across-member mean, and the SEM over the 2 members: std (ddof=0) = 1.0 -> 1.0 / sqrt(2)
     np.testing.assert_allclose(averaged["mean"].values, np.array([2.0, 3.0, 4.0]), atol=1e-6)
     np.testing.assert_allclose(averaged["err"].values, np.full(3, 0.7071068), atol=1e-6)
@@ -345,7 +347,7 @@ def test_average_psth_for_group_handles_non_overlapping_stores_without_indexerro
 
     average_psth_for_group(
         member_run_folders=[str(session1), str(session2)],
-        member_units={folder: None for folder in [str(session1), str(session2)]},
+        member_units={folder: Path(folder).parent.name for folder in [str(session1), str(session2)]},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},
@@ -421,7 +423,7 @@ def test_average_psth_for_group_binned_error_is_per_bin_across_members(tmp_path,
 
     average_psth_for_group(
         member_run_folders=run_folders,
-        member_units={folder: None for folder in run_folders},
+        member_units={folder: Path(folder).parent.name for folder in run_folders},
         event="event_lever",
         group_folder=str(group_folder),
         inputParameters={"selectForComputePsth": "z_score", "output_root_folder": str(tmp_path)},

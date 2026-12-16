@@ -282,7 +282,7 @@ def _validate_covariate_correlations_consistent_for_group(*, member_run_folders:
 
 
 def _write_group_tonic_tables(
-    *, member_labels: dict[str, str], member_units: dict[str, str | None], sites: list[str], group_folder: str
+    *, member_labels: dict[str, str], member_units: dict[str, str], sites: list[str], group_folder: str
 ) -> None:
     """Write each recording site's per-member tonic means and their across-member summary.
 
@@ -290,8 +290,8 @@ def _write_group_tonic_tables(
     ----------
     member_labels : dict of str to str
         Label for each member run folder, keyed by the folder.
-    member_units : dict of str to str or None
-        Each member run folder's unit of analysis, or None when each member is its own unit.
+    member_units : dict of str to str
+        Each member run folder's unit of analysis, such as its subject or its session.
     sites : list of str
         Recording sites every member holds tonic means for.
     group_folder : str
@@ -315,7 +315,7 @@ def _write_group_tonic_tables(
 
 
 def _write_group_covariate_correlation_tables(
-    *, member_labels: dict[str, str], member_units: dict[str, str | None], sites: list[str], group_folder: str
+    *, member_labels: dict[str, str], member_units: dict[str, str], sites: list[str], group_folder: str
 ) -> None:
     """Write each recording site's per-member covariate correlations and their across-member summary.
 
@@ -323,8 +323,8 @@ def _write_group_covariate_correlation_tables(
     ----------
     member_labels : dict of str to str
         Label for each member run folder, keyed by the folder.
-    member_units : dict of str to str or None
-        Each member run folder's unit of analysis, or None when each member is its own unit.
+    member_units : dict of str to str
+        Each member run folder's unit of analysis, such as its subject or its session.
     sites : list of str
         Recording sites every member holds covariate correlations for.
     group_folder : str
@@ -538,7 +538,7 @@ def save_group_definition(
     group_folder: str,
     member_run_folders: list[str],
     unit_of_analysis: str,
-    member_units: dict[str, str] | None,
+    member_units: dict[str, str],
 ) -> None:
     """Create a group directory holding its membership manifest.
 
@@ -550,8 +550,8 @@ def save_group_definition(
         Output (run) directories to record as the group's members.
     unit_of_analysis : str
         ``"Session"``, or the session-table column whose values the members are averaged into.
-    member_units : dict of str to str, or None
-        Each member run folder's value in the ``unit_of_analysis`` column; None for the session.
+    member_units : dict of str to str
+        Each member run folder's unit: its value in the ``unit_of_analysis`` column, or its session.
     """
     Path(group_folder).mkdir(parents=True, exist_ok=True)
     write_group_members(
@@ -593,9 +593,7 @@ def orchestrate_group_analysis(inputParameters: dict[str, object]) -> None:
             group_folder=group_folder,
             member_run_folders=member_run_folders,
             unit_of_analysis=inputParameters["unit_of_analysis"],
-            member_units=(
-                None if units is None else {run_folder: units[run_folder] for run_folder in member_run_folders}
-            ),
+            member_units={run_folder: units[run_folder] for run_folder in member_run_folders},
         )
         average_one_group(group_folder=group_folder, inputParameters=inputParameters)
     compare_groups(group_folders=list(groups), inputParameters=inputParameters)

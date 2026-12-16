@@ -200,7 +200,7 @@ def _filled_session_values(
     return values
 
 
-def selected_run_units(*, inputParameters: dict[str, object]) -> dict[str, str] | None:
+def selected_run_units(*, inputParameters: dict[str, object]) -> dict[str, str]:
     """Return each selected run's unit of analysis.
 
     Parameters
@@ -212,9 +212,9 @@ def selected_run_units(*, inputParameters: dict[str, object]) -> dict[str, str] 
 
     Returns
     -------
-    dict of str to str, or None
-        For every selected run folder, its session's value in the ``unit_of_analysis`` column. None when
-        the unit of analysis is the session, so each run is its own unit.
+    dict of str to str
+        For every selected run folder, its session's value in the ``unit_of_analysis`` column, or, when the
+        unit of analysis is the session, the session's ``session`` value, so runs of one session share it.
 
     Raises
     ------
@@ -223,15 +223,19 @@ def selected_run_units(*, inputParameters: dict[str, object]) -> dict[str, str] 
         table, or if a selected session is missing from the table or has no value in it.
     """
     unit_of_analysis = inputParameters["unit_of_analysis"]
+    session_folders = list(inputParameters["session_folders"])
     if unit_of_analysis == SESSION_UNIT:
-        return None
+        return {
+            run_folder: session_key(session_path=session_folder, input_root_folder=inputParameters["input_root_folder"])
+            for session_folder in session_folders
+            for run_folder in select_run_folders(session_folder, inputParameters=inputParameters)
+        }
     if unit_of_analysis in inputParameters["group_by"]:
         raise ValueError(
             f"{unit_of_analysis!r} is chosen both to group by and as the unit of analysis. Each group holds a "
             "single value of a column it is grouped by, so averaging into that column's values leaves one sample "
             "per group. Choose another unit of analysis in the Home tab's Significance Testing section."
         )
-    session_folders = list(inputParameters["session_folders"])
     values = _filled_session_values(
         column=unit_of_analysis, session_folders=session_folders, inputParameters=inputParameters
     )

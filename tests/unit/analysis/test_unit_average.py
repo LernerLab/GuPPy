@@ -5,12 +5,12 @@ from guppy.analysis.unit_average import average_by_unit
 
 
 class TestAverageByUnit:
-    def test_the_session_unit_keeps_one_column_per_member(self):
+    def test_one_member_per_unit_keeps_its_values(self):
         member_values = pd.DataFrame({"run_a": [1.0, 2.0], "run_b": [3.0, 4.0]})
 
-        units = average_by_unit(member_values=member_values, member_units={"run_a": None, "run_b": None})
+        units = average_by_unit(member_values=member_values, member_units={"run_a": "session_a", "run_b": "session_b"})
 
-        assert list(units.columns) == ["run_a", "run_b"]
+        assert list(units.columns) == ["session_a", "session_b"]
         np.testing.assert_array_equal(units.to_numpy(), [[1.0, 3.0], [2.0, 4.0]])
 
     def test_averages_runs_within_each_subject(self):

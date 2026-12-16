@@ -37,7 +37,7 @@ class TestSummarizeMemberTables:
     def test_mean_sem_and_count(self, member_tables):
         summary = summarize_member_tables(
             member_tables=member_tables,
-            member_units={label: None for label in member_tables},
+            member_units={label: label for label in member_tables},
             value_columns=["mean_zscore", "mean_dff"],
         )
 
@@ -50,7 +50,7 @@ class TestSummarizeMemberTables:
     def test_nan_member_is_left_out(self, member_tables):
         summary = summarize_member_tables(
             member_tables=member_tables,
-            member_units={label: None for label in member_tables},
+            member_units={label: label for label in member_tables},
             value_columns=["mean_dff"],
         )
 
@@ -88,7 +88,7 @@ class TestSummarizeMemberTables:
 
         summary = summarize_member_tables(
             member_tables=member_tables,
-            member_units={label: None for label in member_tables},
+            member_units={label: label for label in member_tables},
             value_columns=["pearson_r"],
         )
 

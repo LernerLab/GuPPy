@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 def average_psth_for_group(
     *,
     member_run_folders: list[str],
-    member_units: dict[str, str | None],
+    member_units: dict[str, str],
     event: str,
     group_folder: str,
     inputParameters: dict[str, object],
@@ -31,10 +31,10 @@ def average_psth_for_group(
     ----------
     member_run_folders : list of str
         Output (run) directories holding the precomputed PSTH files to average.
-    member_units : dict of str to str or None
+    member_units : dict of str to str
         Each member run folder's unit of analysis, such as its subject. Members are averaged
         into their units before the group mean and error, so the written PSTH holds one column
-        per unit. None for every member keeps one column per member run.
+        per unit.
     event : str
         Event label to average across the member runs.
     group_folder : str

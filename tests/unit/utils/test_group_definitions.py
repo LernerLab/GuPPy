@@ -171,8 +171,13 @@ class TestSelectedRunUnits:
             str(output / "mouse2/day1/output_1"): "mouse2",
         }
 
-    def test_the_session_unit_has_no_column(self, input_parameters):
-        assert selected_run_units(inputParameters=input_parameters) is None
+    def test_the_session_unit_is_each_runs_session(self, input_parameters, tmp_path):
+        output = tmp_path / "output"
+        assert selected_run_units(inputParameters=input_parameters) == {
+            str(output / "mouse1/day1/output_1"): "mouse1/day1",
+            str(output / "mouse1/day2/output_1"): "mouse1/day2",
+            str(output / "mouse2/day1/output_1"): "mouse2/day1",
+        }
 
     def test_unit_also_grouped_by(self, input_parameters):
         input_parameters["unit_of_analysis"] = "drug"
@@ -220,6 +225,16 @@ class TestDefineGroupsByRunName:
                 str(output / "mouse1/day2/output_2"),
                 str(output / "mouse2/day1/output_2"),
             ],
+        }
+
+    def test_runs_of_one_session_share_the_session_unit(self, two_runs_each, tmp_path):
+        output = tmp_path / "output"
+        assert selected_run_units(inputParameters=two_runs_each) == {
+            str(output / "mouse1/day1/output_1"): "mouse1/day1",
+            str(output / "mouse1/day2/output_1"): "mouse1/day2",
+            str(output / "mouse1/day2/output_2"): "mouse1/day2",
+            str(output / "mouse2/day1/output_2"): "mouse2/day1",
+            str(output / "mouse2/day1/output_1"): "mouse2/day1",
         }
 
     def test_needs_no_session_table(self, two_runs_each, tmp_path):

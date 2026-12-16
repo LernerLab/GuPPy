@@ -95,7 +95,7 @@ def write_group_members(
     group_folder: str,
     member_run_folders: list[str],
     unit_of_analysis: str,
-    member_units: dict[str, str] | None,
+    member_units: dict[str, str],
 ) -> None:
     """Persist the run folders a group was averaged from.
 
@@ -106,15 +106,17 @@ def write_group_members(
     member_run_folders : list of str
         Absolute paths of the member run folders, in averaging order.
     unit_of_analysis : str
-        ``"Session"``, which keeps every member run as its own unit, or the session-table column,
+        ``"Session"``, which keeps every member session as its own unit, or the session-table column,
         such as the subject, whose values the members are averaged into before the group's mean
         and error.
-    member_units : dict of str to str, or None
-        Each member run folder's value in the ``unit_of_analysis`` column; None for the session.
+    member_units : dict of str to str
+        Each member run folder's unit: its value in the ``unit_of_analysis`` column, or its session.
     """
-    manifest = {"member_run_folders": list(member_run_folders), "unit_of_analysis": unit_of_analysis}
-    if member_units is not None:
-        manifest["member_units"] = member_units
+    manifest = {
+        "member_run_folders": list(member_run_folders),
+        "unit_of_analysis": unit_of_analysis,
+        "member_units": member_units,
+    }
     with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open("w") as file:
         json.dump(manifest, file, indent=4)
 
@@ -149,7 +151,7 @@ def read_group_members(*, group_folder: str) -> list[str]:
         return json.load(file)["member_run_folders"]
 
 
-def read_group_member_units(*, group_folder: str) -> dict[str, str | None]:
+def read_group_member_units(*, group_folder: str) -> dict[str, str]:
     """Return each member run's unit of analysis.
 
     Parameters
@@ -159,9 +161,9 @@ def read_group_member_units(*, group_folder: str) -> dict[str, str | None]:
 
     Returns
     -------
-    dict of str to str or None
-        For every member run folder, its value in the group's unit-of-analysis column, or None for
-        every member when the unit of analysis is the session.
+    dict of str to str
+        For every member run folder, its value in the group's unit-of-analysis column, or its session
+        when the unit of analysis is the session.
 
     Raises
     ------
@@ -170,9 +172,6 @@ def read_group_member_units(*, group_folder: str) -> dict[str, str | None]:
     """
     with (Path(group_folder) / GROUP_MEMBERS_FILENAME).open() as file:
         manifest = json.load(file)
-    if "member_units" not in manifest:
-        return {run_folder: None for run_folder in manifest["member_run_folders"]}
-
     member_units = {
         run_folder: str(manifest["member_units"].get(run_folder, "")).strip()
         for run_folder in manifest["member_run_folders"]
