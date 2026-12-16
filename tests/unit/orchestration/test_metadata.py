@@ -123,6 +123,7 @@ class TestBuildMetadataTemplate:
         (tmp_path / "Photo" / "output_run1").mkdir(parents=True)
         return MetadataSession(
             session_path=str(tmp_path / "Photo"),
+            key="Photo",
             run_folder=str(tmp_path / "Photo" / "output_run1"),
             label="Photo (run1)",
             channels=CHANNELS,
@@ -147,16 +148,13 @@ class TestBuildMetadataTemplate:
 
         assert "Missing required metadata for NWB export" in selector.alert.object
 
-    def test_build_config_value_error_sets_alert_and_keeps_yaml(self, selector, monkeypatch):
+    def test_build_config_value_error_sets_alert_and_keeps_yaml(self, selector):
         selector.set_yaml({"sentinel": True})
+        selector.session_start_time.value = "not a time"
 
-        def _raise(*args, **kwargs):
-            raise ValueError("bad device combination")
-
-        monkeypatch.setattr(metadata_module, "build_metadata_dict", _raise)
         selector.build_config.clicks += 1
 
-        assert "bad device combination" in selector.alert.object
+        assert "Invalid isoformat string: 'not a time'" in selector.alert.object
         # The previewed YAML must be left untouched when the build fails.
         assert selector.get_yaml() == {"sentinel": True}
 
@@ -202,6 +200,7 @@ class TestRequiredSessionStartTime:
         (tmp_path / "Photo" / "output_run1").mkdir(parents=True)
         return MetadataSession(
             session_path=str(tmp_path / "Photo"),
+            key="Photo",
             run_folder=str(tmp_path / "Photo" / "output_run1"),
             label="Photo (run1)",
             channels=CHANNELS,
@@ -248,6 +247,7 @@ class TestValuesFromTheSessionTable:
         return [
             MetadataSession(
                 session_path=str(tmp_path / subject / "day1"),
+                key=f"{subject}/day1",
                 run_folder=str(tmp_path / subject / "day1" / "output_run1"),
                 label=f"{subject}/day1 (run1)",
                 channels=CHANNELS,
@@ -266,7 +266,24 @@ class TestValuesFromTheSessionTable:
     def test_the_form_offers_the_session_table_columns(self, captured, sessions, session_table, tmp_path):
         build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
 
-        assert captured[0].per_session_selects[("Subject", "sex")].options == ["", "animal", "sex"]
+        selector = captured[0]
+        assert selector.session_table_columns == ["animal", "sex"]
+        assert selector.session_rows == {
+            "mouse1/day1": {"animal": "m1", "sex": "F"},
+            "mouse2/day1": {"animal": "m2", "sex": ""},
+        }
+        assert list(selector.session_picker.options.values()) == ["__all_sessions__", "mouse1/day1", "mouse2/day1"]
+
+    def test_a_sessions_own_value_replaces_the_shared_one(self, sessions, session_table, tmp_path):
+        metadata = _complete_metadata(session_table_columns={"Subject": {"sex": "sex"}})
+        del metadata["Subject"]["sex"]
+        metadata["SessionOverrides"] = {"mouse2/day1": {"Subject": {"sex": "M"}}}
+
+        errors = metadata_errors(
+            metadata=metadata, sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path)
+        )
+
+        assert errors == []
 
     def test_an_empty_cell_falls_back_to_the_shared_value(self, sessions, session_table, tmp_path):
         metadata = _complete_metadata(session_table_columns={"Subject": {"subject_id": "animal", "sex": "sex"}})
@@ -311,12 +328,26 @@ class TestValuesFromTheSessionTable:
         build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
         selector = captured[0]
         selector.set_from_metadata(_complete_metadata())
-        selector.per_session_selects[("Subject", "subject_id")].value = "animal"
+        selector.link_menus["subject_id"].clicked = "animal"
 
         selector.build_config.clicks += 1
         selector.save.clicks += 1
 
         assert load_yaml(tmp_path / "nwb_metadata.yaml")["SessionTableColumns"] == {"Subject": {"subject_id": "animal"}}
+
+    def test_save_writes_the_values_entered_for_one_session(self, captured, sessions, session_table, tmp_path):
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+        selector = captured[0]
+        selector.set_from_metadata(_complete_metadata())
+        selector.session_picker.value = "mouse2/day1"
+        selector.strain.value = "C57BL/6J"
+
+        selector.build_config.clicks += 1
+        selector.save.clicks += 1
+
+        saved = load_yaml(tmp_path / "nwb_metadata.yaml")
+        assert saved["SessionOverrides"] == {"mouse2/day1": {"Subject": {"strain": "C57BL/6J"}}}
+        assert "strain" not in saved["Subject"]
 
 
 class TestSessionTableValues:

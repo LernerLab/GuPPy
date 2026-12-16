@@ -405,12 +405,15 @@ class TestStep7EndToEnd:
             assert nwbfile.session_description == "RI30 photometry session"
             assert "guppy" in nwbfile.processing
 
-    def test_step7_reads_per_session_values_from_the_session_table(self, session_with_metadata, step5_output_tdt):
+    def test_step7_reads_per_session_values_from_the_session_table_and_its_own_values(
+        self, session_with_metadata, step5_output_tdt
+    ):
         output_directory = Path(step5_output_tdt["output_directory"])
         output_root_folder = default_output_root_folder(base_dir=str(session_with_metadata.parent))
         metadata_path = project_metadata_yaml_path(output_root_folder=output_root_folder)
         metadata = load_yaml(metadata_path)
         metadata["SessionTableColumns"] = {"Subject": {"subject_id": "animal", "sex": "sex"}}
+        metadata["SessionOverrides"] = {session_with_metadata.name: {"NWBFile": {"session_description": "Own session"}}}
         dump_yaml(metadata=metadata, path=metadata_path)
         # An empty sex cell keeps the shared value, "M".
         write_session_table(
@@ -428,6 +431,7 @@ class TestStep7EndToEnd:
             nwbfile = io.read()
             assert nwbfile.subject.subject_id == "mouse7"
             assert nwbfile.subject.sex == "M"
+            assert nwbfile.session_description == "Own session"
 
     def test_step7_refuses_a_combined_run_before_writing_anything(self, session_with_metadata, step5_output_tdt):
         output_directory = Path(step5_output_tdt["output_directory"])

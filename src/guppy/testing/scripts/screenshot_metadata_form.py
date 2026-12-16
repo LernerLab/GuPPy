@@ -85,6 +85,7 @@ def main() -> None:
     dump_yaml(metadata=metadata, path=metadata_yaml_path(output_root_folder=output_root_folder))
     session = MetadataSession(
         session_path=str(Path(output_root_folder) / "Photo_63"),
+        key="Photo_63",
         run_folder=str(Path(output_root_folder) / "Photo_63" / "output_1"),
         label="Photo_63 (1)",
         channels=channels,

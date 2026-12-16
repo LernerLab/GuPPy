@@ -8,7 +8,12 @@ values can be set in Python and its button callbacks fired synchronously
 import panel as pn
 import pytest
 
-from guppy.frontend.metadata_selector import MetadataSelector, _as_float, _read_widget
+from guppy.frontend.metadata_selector import (
+    _OVERRIDDEN_STYLESHEET,
+    MetadataSelector,
+    _as_float,
+    _read_widget,
+)
 from guppy.utils.nwb_metadata import (
     Channel,
     FieldSpec,
@@ -152,11 +157,11 @@ class TestMetadataSelector:
 
     def test_sync_age_dob_toggles_visibility(self, selector):
         selector.age_or_dob.value = "Age"
-        assert selector.age.visible is True
-        assert selector.date_of_birth.visible is False
+        assert selector.field_rows["age"].visible is True
+        assert selector.field_rows["date_of_birth"].visible is False
         selector.age_or_dob.value = "Date of birth"
-        assert selector.age.visible is False
-        assert selector.date_of_birth.visible is True
+        assert selector.field_rows["age"].visible is False
+        assert selector.field_rows["date_of_birth"].visible is True
 
     # -- Device library ------------------------------------------------------------------------------------------------
     def test_add_device_appends_record_and_retitles(self, selector):
@@ -301,7 +306,7 @@ class TestMetadataSelector:
         assert selector.alert.visible is False
 
     def test_cards_use_the_homepage_card_and_section_styles(self, selector):
-        core_card = selector.widget[3]
+        core_card = selector.widget[4]
         assert core_card.title == "Core NWB Metadata"
         assert core_card.styles == {"background": "WhiteSmoke"}
         assert [section[0].object for section in core_card] == ["### Session", "### Experimenter", "### Subject"]
@@ -383,7 +388,7 @@ class TestMetadataSelector:
         assert calls == ["build", "save"]
 
 
-class TestValuesThatDifferBySession:
+class TestColumnLinks:
     @pytest.fixture
     def selector(self, panel_extension) -> MetadataSelector:
         return MetadataSelector(
@@ -392,43 +397,191 @@ class TestValuesThatDifferBySession:
             session_table_columns=["animal", "sex"],
         )
 
-    def test_a_saved_mapping_is_selected(self, selector):
-        assert selector.per_session_selects[("Subject", "sex")].value == "sex"
+    def test_a_saved_link_is_shown_on_its_field(self, selector):
         assert selector.get_session_table_columns() == {"Subject": {"sex": "sex"}}
+        assert selector.sex.name == "Sex (column 'sex')"
+        assert selector.link_menus["sex"].button_type == "primary"
+        assert selector.link_menus["subject_id"].button_type == "light"
 
-    def test_picking_a_column_adds_it_to_the_mapping(self, selector):
-        selector.per_session_selects[("NWBFile", "session_start_time")].value = "animal"
+    def test_every_single_value_field_can_be_linked(self, selector):
+        assert list(selector.link_menus) == [
+            "session_description",
+            "identifier",
+            "session_start_time",
+            "lab",
+            "institution",
+            "subject_id",
+            "sex",
+            "species",
+            "genotype",
+            "strain",
+            "age",
+            "date_of_birth",
+        ]
+
+    def test_the_menu_offers_each_column_and_unlinking_a_linked_field(self, selector):
+        assert selector.link_menus["lab"].items == [
+            ("Read from column 'animal'", "animal"),
+            ("Read from column 'sex'", "sex"),
+        ]
+        assert selector.link_menus["sex"].items == [
+            ("Read from column 'animal'", "animal"),
+            ("Read from column 'sex'", "sex"),
+            None,
+            ("Enter one value for every session", "__no_column__"),
+        ]
+
+    def test_picking_a_column_links_the_field(self, selector):
+        selector.link_menus["session_start_time"].clicked = "animal"
 
         assert selector.get_session_table_columns() == {
             "NWBFile": {"session_start_time": "animal"},
             "Subject": {"sex": "sex"},
         }
+        assert selector.session_start_time.placeholder == "for sessions whose cell is empty"
 
-    def test_a_column_the_table_no_longer_has_stays_shown(self, panel_extension):
+    def test_unlinking_restores_the_field(self, selector):
+        selector.link_menus["sex"].clicked = "__no_column__"
+
+        assert selector.get_session_table_columns() == {}
+        assert selector.sex.name == "Sex"
+
+    def test_a_column_the_table_no_longer_has_stays_offered(self, panel_extension):
         selector = MetadataSelector(
             channels=CHANNELS,
             initial_metadata={"SessionTableColumns": {"Subject": {"subject_id": "mouse"}}},
             session_table_columns=["animal"],
         )
 
-        select = selector.per_session_selects[("Subject", "subject_id")]
-        assert select.options == ["", "animal", "mouse"]
-        assert select.value == "mouse"
+        assert selector.link_menus["subject_id"].items[:2] == [
+            ("Read from column 'animal'", "animal"),
+            ("Read from column 'mouse'", "mouse"),
+        ]
 
-    def test_loading_metadata_replaces_the_mapping(self, selector):
+    def test_without_columns_no_field_offers_a_link(self, panel_extension):
+        selector = MetadataSelector(channels=CHANNELS, initial_metadata={})
+
+        assert not any(menu.visible for menu in selector.link_menus.values())
+
+    def test_loading_metadata_replaces_the_links(self, selector):
         selector.set_from_metadata({"SessionTableColumns": {"Subject": {"subject_id": "animal"}}})
 
         assert selector.get_session_table_columns() == {"Subject": {"subject_id": "animal"}}
 
-    def test_a_field_read_from_the_table_says_so_in_its_placeholder(self, selector):
-        selector.per_session_selects[("Subject", "subject_id")].value = "animal"
-        assert selector.subject_id.placeholder == "from session-table column 'animal'"
-
-        selector.per_session_selects[("Subject", "subject_id")].value = ""
-        assert selector.subject_id.placeholder == ""
-
-    def test_the_preview_carries_the_mapping(self, selector):
+    def test_the_preview_carries_the_links(self, selector):
         assert selector.get_yaml()["SessionTableColumns"] == {"Subject": {"sex": "sex"}}
+
+
+TWO_SITES = [Channel("dms", "signal", "Dv1A"), Channel("dls", "signal", "Dv2A")]
+
+
+class TestSessionPicker:
+    """Two sessions: m1 records dms only, m2 both sites; the subject is read from the table."""
+
+    @pytest.fixture
+    def selector(self, panel_extension) -> MetadataSelector:
+        return MetadataSelector(
+            channels=TWO_SITES,
+            initial_metadata={
+                "NWBFile": {"session_description": "Shared", "lab": "Lerner Lab"},
+                "Subject": {"subject_id": "fallback", "species": "Mus musculus"},
+                "SessionTableColumns": {"Subject": {"subject_id": "animal"}},
+            },
+            session_table_columns=["animal"],
+            session_channels={"m1/day1": TWO_SITES[:1], "m2/day1": TWO_SITES},
+            session_rows={"m1/day1": {"animal": "M1"}, "m2/day1": {"animal": ""}},
+        )
+
+    def test_one_session_needs_no_picker(self, panel_extension):
+        selector = MetadataSelector(channels=CHANNELS, initial_metadata={}, session_channels={"m1/day1": CHANNELS})
+
+        assert selector.widget[3].visible is False
+
+    def test_the_picker_offers_all_sessions_then_each_session(self, selector):
+        assert selector.widget[3].visible is True
+        assert selector.session_picker.options == {
+            "All sessions": "__all_sessions__",
+            "m1/day1": "m1/day1",
+            "m2/day1": "m2/day1",
+        }
+
+    def test_a_session_shows_its_cell_in_a_linked_field_and_locks_it(self, selector):
+        selector.session_picker.value = "m1/day1"
+
+        assert selector.subject_id.value == "M1"
+        assert selector.subject_id.disabled is True
+        assert selector.lab.value == "Lerner Lab"
+        assert selector.lab.disabled is False
+
+    def test_an_empty_cell_shows_the_shared_value(self, selector):
+        selector.session_picker.value = "m2/day1"
+
+        assert selector.subject_id.value == "fallback"
+
+    def test_a_session_shows_only_its_own_channels(self, selector):
+        selector.session_picker.value = "m1/day1"
+        assert [card.visible for card in selector.channel_cards] == [True, False]
+
+        selector.session_picker.value = "__all_sessions__"
+        assert [card.visible for card in selector.channel_cards] == [True, True]
+
+    def test_a_value_changed_for_one_session_is_kept_for_it_alone(self, selector):
+        selector.session_picker.value = "m1/day1"
+        selector.lab.value = "Visiting Lab"
+        selector.session_picker.value = "m2/day1"
+
+        assert selector.lab.value == "Lerner Lab"
+        assert selector.get_metadata()["SessionOverrides"] == {"m1/day1": {"NWBFile": {"lab": "Visiting Lab"}}}
+        assert selector.session_picker.options["m1/day1  (own values)"] == "m1/day1"
+
+    def test_a_changed_field_is_outlined_and_can_be_reset(self, selector):
+        selector.session_picker.value = "m1/day1"
+        assert selector.reset_buttons["lab"].visible is False
+
+        selector.lab.value = "Visiting Lab"
+        assert selector.reset_buttons["lab"].visible is True
+        assert _OVERRIDDEN_STYLESHEET in selector.lab.stylesheets
+
+        selector.reset_buttons["lab"].clicks += 1
+        assert selector.lab.value == "Lerner Lab"
+        assert selector.reset_buttons["lab"].visible is False
+        assert "SessionOverrides" not in selector.get_metadata()
+
+    def test_changing_a_shared_value_reaches_sessions_without_their_own(self, selector):
+        selector.lab.value = "New Lab"
+        selector.session_picker.value = "m2/day1"
+
+        assert selector.lab.value == "New Lab"
+
+    def test_changed_devices_make_the_session_keep_its_own_devices_and_channels(self, selector):
+        selector.session_picker.value = "m2/day1"
+        assert selector.hardware_notice.visible is False
+
+        selector.channel_records[1]["fields"]["excitation_wavelength_in_nm"].value = 470.0
+        assert selector.hardware_notice.visible is True
+        overrides = selector.get_metadata()["SessionOverrides"]["m2/day1"]
+        assert overrides["FiberPhotometry"]["FiberPhotometryTable"]["rows"]["dls_signal"] == {
+            "location": "dls",
+            "excitation_wavelength_in_nm": 470.0,
+        }
+
+    def test_the_shared_devices_and_channels_can_be_restored(self, selector):
+        selector.session_picker.value = "m2/day1"
+        selector.channel_records[1]["fields"]["excitation_wavelength_in_nm"].value = 470.0
+
+        selector.hardware_reset.clicks += 1
+
+        assert selector.hardware_notice.visible is False
+        assert selector.channel_records[1]["fields"]["excitation_wavelength_in_nm"].value is None
+        assert "SessionOverrides" not in selector.get_metadata()
+
+    def test_loading_metadata_returns_to_all_sessions(self, selector):
+        selector.session_picker.value = "m1/day1"
+
+        selector.set_from_metadata({"SessionOverrides": {"m2/day1": {"NWBFile": {"lab": "Other"}}}})
+
+        assert selector.session_picker.value == "__all_sessions__"
+        assert selector.get_metadata()["SessionOverrides"] == {"m2/day1": {"NWBFile": {"lab": "Other"}}}
 
 
 class TestAsFloat:

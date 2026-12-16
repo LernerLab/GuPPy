@@ -227,6 +227,7 @@ class TestSessionMetadata:
     def test_filled_cells_override_and_empty_cells_fall_back(self, shared_metadata, channels):
         resolved = m.session_metadata(
             metadata=shared_metadata,
+            session="m1/day1",
             channels=channels,
             session_values={"animal": "m1", "sex": "", "start": "2018-10-30T10:33:32-05:00"},
         )
@@ -240,7 +241,10 @@ class TestSessionMetadata:
 
     def test_the_fiber_photometry_table_keeps_only_the_sessions_channels(self, shared_metadata, channels):
         resolved = m.session_metadata(
-            metadata=shared_metadata, channels=channels, session_values={"animal": "", "sex": "", "start": ""}
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "", "sex": "", "start": ""},
         )
 
         fiber_photometry = resolved["FiberPhotometry"]
@@ -255,15 +259,80 @@ class TestSessionMetadata:
         before = m.dumps_yaml(shared_metadata)
 
         m.session_metadata(
-            metadata=shared_metadata, channels=channels, session_values={"animal": "m1", "sex": "F", "start": ""}
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "m1", "sex": "F", "start": ""},
         )
 
         assert m.dumps_yaml(shared_metadata) == before
+
+    def test_a_sessions_own_values_replace_its_cells_and_the_shared_values(self, shared_metadata, channels):
+        shared_metadata[m.SESSION_OVERRIDES_KEY] = {
+            "m1/day1": {"Subject": {"subject_id": "own", "species": ""}, "NWBFile": {"lab": "Visiting Lab"}},
+            "m2/day1": {"Subject": {"subject_id": "other"}},
+        }
+
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "m1", "sex": "F", "start": ""},
+        )
+
+        assert resolved["Subject"] == {"subject_id": "own", "sex": "F"}
+        assert resolved["NWBFile"] == {"session_description": "Shared", "lab": "Visiting Lab"}
+        assert m.SESSION_OVERRIDES_KEY not in resolved
+
+    def test_a_sessions_own_devices_and_channels_replace_the_shared_ones(self, shared_metadata, channels):
+        own_table = {"name": "own_table", "description": "Own.", "rows": {"dms_signal": {"location": "dms"}}}
+        shared_metadata[m.SESSION_OVERRIDES_KEY] = {
+            "m1/day1": {"Devices": {"fiber": {"name": "fiber"}}, "FiberPhotometry": {"FiberPhotometryTable": own_table}}
+        }
+
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "", "sex": "", "start": ""},
+        )
+
+        assert resolved["Devices"] == {"fiber": {"name": "fiber"}}
+        assert resolved["FiberPhotometry"]["FiberPhotometryTable"]["rows"] == {"dms_signal": {"location": "dms"}}
 
     def test_build_stores_the_column_mapping(self, shared_metadata):
         assert shared_metadata[m.SESSION_TABLE_COLUMNS_KEY] == {
             "Subject": {"subject_id": "animal", "sex": "sex"},
             "NWBFile": {"session_start_time": "start"},
+        }
+
+
+class TestSessionOverridesFrom:
+    def test_only_the_changed_fields_are_kept(self):
+        base = {"NWBFile": {"session_description": "Shared", "lab": "Lerner Lab"}, "Subject": {"sex": "F"}}
+        edited = {"NWBFile": {"session_description": "Shared", "lab": "Visiting Lab"}, "Subject": {"sex": "F"}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {"NWBFile": {"lab": "Visiting Lab"}}
+
+    def test_a_cleared_field_is_kept_as_empty(self):
+        base = {"Subject": {"sex": "F", "strain": "C57BL/6J"}}
+        edited = {"Subject": {"sex": "F"}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {"Subject": {"strain": ""}}
+
+    def test_a_start_time_matches_the_text_it_was_read_from(self):
+        base = {"NWBFile": {"session_start_time": "2018-10-30T10:33:32-05:00"}}
+        edited = {"NWBFile": {"session_start_time": datetime.fromisoformat("2018-10-30T10:33:32-05:00")}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {}
+
+    def test_changed_devices_keep_every_device_and_channel_section(self):
+        base = {"Devices": {"fiber": {"name": "fiber"}}, "FiberPhotometry": {"rows": 1}}
+        edited = {"Devices": {"fiber": {"name": "fiber", "description": "new"}}, "FiberPhotometry": {"rows": 1}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {
+            "Devices": {"fiber": {"name": "fiber", "description": "new"}},
+            "FiberPhotometry": {"rows": 1},
         }
 
 

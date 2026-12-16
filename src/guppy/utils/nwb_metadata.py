@@ -395,14 +395,16 @@ def field_specs(category_key: str) -> list[FieldSpec]:
 NWBFILE_KEYS = ("session_description", "identifier", "session_start_time", "lab", "institution", "experimenter")
 SUBJECT_KEYS = ("subject_id", "sex", "age", "date_of_birth", "species", "genotype", "strain")
 
-# Top-level key of the GuPPy-only section naming the session-table column each per-session field is
-# read from. It is removed before the metadata reaches the converter.
+# Top-level keys of the GuPPy-only sections, removed before the metadata reaches the converter: the
+# session-table column each field is read from, and each session's own values.
 SESSION_TABLE_COLUMNS_KEY = "SessionTableColumns"
-# The fields that can differ from one session to the next, and so can be read from the session table.
-PER_SESSION_KEYS = {
-    "NWBFile": ("session_description", "identifier", "session_start_time"),
+SESSION_OVERRIDES_KEY = "SessionOverrides"
+# The single-value fields, which a session-table cell can hold.
+COLUMN_KEYS = {
+    "NWBFile": tuple(key for key in NWBFILE_KEYS if key != "experimenter"),
     "Subject": SUBJECT_KEYS,
 }
+_SCALAR_SECTIONS = ("NWBFile", "Subject")
 
 
 def _is_empty(value: object) -> bool:
@@ -625,17 +627,133 @@ def session_table_column_mapping(metadata: dict) -> dict[str, dict[str, str]]:
     return metadata.get(SESSION_TABLE_COLUMNS_KEY, {})
 
 
-def session_metadata(*, metadata: dict, channels: list[Channel], session_values: dict[str, str]) -> dict:
-    """Return the metadata overlay for one session from the metadata shared by every session.
+def session_overrides(metadata: dict) -> dict[str, dict]:
+    """Return each session's own values, which replace the shared ones for that session.
 
-    Each field mapped to a session-table column takes that session's cell when the cell is filled,
-    and keeps the shared value otherwise. The FiberPhotometryTable and the response series are cut
-    down to the session's own channels.
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form.
+
+    Returns
+    -------
+    dict
+        ``{session: overrides}``, the session named by its path below the input root. An override
+        holds ``NWBFile`` and ``Subject`` fields, where an empty value clears the field, and, when
+        the session has its own devices and channels, every other top-level section.
+    """
+    return metadata.get(SESSION_OVERRIDES_KEY, {})
+
+
+def hardware_sections(metadata: dict) -> dict:
+    """Return the device and channel sections of a metadata dict: every one but the scalar and GuPPy-only ones."""
+    return {
+        key: value
+        for key, value in metadata.items()
+        if key not in (*_SCALAR_SECTIONS, SESSION_TABLE_COLUMNS_KEY, SESSION_OVERRIDES_KEY)
+    }
+
+
+def apply_session_values(*, metadata: dict, session: str, session_values: dict[str, str]) -> dict:
+    """Return the metadata of one session, covering the channels of every session.
+
+    The shared values come first. Each field mapped to a session-table column then takes the
+    session's cell when the cell is filled, and the session's own values replace both.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form.
+    session : str
+        The session's path below the input root.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    dict
+        The session's metadata, without the GuPPy-only sections. A session start time read from the
+        session table is left as the string the cell holds.
+    """
+    resolved = copy.deepcopy(metadata)
+    mapping = resolved.pop(SESSION_TABLE_COLUMNS_KEY, {})
+    overrides = resolved.pop(SESSION_OVERRIDES_KEY, {}).get(session, {})
+    for section, field_to_column in mapping.items():
+        for field_name, column in field_to_column.items():
+            value = session_values[column]
+            if not _is_empty(value):
+                resolved.setdefault(section, {})[field_name] = value
+    for section in _SCALAR_SECTIONS:
+        for field_name, value in overrides.get(section, {}).items():
+            if _is_empty(value):
+                resolved.get(section, {}).pop(field_name, None)
+            else:
+                resolved.setdefault(section, {})[field_name] = value
+        if section in resolved and not resolved[section]:
+            del resolved[section]
+    own_hardware = hardware_sections(overrides)
+    if own_hardware:
+        for key in hardware_sections(resolved):
+            del resolved[key]
+        resolved.update(own_hardware)
+    return resolved
+
+
+def session_overrides_from(*, edited: dict, base: dict) -> dict:
+    """Return the values in which one session's edited metadata departs from what it would inherit.
+
+    Parameters
+    ----------
+    edited : dict
+        The session's metadata as edited, without GuPPy-only sections.
+    base : dict
+        The metadata the session inherits: the shared values and its session-table cells.
+
+    Returns
+    -------
+    dict
+        The session's overrides, in the shape :func:`session_overrides` describes; empty when the
+        edited metadata matches the inherited metadata.
+    """
+    overrides: dict = {}
+    for section in _SCALAR_SECTIONS:
+        edited_section = edited.get(section, {})
+        base_section = base.get(section, {})
+        changed = {
+            key: edited_section.get(key, "")
+            for key in (NWBFILE_KEYS if section == "NWBFile" else SUBJECT_KEYS)
+            if _normalized(edited_section.get(key)) != _normalized(base_section.get(key))
+        }
+        if changed:
+            overrides[section] = changed
+    edited_hardware = hardware_sections(edited)
+    if edited_hardware != hardware_sections(base):
+        overrides.update(edited_hardware)
+    return overrides
+
+
+def _normalized(value: object) -> object:
+    # A blank value and a missing one mean the same, and a start time compares as text so a
+    # session-table cell and the timestamp it parses to are equal.
+    if _is_empty(value):
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def session_metadata(*, metadata: dict, session: str, channels: list[Channel], session_values: dict[str, str]) -> dict:
+    """Return the metadata overlay the converter receives for one session.
+
+    The session's metadata is resolved as :func:`apply_session_values` describes, then the
+    FiberPhotometryTable and the response series are cut down to the session's own channels.
 
     Parameters
     ----------
     metadata : dict
         Metadata as saved by the form, covering the channels of every session.
+    session : str
+        The session's path below the input root.
     channels : list of Channel
         The session's fiber-photometry channels.
     session_values : dict of str to str
@@ -644,17 +762,9 @@ def session_metadata(*, metadata: dict, channels: list[Channel], session_values:
     Returns
     -------
     dict
-        The overlay for the converter, without the :data:`SESSION_TABLE_COLUMNS_KEY` section. A
-        session start time read from the session table is left as the string the cell holds.
+        The overlay for the converter, without the GuPPy-only sections.
     """
-    resolved = copy.deepcopy(metadata)
-    mapping = resolved.pop(SESSION_TABLE_COLUMNS_KEY, {})
-    for section, field_to_column in mapping.items():
-        for field_name, column in field_to_column.items():
-            value = session_values[column]
-            if not _is_empty(value):
-                resolved.setdefault(section, {})[field_name] = value
-
+    resolved = apply_session_values(metadata=metadata, session=session, session_values=session_values)
     fiber_photometry = resolved.get(FIBER_PHOTOMETRY_KEY)
     if fiber_photometry is not None:
         for role in _ROLE_SERIES_DESCRIPTIONS:

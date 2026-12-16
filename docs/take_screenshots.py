@@ -1260,6 +1260,7 @@ def _metadata_template() -> BasicTemplate:
     sessions = [
         MetadataSession(
             session_path=str(output_root_folder / name),
+            key=name,
             run_folder=str(output_root_folder / name / "output_1"),
             label=f"{name} (1)",
             channels=channels,
@@ -1284,7 +1285,7 @@ def _card_top(page: Page, title: str) -> float:
 
 
 def screenshot_input_metadata(page: Page) -> None:
-    """How-to: the top of the Step 6 form, down to the end of the Values That Differ by Session card."""
+    """How-to: the top of the Step 6 form, down to the end of the Core NWB Metadata card."""
     pn.extension(notifications=True)
     url = _serve(_metadata_template())
     page.set_viewport_size({"width": VIEWPORT["width"], "height": 2200})

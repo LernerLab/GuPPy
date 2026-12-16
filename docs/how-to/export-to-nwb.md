@@ -54,8 +54,7 @@ is signal and which is control — but nothing about what produced it. NWB needs
 the rest, and no analysis output can supply it. This step collects it.
 
 Click **Input Metadata**. An Input Metadata tab opens beside the form with one
-page for all the selected sessions. What you enter applies to every one of them,
-except the fields you read from the session table (step 2 below). Selecting one
+page for all the selected sessions. Selecting one
 session and run is enough to try the form out; select the rest of the
 experiment when you are ready, and the same page and the same saved file cover
 them all.
@@ -75,22 +74,31 @@ them all.
    one session selected, read it from the session table (step 2).
 
    ```{image} ../_static/images/input_metadata.png
-   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Core NWB Metadata card with its Session, Experimenter and Subject sections, where Session Start Time and Subject ID say they come from session-table columns, and the Values That Differ by Session card reading the start time, subject ID and sex from the start_time, subject and sex columns
+   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Sessions section with All sessions picked, and the Core NWB Metadata card with its Session, Experimenter and Subject sections, where each field has a link button and Session Start Time, Subject ID and Sex are read from the start_time, subject and sex columns
    :width: 100%
    ```
 
-2. Under **Values That Differ by Session**, pick the session-table column each
-   per-session field is read from. The session table is the project's
+2. Give each session what is its own. The **Sessions** section at the top of
+   the page, shown when more than one session is selected, picks whose values
+   the form shows. With **All sessions** picked, what you enter applies to every
+   session. Pick one session to change a value for it alone: the changed field
+   is outlined, and the button beside it returns the field to the value shared
+   by all sessions. A session's devices and channels can be changed the same
+   way. Once they are, the session keeps its own copy of all of them, and a
+   button above **Optical Hardware** returns it to the shared ones.
+
+   Values that differ across many sessions, such as the subject or the start
+   time, are easier to read from the session table: the project's
    `guppy_session_table.csv` in the output root folder, one row per session,
-   with columns of your own such as the subject, its sex and its date of birth;
-   see [Record what each session is](session-table.md). Columns added to the
-   table appear here the next time you open Input Metadata.
-   For example, read *Subject ID* from a `subject` column and *Sex* from a
-   `sex` column, and every session exports with its own subject. A session
-   whose cell is empty, and every field with no column picked, uses the value
-   entered under **Core NWB Metadata**, so a value that is nearly always the
-   same, such as the species, can be entered once and filled in the table only
-   for the exceptions.
+   with columns of your own such as the subject, its sex and its date of birth
+   (see [Record what each session is](session-table.md)). Click the link button
+   beside a field and pick a column. Every single-value field can be read from
+   a column, and columns added to the table appear the next time you open Input
+   Metadata. With one session picked, a field read from a column shows that
+   session's cell and is locked; change it in the table. A session whose cell
+   is empty uses the value entered for all sessions, so a value that is nearly
+   always the same, such as the species, can be entered once and filled in the
+   table only for the exceptions.
 
 3. Define your **Optical Hardware**. Each category holds *models* (the part as
    the manufacturer sells it — a fiber model, an LED model) and *instances* (the
@@ -142,7 +150,15 @@ SessionTableColumns:
   Subject:
     subject_id: subject
     sex: sex
+SessionOverrides:
+  mouse2/day2:
+    NWBFile:
+      session_description: Recording during RI60 training, after a missed day.
 ```
+
+`SessionTableColumns` names the column each linked field is read from, and
+`SessionOverrides` holds the values entered for one session alone, by the
+session's path below the input root folder.
 
 Opening Input Metadata again, for the same sessions or for sessions added
 later, starts from this file. To start another project from it, use the
@@ -163,7 +179,7 @@ the button and advances once per session.
 ```
 
 Each session is exported with the shared metadata, its own session-table
-values and its own channels, and written to its own run folder as
+values, the values entered for it alone, and its own channels, and written to its own run folder as
 `<session_name>_output_<run_name>.nwb` — named after the session and run, so exports
 from several runs can be pooled into one directory without renaming.
 

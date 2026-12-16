@@ -1,8 +1,9 @@
 """Step 6 orchestration: the Input Metadata page.
 
 Opens one form for every selected session, editing the project's single ``nwb_metadata.yaml``
-(saved in the output root folder). What is entered applies to every session, except the fields
-read from a column of the project's session table, which take each session's own cell. Modeled on
+(saved in the output root folder). What is entered for all sessions applies to every session,
+except the fields read from a column of the project's session table, which take each session's own
+cell, and the values entered for one session alone. Modeled on
 the Label Stores page: structured widgets feed a YAML ``CodeEditor`` that is the authoritative
 artifact, and Save writes the editor's YAML to disk. The saved YAML is a reusable, hand-editable
 source of truth for the Step 7 export.
@@ -24,7 +25,6 @@ from ..utils.acquisition_format import (
 from ..utils.completed_steps import record_step_completion
 from ..utils.nwb_metadata import (
     Channel,
-    build_metadata_dict,
     derive_channels,
     dump_yaml,
     load_yaml,
@@ -53,6 +53,7 @@ class MetadataSession:
     """One selected session and run whose export needs the metadata form."""
 
     session_path: str
+    key: str
     run_folder: str
     label: str
     channels: list[Channel]
@@ -115,7 +116,7 @@ def session_table_values(
         raise ValueError(
             f"The NWB metadata reads the session-table columns {missing_columns}, which the session table "
             f"{session_table_path(output_root_folder=output_root_folder)!r} does not have. Add them to the table, "
-            f"or pick other columns under Values That Differ by Session in Input Metadata."
+            f"or link the fields to other columns in Input Metadata."
         )
     rows = table.set_index(SESSION_COLUMN)[columns]
     values = {}
@@ -137,7 +138,7 @@ def metadata_errors(
     """Return the problems that would break the NWB export of any of the sessions.
 
     Each session is checked on the metadata it would be exported with: the shared values, its own
-    session-table cells, and its own channels. A problem every session has is listed once; the
+    session-table cells, its own values, and its own channels. A problem every session has is listed once; the
     others name the sessions they affect.
 
     Parameters
@@ -170,7 +171,10 @@ def metadata_errors(
     sessions_by_error: dict[str, list[str]] = {}
     for session in sessions:
         resolved = session_metadata(
-            metadata=metadata, channels=session.channels, session_values=values_by_session[session.session_path]
+            metadata=metadata,
+            session=session.key,
+            channels=session.channels,
+            session_values=values_by_session[session.session_path],
         )
         for error in validate_metadata_dict(
             metadata=resolved, channels=session.channels, require_session_start_time=session.require_session_start_time
@@ -222,11 +226,13 @@ def metadata_sessions(*, inputParameters: dict[str, object]) -> list[MetadataSes
         run_folder = run_folder_for_run(
             session_path, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
         )
+        key = session_key(session_path=session_path, input_root_folder=input_root_folder)
         sessions.append(
             MetadataSession(
                 session_path=session_path,
+                key=key,
                 run_folder=run_folder,
-                label=f"{session_key(session_path=session_path, input_root_folder=input_root_folder)} ({run_name})",
+                label=f"{key} ({run_name})",
                 channels=derive_channels(output_dir=run_folder),
                 require_session_start_time=not acquisition_supplies_session_start_time(
                     session_folder_path=session_path, acquisition_format=acquisition_format
@@ -245,8 +251,9 @@ def build_metadata_template(
 ) -> pn.template.BootstrapTemplate:
     """Build the metadata page for a set of sessions (without serving it).
 
-    The form opens on the project's saved ``nwb_metadata.yaml`` when there is one. Save checks the
-    metadata against every session and writes it to the output root folder.
+    The form opens on the project's saved ``nwb_metadata.yaml`` when there is one, and offers each
+    session for editing on its own when there is more than one. Save checks the metadata against
+    every session and writes it to the output root folder.
 
     Parameters
     ----------
@@ -266,21 +273,25 @@ def build_metadata_template(
     """
     path = metadata_yaml_path(output_root_folder=output_root_folder)
     channels = union_channels(channel_lists=[session.channels for session in sessions])
-    table_path = Path(session_table_path(output_root_folder=output_root_folder))
-    table_columns = (
-        [
-            column
-            for column in read_session_table(output_root_folder=output_root_folder).columns
-            if column != SESSION_COLUMN
-        ]
-        if table_path.exists()
-        else []
-    )
+    session_channels: dict[str, list[Channel]] = {}
+    for session in sessions:
+        session_channels.setdefault(session.key, []).append(session.channels)
+    session_channels = {
+        key: union_channels(channel_lists=channel_lists) for key, channel_lists in session_channels.items()
+    }
+    table_columns = []
+    session_rows = {key: {} for key in session_channels}
+    if Path(session_table_path(output_root_folder=output_root_folder)).exists():
+        table = read_session_table(output_root_folder=output_root_folder).set_index(SESSION_COLUMN)
+        table_columns = list(table.columns)
+        session_rows.update({key: table.loc[key].to_dict() for key in session_channels if key in table.index})
     selector = MetadataSelector(
         channels=channels,
         initial_metadata=load_yaml(path) if Path(path).exists() else {},
         require_session_start_time=any(session.require_session_start_time for session in sessions),
         session_table_columns=table_columns,
+        session_channels=session_channels,
+        session_rows=session_rows,
     )
     title = sessions[0].label if len(sessions) == 1 else f"{len(sessions)} sessions"
     template = pn.template.BootstrapTemplate(title=f"Input Metadata - {title}")
@@ -301,13 +312,7 @@ def build_metadata_template(
     def build_config(event: object = None) -> None:
         selector.refresh_link_options()
         try:
-            built = build_metadata_dict(
-                devices=selector.get_devices(),
-                channel_rows=selector.get_channel_rows(),
-                scalars=selector.get_scalars(),
-                channels=channels,
-                session_table_columns=selector.get_session_table_columns(),
-            )
+            built = selector.get_metadata()
             selector.set_yaml(built)
             errors = _errors(built)
         except ValueError as exception:

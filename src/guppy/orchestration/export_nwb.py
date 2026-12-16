@@ -35,6 +35,7 @@ from ..utils.nwb_metadata import (
     session_metadata,
 )
 from ..utils.progress import step_error_handler
+from ..utils.session_table import session_key
 from ..utils.utils import (
     RAISE_ISSUE_URL,
     run_folder_for_run,
@@ -335,6 +336,7 @@ def orchestrate_export_nwb(inputParameters: dict[str, object]) -> None:
                 )[session_path]
                 metadata_overlay = session_metadata(
                     metadata=project_metadata,
+                    session=session_key(session_path=session_path, input_root_folder=input_root_folder),
                     channels=derive_channels(output_dir=guppy_folder_path),
                     session_values=session_values,
                 )

@@ -17,6 +17,7 @@ def metadata_server_url(panel_extension, ui_base_dir, tmp_path_factory):
     channels = [Channel("dms", "control", "Dv1A"), Channel("dms", "signal", "Dv2A")]
     session = MetadataSession(
         session_path=str(temporary_folder / "Photo_63"),
+        key="Photo_63",
         run_folder=str(temporary_folder / "Photo_63" / "output_1"),
         label="Photo_63 (1)",
         channels=channels,

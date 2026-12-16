@@ -20,6 +20,8 @@ from ..visualization.palette import CONTROL, SIGNAL
 
 # Bootstrap's danger red, which the rest of the app's alerts use.
 REQUIRED_RED = "#DC3545"
+# The logo's blue, marking a field that holds one session's own value.
+OVERRIDE_ACCENT = "#1F7FC4"
 
 # A card nested inside another card sits flat on it, since stacked shadows read as clutter.
 FLAT_CARD_STYLESHEET = ":host { box-shadow: none !important; }"
