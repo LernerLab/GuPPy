@@ -62,7 +62,7 @@ session_table
 group
   A set of runs whose results are averaged together, giving a cohort- or
   animal-level view of an event's response. The selected sessions sharing a
-  value in the {term}`session_table` column chosen with Group by form one group,
+  value in the {term}`session_table` column chosen in Group By form one group,
   which the Group Analysis step averages.
 
 group_name
