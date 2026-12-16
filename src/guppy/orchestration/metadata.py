@@ -396,6 +396,10 @@ def build_metadata_template(
         selector.set_alert_message("#### No alerts !!", is_error=False)
         if on_saved is not None:
             on_saved()
+        if pn.state.notifications is not None:
+            pn.state.notifications.success(
+                "Metadata saved." if len(paths) == 1 else f"Metadata saved to {len(paths)} run folders.", duration=4000
+            )
 
     selector.attach_callbacks({"save": save})
     template.main.append(selector.widget)

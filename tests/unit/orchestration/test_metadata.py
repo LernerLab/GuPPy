@@ -124,6 +124,22 @@ def captured(panel_extension, monkeypatch):
     return instances
 
 
+@pytest.fixture
+def notifications(monkeypatch):
+    """Capture Panel notifications, which are None outside a served session."""
+    captured = []
+
+    class RecordingNotifications:
+        def __getattr__(self, level):
+            def record(message, **kwargs):
+                captured.append((level, message, kwargs))
+
+            return record
+
+    monkeypatch.setattr(type(pn.state), "notifications", property(lambda self: RecordingNotifications()))
+    return captured
+
+
 class TestBuildMetadataTemplate:
     @pytest.fixture
     def session(self, tmp_path) -> MetadataSession:
@@ -160,6 +176,13 @@ class TestBuildMetadataTemplate:
         assert selector.path.value == str(path)
         assert "No alerts" in selector.alert.object
         assert list(read_completed_steps(folder=session.run_folder)) == ["input_metadata"]
+
+    def test_save_shows_a_success_notification(self, selector, notifications):
+        selector.set_from_metadata(_complete_metadata())
+
+        selector.save.clicks += 1
+
+        assert notifications == [("success", "Metadata saved.", {"duration": 4000})]
 
     def test_save_validation_errors_do_not_write(self, selector, session):
         selector.save.clicks += 1
@@ -348,6 +371,15 @@ class TestValuesFromTheSessionTable:
         assert selector.strain.value == ""
         selector.session_picker.value = "mouse2/day1"
         assert selector.strain.value == "C57BL/6J"
+
+    def test_save_names_how_many_run_folders_it_wrote(self, captured, sessions, session_table, tmp_path, notifications):
+        build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
+        selector = captured[0]
+        selector.set_from_metadata(_complete_metadata())
+
+        selector.save.clicks += 1
+
+        assert notifications == [("success", "Metadata saved to 2 run folders.", {"duration": 4000})]
 
     def test_save_writes_the_values_entered_for_one_session(self, captured, sessions, session_table, tmp_path):
         build_metadata_template(sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path))
