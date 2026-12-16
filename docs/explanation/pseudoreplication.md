@@ -66,7 +66,7 @@ Power to detect a knockout that lowers the mean response by 2, twice the spread 
 
 ## Hierarchical models
 
-The main limitation of summarizing is imbalance. An average gives every mouse equal weight, whether it was recorded for one session or twenty, so when mice contribute very different amounts of data, the test makes less use of the better-measured mice and loses some power. Hierarchical (mixed-effects) models avoid this by modeling every level of the data directly, at the cost of a more complex model to specify, fit and check. With balanced data, the two approaches give the same answer, and even with moderate imbalance, McNabb and Murayama (2021) found that the simpler summarizing approach effectively controls false positives while maintaining sufficient power for most cases.
+The main limitation of summarizing is imbalance. An average gives every mouse equal weight, whether it was recorded for one session or twenty, so when mice contribute very different amounts of data, the test makes less use of the better-measured mice and loses some power. Hierarchical (mixed-effects) models avoid this by modeling every level of the data directly, at the cost of a more complex model to specify, fit and check. With balanced data, the two approaches give the same answer, and even with moderate imbalance, McNabb and Murayama (2021) found that the simpler summarizing approach effectively controls false positives while maintaining sufficient power in many situations.
 
 ## Choosing the unit of analysis
 
