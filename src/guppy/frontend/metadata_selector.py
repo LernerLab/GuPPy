@@ -382,7 +382,13 @@ class MetadataSelector:
         edited = self._form_metadata()
         overrides = dict(session_overrides(self.metadata))
         if self.view == ALL_SESSIONS:
+            # A field read from a column has no shared value: each session takes its own cell.
             shared = edited
+            for key in self.column_links:
+                section = shared.get(_COLUMN_SECTION[key], {})
+                section.pop(key, None)
+                if not section:
+                    shared.pop(_COLUMN_SECTION[key], None)
         else:
             shared = self._shared_metadata()
             own = session_overrides_from(edited=edited, base=self._inherited_metadata(self.view))
@@ -438,8 +444,15 @@ class MetadataSelector:
         """Wrap a single-value field with its column-link menu and its reset button."""
         self.scalar_widgets[key] = widget
         self.base_labels[key] = widget.name
-        if not isinstance(widget, pn.widgets.Select):
-            self.default_placeholders[key] = widget.placeholder
+        # Shown in the field's place while it is read from a column: the column's values, locked.
+        display = pn.widgets.TextInput(
+            name=widget.name,
+            disabled=True,
+            visible=False,
+            stylesheets=[sheet for sheet in widget.stylesheets if sheet == style.REQUIRED_STYLESHEET],
+            **({"sizing_mode": "stretch_width"} if widget.sizing_mode == "stretch_width" else {"width": _FIELD_WIDTH}),
+        )
+        self.column_displays[key] = display
         # Snug against the field it belongs to.
         link_menu = pn.widgets.MenuButton(
             name="",
@@ -466,7 +479,7 @@ class MetadataSelector:
         self.reset_buttons[key] = reset
         widget.param.watch(lambda event: self._show_overrides(), "value")
         sizing = {"sizing_mode": "stretch_width"} if widget.sizing_mode == "stretch_width" else {}
-        row = pn.Row(widget, link_menu, reset, margin=(0, 12, 0, 0), **sizing)
+        row = pn.Row(widget, display, link_menu, reset, margin=(0, 12, 0, 0), **sizing)
         row.visible = widget.visible
         widget.visible = True
         self.field_rows[key] = row
@@ -482,7 +495,6 @@ class MetadataSelector:
 
     def _show_links(self) -> None:
         # Only the session table's own columns, plus any a saved link still names, are offered.
-        in_session = self.view != ALL_SESSIONS
         for key, widget in self.scalar_widgets.items():
             column = self.column_links.get(key)
             columns = list(dict.fromkeys([*self.session_table_columns, *([column] if column else [])]))
@@ -492,10 +504,28 @@ class MetadataSelector:
             ] + ([None, ("Enter one value for every session", _NO_COLUMN)] if column else [])
             menu.visible = bool(columns)
             menu.button_type = "primary" if column else "light"
-            widget.name = f"{self.base_labels[key]} (column '{column}')" if column else self.base_labels[key]
-            widget.disabled = bool(column) and in_session
-            if key in self.default_placeholders:
-                widget.placeholder = "for sessions whose cell is empty" if column else self.default_placeholders[key]
+            display = self.column_displays[key]
+            widget.visible = not column
+            display.visible = bool(column)
+            if column:
+                display.name = f"{self.base_labels[key]} (column '{column}')"
+                display.description = (
+                    f"Each session takes its cell in the session table's '{column}' column, so this field is "
+                    "set in the session table, not here. Pick one session to see its own cell."
+                )
+                display.value, display.placeholder = self._column_summary(column)
+
+    def _column_summary(self, column: str) -> tuple[str, str]:
+        """Return what a linked field shows: the column's values for the sessions in view, and a placeholder."""
+        if column not in self.session_table_columns:
+            return "", "this column is not in the session table"
+        sessions = list(self.session_channels) if self.view == ALL_SESSIONS else [self.view]
+        cells = [self.session_rows.get(session, {}).get(column, "") for session in sessions]
+        values = list(dict.fromkeys(cell for cell in cells if cell))
+        empty = len(cells) - sum(1 for cell in cells if cell)
+        if not values:
+            return "", "empty cell" if self.view != ALL_SESSIONS else "every cell is empty"
+        return ", ".join(values) + (f" ({empty} empty)" if empty else ""), ""
 
     def _overridden_keys(self) -> set[str]:
         if self.view == ALL_SESSIONS:
@@ -552,7 +582,7 @@ class MetadataSelector:
     def _build_scalar_section(self, scalars: dict) -> pn.Card:
         self.scalar_widgets: dict[str, pn.widgets.Widget] = {}
         self.base_labels: dict[str, str] = {}
-        self.default_placeholders: dict[str, str] = {}
+        self.column_displays: dict[str, pn.widgets.TextInput] = {}
         self.link_menus: dict[str, pn.widgets.MenuButton] = {}
         self.reset_buttons: dict[str, pn.widgets.Button] = {}
         self.field_rows: dict[str, pn.Row] = {}

@@ -409,7 +409,9 @@ class TestColumnLinks:
 
     def test_a_saved_link_is_shown_on_its_field(self, selector):
         assert selector.get_session_table_columns() == {"Subject": {"sex": "sex"}}
-        assert selector.sex.name == "Sex (column 'sex')"
+        display = selector.column_displays["sex"]
+        assert (selector.sex.visible, display.visible, display.disabled) == (False, True, True)
+        assert display.name == "Sex (column 'sex')"
         assert selector.link_menus["sex"].button_type == "primary"
         assert selector.link_menus["subject_id"].button_type == "light"
 
@@ -448,13 +450,14 @@ class TestColumnLinks:
             "NWBFile": {"session_start_time": "animal"},
             "Subject": {"sex": "sex"},
         }
-        assert selector.session_start_time.placeholder == "for sessions whose cell is empty"
+        assert selector.session_start_time.visible is False
+        assert selector.column_displays["session_start_time"].visible is True
 
     def test_unlinking_restores_the_field(self, selector):
         selector.link_menus["sex"].clicked = "__no_column__"
 
         assert selector.get_session_table_columns() == {}
-        assert selector.sex.name == "Sex"
+        assert (selector.sex.visible, selector.column_displays["sex"].visible) == (True, False)
 
     def test_a_column_the_table_no_longer_has_stays_offered(self, panel_extension):
         selector = MetadataSelector(
@@ -515,18 +518,25 @@ class TestSessionPicker:
             "m2/day1": "m2/day1",
         }
 
-    def test_a_session_shows_its_cell_in_a_linked_field_and_locks_it(self, selector):
+    def test_all_sessions_show_a_linked_columns_values_locked(self, selector):
+        display = selector.column_displays["subject_id"]
+
+        assert (display.value, display.disabled) == ("M1 (1 empty)", True)
+
+    def test_a_session_shows_its_own_cell_in_a_linked_field(self, selector):
         selector.session_picker.value = "m1/day1"
 
-        assert selector.subject_id.value == "M1"
-        assert selector.subject_id.disabled is True
+        assert selector.column_displays["subject_id"].value == "M1"
         assert selector.lab.value == "Lerner Lab"
-        assert selector.lab.disabled is False
 
-    def test_an_empty_cell_shows_the_shared_value(self, selector):
+    def test_an_empty_cell_shows_as_empty(self, selector):
         selector.session_picker.value = "m2/day1"
 
-        assert selector.subject_id.value == "fallback"
+        display = selector.column_displays["subject_id"]
+        assert (display.value, display.placeholder) == ("", "empty cell")
+
+    def test_a_linked_field_keeps_no_shared_value(self, selector):
+        assert "subject_id" not in selector.get_metadata()["Subject"]
 
     def test_a_session_shows_only_its_own_channels(self, selector):
         selector.session_picker.value = "m1/day1"

@@ -285,14 +285,14 @@ class TestValuesFromTheSessionTable:
 
         assert errors == []
 
-    def test_an_empty_cell_falls_back_to_the_shared_value(self, sessions, session_table, tmp_path):
+    def test_an_empty_cell_leaves_the_field_unset(self, sessions, session_table, tmp_path):
         metadata = _complete_metadata(session_table_columns={"Subject": {"subject_id": "animal", "sex": "sex"}})
 
         errors = metadata_errors(
             metadata=metadata, sessions=sessions, input_root_folder=str(tmp_path), output_root_folder=str(tmp_path)
         )
 
-        assert errors == []
+        assert errors == ["Subject.sex is required. (mouse2/day1 (run1))"]
 
     def test_a_problem_only_some_sessions_have_names_them(self, sessions, session_table, tmp_path):
         metadata = _complete_metadata(session_table_columns={"Subject": {"subject_id": "animal", "sex": "sex"}})

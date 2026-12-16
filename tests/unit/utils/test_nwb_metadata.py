@@ -224,7 +224,7 @@ class TestSessionMetadata:
             },
         )
 
-    def test_filled_cells_override_and_empty_cells_fall_back(self, shared_metadata, channels):
+    def test_filled_cells_override_and_empty_cells_leave_the_field_unset(self, shared_metadata, channels):
         resolved = m.session_metadata(
             metadata=shared_metadata,
             session="m1/day1",

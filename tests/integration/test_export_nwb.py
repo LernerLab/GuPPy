@@ -413,12 +413,12 @@ class TestStep7EndToEnd:
         metadata_path = project_metadata_yaml_path(output_root_folder=output_root_folder)
         metadata = load_yaml(metadata_path)
         metadata["SessionTableColumns"] = {"Subject": {"subject_id": "animal", "sex": "sex"}}
+        del metadata["Subject"]["subject_id"]
         metadata["SessionOverrides"] = {session_with_metadata.name: {"NWBFile": {"session_description": "Own session"}}}
         dump_yaml(metadata=metadata, path=metadata_path)
-        # An empty sex cell keeps the shared value, "M".
         write_session_table(
             output_root_folder=output_root_folder,
-            table=pd.DataFrame({"session": [session_with_metadata.name], "animal": ["mouse7"], "sex": [""]}),
+            table=pd.DataFrame({"session": [session_with_metadata.name], "animal": ["mouse7"], "sex": ["F"]}),
         )
 
         step7(
@@ -430,7 +430,7 @@ class TestStep7EndToEnd:
         with NWBHDF5IO(str(output_directory / f"{run_folder_label(str(output_directory))}.nwb"), "r") as io:
             nwbfile = io.read()
             assert nwbfile.subject.subject_id == "mouse7"
-            assert nwbfile.subject.sex == "M"
+            assert nwbfile.subject.sex == "F"
             assert nwbfile.session_description == "Own session"
 
     def test_step7_refuses_a_combined_run_before_writing_anything(self, session_with_metadata, step5_output_tdt):

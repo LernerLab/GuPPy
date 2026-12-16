@@ -74,7 +74,7 @@ them all.
    one session selected, read it from the session table (step 2).
 
    ```{image} ../_static/images/input_metadata.png
-   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Session dropdown with All sessions picked, and the Core NWB Metadata card with its Session, Experimenter and Subject sections, where each field has a link button and Session Start Time, Subject ID and Sex are read from the start_time, subject and sex columns
+   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Session dropdown with All sessions picked, and the Core NWB Metadata card with its Session, Experimenter and Subject sections, where each field has a link button and Session Start Time, Subject ID and Sex are locked and show the values of the start_time, subject and sex columns
    :width: 100%
    ```
 
@@ -94,11 +94,10 @@ them all.
    (see [Record what each session is](session-table.md)). Click the link button
    beside a field and pick a column. Every single-value field can be read from
    a column, and columns added to the table appear the next time you open Input
-   Metadata. With one session picked, a field read from a column shows that
-   session's cell and is locked; change it in the table. A session whose cell
-   is empty uses the value entered for all sessions, so a value that is nearly
-   always the same, such as the species, can be entered once and filled in the
-   table only for the exceptions.
+   Metadata. A field read from a column is locked and shows the column's values
+   for the selected sessions, or with one session picked, that session's cell;
+   change it in the table. A session whose cell is empty has no value for the
+   field, and Save reports it if the field is required.
 
 3. Define your **Optical Hardware**. Each category holds *models* (the part as
    the manufacturer sells it — a fiber model, an LED model) and *instances* (the
@@ -127,7 +126,7 @@ them all.
    session is checked on the values it will be exported with. The alert pane
    above the buttons turns red and names every missing field; a problem that
    only some sessions have is followed by the sessions it affects, such as an
-   empty `sex` cell with no shared value to fall back on. **Save Metadata**
+   empty `sex` cell. **Save Metadata**
    refuses until it is clean. On success the file lands at
    `<output_root_folder>/nwb_metadata.yaml` and the path appears below the
    buttons.

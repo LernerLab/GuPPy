@@ -658,7 +658,7 @@ def apply_session_values(*, metadata: dict, session: str, session_values: dict[s
     """Return the metadata of one session, covering the channels of every session.
 
     The shared values come first. Each field mapped to a session-table column then takes the
-    session's cell when the cell is filled, and the session's own values replace both.
+    session's cell, an empty cell leaving the field unset, and the session's own values replace both.
 
     Parameters
     ----------
@@ -681,7 +681,9 @@ def apply_session_values(*, metadata: dict, session: str, session_values: dict[s
     for section, field_to_column in mapping.items():
         for field_name, column in field_to_column.items():
             value = session_values[column]
-            if not _is_empty(value):
+            if _is_empty(value):
+                resolved.get(section, {}).pop(field_name, None)
+            else:
                 resolved.setdefault(section, {})[field_name] = value
     for section in _SCALAR_SECTIONS:
         for field_name, value in overrides.get(section, {}).items():
