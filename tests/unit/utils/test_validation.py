@@ -354,10 +354,9 @@ class TestValidateOutputRootFolder:
                 input_root_folder=str(tmp_path / "data"),
             )
         assert str(error.value) == (
-            f"Session folder(s) '{tmp_path}/elsewhere/session1', '{tmp_path}/elsewhere/session2', "
-            f"'{tmp_path}/elsewhere/session3', and 2 more are not inside the input root folder "
-            f"'{tmp_path}/data', so GuPPy cannot mirror them into the output root folder. Choose an input root "
-            "folder that contains every selected session."
+            f"Session folder(s) {sessions[0]!r}, {sessions[1]!r}, {sessions[2]!r}, and 2 more are not inside "
+            f"the input root folder {str(tmp_path / 'data')!r}, so GuPPy cannot mirror them into the output "
+            "root folder. Choose an input root folder that contains every selected session."
         )
 
 
