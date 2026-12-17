@@ -59,7 +59,7 @@ def create_Df_for_psth(filepath: str, event: str, name: str, psth: np.ndarray, c
 
 
 def match_trials_by_timestamp(
-    labels_a: list[object], labels_b: list[object]
+    labels_a: list[object], labels_b: list[object], *, tolerance: float
 ) -> tuple[np.ndarray, np.ndarray, list[object]]:
     """Pair two recording sites' PSTH trial columns by the event they came from.
 
@@ -67,11 +67,10 @@ def match_trials_by_timestamp(
     both recording sites keep full-length signals sampled on the same time base; the
     same event therefore has near-identical timestamps in each recording site,
     differing only by sub-sample jitter. Independent artifact removal can still leave
-    one recording site without a boundary trial the other kept, so trials are matched
-    by nearest timestamp within half the smallest inter-event gap. Burst rejection
-    keeps events well separated, so a genuine match is unambiguous and an unmatched
-    trial (present in one recording site only) is dropped from both. Non-numeric
-    columns (e.g. binned-trial aggregates) are matched by exact label.
+    one recording site without a trial the other kept, so each trial is matched to the
+    nearest timestamp no more than ``tolerance`` seconds away, and an unmatched trial
+    (present in one recording site only) is dropped from both. Non-numeric columns
+    (e.g. binned-trial aggregates) are matched by exact label.
 
     Parameters
     ----------
@@ -79,6 +78,9 @@ def match_trials_by_timestamp(
         Trial-column labels for the two recording sites. Trial columns are event
         timestamps (numeric, possibly as strings when read back from HDF5);
         other columns (binned aggregates) are matched by exact label.
+    tolerance : float
+        Largest timestamp difference, in seconds, at which two trials count as the
+        same event.
 
     Returns
     -------
@@ -111,9 +113,6 @@ def match_trials_by_timestamp(
         timestamps_b = np.array([timestamp for _, timestamp in numeric_b])
         column_indices_a = np.array([index for index, _ in numeric_a])
         column_indices_b = np.array([index for index, _ in numeric_b])
-
-        inter_event_gaps = [np.diff(np.sort(ts)) for ts in (timestamps_a, timestamps_b) if ts.size > 1]
-        tolerance = 0.5 * min(np.min(gaps) for gaps in inter_event_gaps) if inter_event_gaps else np.inf
 
         used_b: set[int] = set()
         for order in np.argsort(timestamps_a):

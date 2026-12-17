@@ -250,8 +250,9 @@ def execute_compute_cross_correlation(filepath: str, event: str, inputParameters
                     # Uneven artifact removal can leave the two recording sites with a
                     # slightly different set of surviving trials; pair them by event timestamp
                     # so only the trials both recording sites kept are correlated (and labeled).
+                    # The same event differs between recording sites by less than one sample.
                     indices_a, indices_b, matched_labels = match_trials_by_timestamp(
-                        list(psth_a.columns), list(psth_b.columns)
+                        list(psth_a.columns), list(psth_b.columns), tolerance=1 / sample_rate
                     )
                     if len(matched_labels) == 0:
                         raise ValueError(
