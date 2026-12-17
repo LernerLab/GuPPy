@@ -1406,8 +1406,6 @@ def group_analysis(
     selected_runs: dict[str, list[str]],
     group_by: list[str],
     unit_of_analysis: str = SESSION_UNIT,
-    select_for_compute_psth: str = "z_score",
-    select_for_transients: str = "z_score",
     compute_psth_significance: bool = False,
     psth_comparisons: Iterable[tuple[str, str]] = (),
     psth_significance_alpha: float = 0.05,
@@ -1434,10 +1432,6 @@ def group_analysis(
         ``"Session"``, which keeps each session as its own unit, or the session-table column whose values each
         group's runs are averaged into before the group mean and error. Chosen in the homepage's Significance
         Testing section.
-    select_for_compute_psth : str
-        Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
-    select_for_transients : str
-        Which metric's transient results to combine.
     """
     base_dir = str(Path(base_dir).resolve())
     abs_sessions = [str(Path(session).resolve()) for session in selected_folders]
@@ -1451,8 +1445,6 @@ def group_analysis(
     input_params = template._hooks["getInputParameters"]()
 
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
-    input_params["selectForComputePsth"] = select_for_compute_psth
-    input_params["selectForTransientsComputation"] = select_for_transients
     input_params["computePsthSignificance"] = compute_psth_significance
     input_params["psthComparisonsA"] = [pair[0] for pair in psth_comparisons]
     input_params["psthComparisonsB"] = [pair[1] for pair in psth_comparisons]

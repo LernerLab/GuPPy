@@ -24,7 +24,6 @@ from .psth_significance import execute_compute_psth_significance
 from .save_parameters import (
     build_analysis_parameters,
     record_grouping,
-    write_analysis_parameters,
 )
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
 from ..analysis.io_utils import is_continuous_label, read_fiber_stores
@@ -68,6 +67,22 @@ GROUP_MUST_AGREE_KEYS = (
     "binnedMetricsWidth",
     "useTransientsAsEvents",
     "timeInterval",
+    "selectForComputePsth",
+    "selectForTransientsComputation",
+)
+
+# Parameters Group Analysis itself reads from the card. With the must-agree keys and the
+# version, these are the only ones a group's GuPPyParamtersUsed.json records: every other
+# parameter describes how each member was analyzed and may differ between members.
+GROUP_ANALYSIS_KEYS = (
+    "computePsthSignificance",
+    "psthComparisonsA",
+    "psthComparisonsB",
+    "psthSignificanceAlpha",
+    "psthBootstrapResamples",
+    "filter_window",
+    "group_by",
+    "unit_of_analysis",
 )
 
 
@@ -409,6 +424,26 @@ def _group_event_labels(*, store_array: np.ndarray, inputParameters: dict[str, o
     ]
 
 
+def _write_group_parameters(*, group_folder: str, inputParameters: dict[str, object]) -> None:
+    """Write the group's ``GuPPyParamtersUsed.json``, holding only the parameters the averaging used.
+
+    Parameters
+    ----------
+    group_folder : str
+        Group output directory.
+    inputParameters : dict
+        Full pipeline input parameters, with the members' agreed values in place of the card's.
+    """
+    recorded_keys = {"guppy_version", *GROUP_MUST_AGREE_KEYS, *GROUP_ANALYSIS_KEYS}
+    group_parameters = {
+        key: value
+        for key, value in build_analysis_parameters(inputParameters=inputParameters).items()
+        if key in recorded_keys
+    }
+    with (Path(group_folder) / "GuPPyParamtersUsed.json").open("w") as parameters_file:
+        json.dump(group_parameters, parameters_file, indent=4)
+
+
 def _clear_group_results(*, group_folder: str) -> None:
     """Delete a group's previously averaged results, keeping its definition.
 
@@ -496,10 +531,7 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     logger.info("Averaging %s member run(s) into '%s'...", len(member_run_folders), group_folder)
 
     _clear_group_results(group_folder=group_folder)
-    write_analysis_parameters(
-        destination=group_folder,
-        analysis_parameters=build_analysis_parameters(inputParameters=inputParameters),
-    )
+    _write_group_parameters(group_folder=group_folder, inputParameters=inputParameters)
 
     average_transients_for_group(
         member_run_folders=member_run_folders, group_folder=group_folder, inputParameters=inputParameters

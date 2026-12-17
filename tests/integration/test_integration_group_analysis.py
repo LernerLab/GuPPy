@@ -390,6 +390,36 @@ def test_group_analysis_averages_with_the_members_parameters(copied_sessions):
     assert list(group_psth.columns) == SESSION_KEYS + ["timestamps", "mean", "err"]
 
 
+def test_group_parameters_file_records_only_what_the_averaging_used(processed_sessions, saline_group):
+    base_dir, _ = processed_sessions
+    group_folder = _group_folder(base_dir=base_dir, column="treatment", group_name="saline")
+
+    with (group_folder / "GuPPyParamtersUsed.json").open() as parameters_file:
+        recorded = json.load(parameters_file)
+
+    assert list(recorded) == [
+        "guppy_version",
+        "filter_window",
+        "nSecPrev",
+        "nSecPost",
+        "useTransientsAsEvents",
+        "timeInterval",
+        "bin_psth_trials",
+        "use_time_or_trials",
+        "computePsthSignificance",
+        "psthComparisonsA",
+        "psthComparisonsB",
+        "psthSignificanceAlpha",
+        "psthBootstrapResamples",
+        "group_by",
+        "unit_of_analysis",
+        "selectForComputePsth",
+        "selectForTransientsComputation",
+        "computeBinnedMetrics",
+        "binnedMetricsWidth",
+    ]
+
+
 @pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.parametrize(
     ("subject_column", "subjects", "expected_columns"),

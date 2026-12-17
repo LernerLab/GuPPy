@@ -308,6 +308,8 @@ def write_parameters_used(run_folder, **parameters):
         "binnedMetricsWidth": 120,
         "useTransientsAsEvents": False,
         "timeInterval": 2,
+        "selectForComputePsth": "z_score",
+        "selectForTransientsComputation": "z_score",
         "timeForLightsTurnOn": 1,
         **parameters,
     }
@@ -330,7 +332,16 @@ class TestReadAgreedMemberParameters:
             "binnedMetricsWidth": 120,
             "useTransientsAsEvents": True,
             "timeInterval": 2,
+            "selectForComputePsth": "z_score",
+            "selectForTransientsComputation": "z_score",
         }
+
+    def test_members_with_different_psth_metrics_raise_naming_the_key(self, member_run_folders):
+        write_parameters_used(member_run_folders[0], selectForComputePsth="z_score")
+        write_parameters_used(member_run_folders[1], selectForComputePsth="dff")
+
+        with pytest.raises(ValueError, match="'selectForComputePsth'"):
+            _read_agreed_member_parameters(member_run_folders=member_run_folders)
 
     def test_members_with_different_psth_windows_raise_naming_the_key(self, member_run_folders):
         write_parameters_used(member_run_folders[0], nSecPost=20)
