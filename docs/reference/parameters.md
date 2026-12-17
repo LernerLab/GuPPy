@@ -150,7 +150,7 @@ The fourth card on the homepage, and the largest, collapsed by default. It holds
 
 ### PSTH Computation
 
-*Used by: Step 4 (Compute the PSTH); the metric selector is also read by the Group Analysis step.*
+*Used by: Step 4 (Compute the PSTH).*
 
 See the [PSTH explainer](../explanation/psth.md) for what these parameters configure (the peri-event window, event-timestamp deduplication, binning across events) and the reasoning behind the default values.
 
@@ -198,7 +198,7 @@ The peak / AUC widget is a small table with rows of (start, end) pairs. Each row
 
 ### Transient Detection
 
-*Used by: Step 4 (Compute the PSTH) runs the transient detector on the corrected signal; Step 5 and the Group Analysis step read the metric and the transients-as-events switch.*
+*Used by: Step 4 (Compute the PSTH) runs the transient detector on the corrected signal; Step 5 reads the metric and the transients-as-events switch.*
 
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
@@ -255,6 +255,8 @@ If the thing measured on its own schedule was recorded as data rather than watch
 **Group By** names the columns Group Analysis makes groups by: the selected sessions sharing a value in a column form one group, and each column makes its own groups. The columns come from the session table edited on the Label Groups page, plus `run name`, which makes one group per selected run name. Step 5 opens the groups of the chosen columns alongside the selected runs. See [Analyze a group of sessions](../how-to/group-analysis.md).
 
 **Unit of Analysis** sets what each group treats as one independent sample. With `Session`, each member session is its own unit. With a column such as `subject`, the sessions sharing a value are averaged into one trace before the group's mean and standard error, so the group's *n* is the number of subjects. Groups holding the same units are compared paired. See [Pseudoreplication](../explanation/pseudoreplication.md) for how to choose it.
+
+A group's members must share their values of **Seconds Before 0**, **Seconds After 0**, **Bin PSTH Trials By**, **Bin Size (min or Trials)**, **Compute Binned Metrics?**, **Bin Width (s)**, **Use Transients as Events?**, **Time Interval (s)**, and both **Z-Score and/or ΔF/F** selectors. Group Analysis averages with the members' values of these, not the card's, and refuses a group whose members differ. Every other parameter of Steps 2 to 4, such as the control fit, the filter window or the z-score method, may differ between members. From the card, Group Analysis reads only this section and **Window for Moving Average Filter**. To move a parameter from one list to the other, open an [issue](https://github.com/LernerLab/GuPPy/issues).
 
 **Compute PSTH Significance?** turns on bootstrap significance testing. With it on, every event is tested against zero — "is there a response at all, and when?" — for each recording site and metric. The results are written into `psth_significance_output/` and shown on the **PSTH Comparisons** tab in Step 5. In Group Analysis it also puts a confidence interval on the difference between each pair of groups, shown in that tab's **Group A vs Group B** card. Off by default, since the test adds several seconds per comparison. See the [explainer](../explanation/psth_significance.md) for what the test does and how to read it.
 

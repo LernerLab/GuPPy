@@ -24,7 +24,6 @@ from .psth_significance import execute_compute_psth_significance
 from .save_parameters import (
     build_analysis_parameters,
     record_grouping,
-    write_analysis_parameters,
 )
 from ..analysis.group_tables import stack_member_tables, summarize_member_tables
 from ..analysis.io_utils import is_continuous_label, read_fiber_stores
@@ -68,16 +67,37 @@ GROUP_MUST_AGREE_KEYS = (
     "binnedMetricsWidth",
     "useTransientsAsEvents",
     "timeInterval",
+    "selectForComputePsth",
+    "selectForTransientsComputation",
+)
+
+# Parameters Group Analysis itself reads from the card. With the must-agree keys and the
+# version, these are the only ones a group's GuPPyParamtersUsed.json records: every other
+# parameter describes how each member was analyzed and may differ between members.
+GROUP_ANALYSIS_KEYS = (
+    "computePsthSignificance",
+    "psthComparisonsA",
+    "psthComparisonsB",
+    "psthSignificanceAlpha",
+    "psthBootstrapResamples",
+    "filter_window",
+    "group_by",
+    "unit_of_analysis",
 )
 
 
-def _validate_member_parameters_agree_for_group(*, member_run_folders: list[str]) -> None:
-    """Refuse a group whose members were computed with different values of a must-agree parameter.
+def _read_agreed_member_parameters(*, member_run_folders: list[str]) -> dict[str, object]:
+    """Return the value every member recorded for each must-agree parameter.
 
     Parameters
     ----------
     member_run_folders : list of str
         The group's member run directories, each holding a ``GuPPyParamtersUsed.json`` snapshot.
+
+    Returns
+    -------
+    dict
+        The members' shared value of each key in ``GROUP_MUST_AGREE_KEYS``.
 
     Raises
     ------
@@ -88,6 +108,7 @@ def _validate_member_parameters_agree_for_group(*, member_run_folders: list[str]
     for run_folder in member_run_folders:
         with (Path(run_folder) / "GuPPyParamtersUsed.json").open() as parameters_file:
             recorded[run_folder] = json.load(parameters_file)
+    agreed = {}
     for key in GROUP_MUST_AGREE_KEYS:
         values = {run_folder: parameters[key] for run_folder, parameters in recorded.items()}
         if len(set(json.dumps(value) for value in values.values())) > 1:
@@ -97,6 +118,8 @@ def _validate_member_parameters_agree_for_group(*, member_run_folders: list[str]
                 f"cannot be averaged:\n{listed}\nRe-run Step 4 on the members with one value, or "
                 "split them into separate groups."
             )
+        agreed[key] = values[member_run_folders[0]]
+    return agreed
 
 
 def _validate_fiber_recording_sites_consistent_for_group(*, group_name: str, member_run_folders: list[str]) -> None:
@@ -401,6 +424,26 @@ def _group_event_labels(*, store_array: np.ndarray, inputParameters: dict[str, o
     ]
 
 
+def _write_group_parameters(*, group_folder: str, inputParameters: dict[str, object]) -> None:
+    """Write the group's ``GuPPyParamtersUsed.json``, holding only the parameters the averaging used.
+
+    Parameters
+    ----------
+    group_folder : str
+        Group output directory.
+    inputParameters : dict
+        Full pipeline input parameters, with the members' agreed values in place of the card's.
+    """
+    recorded_keys = {"guppy_version", *GROUP_MUST_AGREE_KEYS, *GROUP_ANALYSIS_KEYS}
+    group_parameters = {
+        key: value
+        for key, value in build_analysis_parameters(inputParameters=inputParameters).items()
+        if key in recorded_keys
+    }
+    with (Path(group_folder) / "GuPPyParamtersUsed.json").open("w") as parameters_file:
+        json.dump(group_parameters, parameters_file, indent=4)
+
+
 def _clear_group_results(*, group_folder: str) -> None:
     """Delete a group's previously averaged results, keeping its definition.
 
@@ -457,7 +500,8 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     group_folder : str
         Group output directory holding a ``group_members.json`` manifest.
     inputParameters : dict
-        Full pipeline input parameters.
+        Full pipeline input parameters. The members' recorded values of the keys in
+        ``GROUP_MUST_AGREE_KEYS`` take the place of the card's.
 
     Raises
     ------
@@ -471,7 +515,10 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     member_run_folders = read_group_members(group_folder=group_folder)
     validate_group_member_run_folders(member_run_folders=member_run_folders)
     member_units = read_group_member_units(group_folder=group_folder)
-    _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+    inputParameters = {
+        **inputParameters,
+        **_read_agreed_member_parameters(member_run_folders=member_run_folders),
+    }
     group_name = parse_group_name(group_folder)
     _validate_fiber_recording_sites_consistent_for_group(group_name=group_name, member_run_folders=member_run_folders)
     tonic_sites = _recording_sites_with_results(member_run_folders=member_run_folders, prefix="tonic_")
@@ -484,10 +531,7 @@ def average_one_group(*, group_folder: str, inputParameters: dict[str, object]) 
     logger.info("Averaging %s member run(s) into '%s'...", len(member_run_folders), group_folder)
 
     _clear_group_results(group_folder=group_folder)
-    write_analysis_parameters(
-        destination=group_folder,
-        analysis_parameters=build_analysis_parameters(inputParameters=inputParameters),
-    )
+    _write_group_parameters(group_folder=group_folder, inputParameters=inputParameters)
 
     average_transients_for_group(
         member_run_folders=member_run_folders, group_folder=group_folder, inputParameters=inputParameters
@@ -622,8 +666,12 @@ def run_group_analysis_step(input_parameters: dict[str, object]) -> None:
     total = 0
     for member_run_folders in groups.values():
         validate_group_member_run_folders(member_run_folders=member_run_folders)
+        group_parameters = {
+            **input_parameters,
+            **_read_agreed_member_parameters(member_run_folders=member_run_folders),
+        }
         store_array = _merge_group_stores_list(member_run_folders=member_run_folders)
-        total += len(_group_event_labels(store_array=store_array, inputParameters=input_parameters)) + 1
+        total += len(_group_event_labels(store_array=store_array, inputParameters=group_parameters)) + 1
         if input_parameters["computePsthSignificance"]:
             total += 1
     # One unit per pair of groups compared.

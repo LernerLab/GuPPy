@@ -39,10 +39,8 @@ The **Parameter Source** section at the top of the **Parameter Selection** card 
 Combine Data merges sessions that share a run name, so those sessions need the same assigned
 parameters. GuPPy stops with an error if they don't match.
 
-Group Analysis averages results its members already computed, so a few parameters have to match
-across members: the PSTH window, trial binning, binned metrics, and how events are defined
-(**Use Transients as Events?** and **Time Interval (s)**). Members can still differ in
-preprocessing, like the initial drop or the control fit.
+Group Analysis needs some parameters to match across a group's members. The
+[Significance Testing reference](../reference/parameters.md#significance-testing) lists them.
 
 ## What gets saved
 

@@ -310,7 +310,7 @@ A group directory is named `<value>_group` after a value of the session-table co
 | File | Contents |
 |------|----------|
 | `group_members.json` | The run folders this group averaged, in averaging order |
-| `GuPPyParamtersUsed.json` | The parameters the averaging ran under |
+| `GuPPyParamtersUsed.json` | The parameters the averaging ran under, without the members' own preprocessing parameters |
 | `storesList.csv` | The store mapping, listing only the events the group holds a PSTH for |
 | `<event>_<site>_<metric>.h5` | Group PSTH: one column per unit of analysis |
 | `peak_AUC_<event>_<site>_<metric>.h5` and `.csv` | Every member's peak/AUC rows concatenated |
@@ -363,7 +363,9 @@ A JSON snapshot of the analysis parameters, written into every run folder the st
 
 The first key is `guppy_version`, the installed version of the `guppy-neuro` package that produced the run. The rest are the analysis parameters themselves: `combine_data`, `isosbestic_control`, `control_fit_method`, `pair_timestamps_channel`, `controlFitWindowMode`, `controlFitWindowStart`, `controlFitWindowEnd`, `photobleaching_detrend`, `timeForLightsTurnOn`, `filter_window`, `removeArtifacts`, `artifactsRemovalMethod`, `zscore_method`, `baselineWindowStart`, `baselineWindowEnd`, `nSecPrev`, `nSecPost`, `computeCorr`, `useTransientsAsEvents`, `timeInterval`, `bin_psth_trials`, `use_time_or_trials`, `baselineCorrectionStart`, `baselineCorrectionEnd`, `peak_startPoint`, `peak_endPoint`, `computePsthSignificance`, `psthComparisonsA`, `psthComparisonsB`, `psthSignificanceAlpha`, `psthBootstrapResamples`, `group_by`, `unit_of_analysis`, `auc_units`, `selectForComputePsth`, `selectForTransientsComputation`, `moving_window`, `highAmpFilt`, `transientsThresh`, `transient_detection_method`, `transient_minimum_rise`, `computeBinnedMetrics` and `binnedMetricsWidth`. See the [Input parameter reference](parameters.md) for what each one controls.
 
-`removeArtifacts` and `artifactsRemovalMethod` describe what was applied to that run rather than what the form currently holds: each step carries them forward from whatever the run folder already records. Saving artifact windows patches these two keys in place and leaves everything else untouched. In a group directory both take their defaults, since the Group Analysis step removes no artifacts of its own.
+`removeArtifacts` and `artifactsRemovalMethod` describe what was applied to that run rather than what the form currently holds: each step carries them forward from whatever the run folder already records. Saving artifact windows patches these two keys in place and leaves everything else untouched.
+
+A group directory's snapshot holds fewer keys: `guppy_version`, the parameters every member must share (`nSecPrev`, `nSecPost`, `useTransientsAsEvents`, `timeInterval`, `bin_psth_trials`, `use_time_or_trials`, `selectForComputePsth`, `selectForTransientsComputation`, `computeBinnedMetrics` and `binnedMetricsWidth`), recorded with the members' values, and the parameters Group Analysis reads from the card (`filter_window`, `computePsthSignificance`, `psthComparisonsA`, `psthComparisonsB`, `psthSignificanceAlpha`, `psthBootstrapResamples`, `group_by` and `unit_of_analysis`). Each member's own snapshot records the rest. See [Significance Testing](parameters.md#significance-testing).
 
 ---
 
