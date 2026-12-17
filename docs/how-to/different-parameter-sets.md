@@ -39,25 +39,8 @@ The **Parameter Source** section at the top of the **Parameter Selection** card 
 Combine Data merges sessions that share a run name, so those sessions need the same assigned
 parameters. GuPPy stops with an error if they don't match.
 
-Group Analysis averages results its members already computed. These parameters have to match
-across a group's members, and GuPPy stops with an error if they don't. The group uses the members'
-values for them, not the card's:
-
-- **Seconds Before 0** and **Seconds After 0**
-- **Bin PSTH Trials By** and **Bin Size (min or Trials)**
-- **Compute Binned Metrics?** and **Bin Width (s)**
-- **Use Transients as Events?** and **Time Interval (s)**
-- **Z-Score and/or ΔF/F** for the PSTH and for transients
-
-Every other parameter from Steps 2 to 4 can differ between members, such as **Eliminate First Few
-Seconds (s)**, the control fit, the filter window, the z-score method and baseline window, the peak
-windows, and the transient detection settings.
-
-Group Analysis takes its own parameters from the card: the **Significance Testing** section, and
-**Window for Moving Average Filter**, which sets the shortest stretch its significance test counts.
-
-If your analysis needs a parameter moved from one list to the other, open an
-[issue](https://github.com/LernerLab/GuPPy/issues).
+Group Analysis needs some parameters to match across a group's members. The
+[Significance Testing reference](../reference/parameters.md#significance-testing) lists them.
 
 ## What gets saved
 
