@@ -41,6 +41,15 @@ HEADER_CSS = f"""
 }}
 """
 
+# Errors stay up until dismissed, and some name many folders; capping the message keeps the
+# notification inside the window, scrolling its text instead of running off the top of the page.
+NOTIFICATION_CSS = """
+.notyf__message {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+"""
+
 
 def wordmark(*, page_name: str) -> pn.pane.HTML:
     """Return the header's wordmark: the logo's own "GuPPy" lettering, followed by the page's name.
@@ -88,6 +97,6 @@ def guppy_header_template(*, page_name: str, title: str) -> pn.template.Bootstra
         header_color=HEADER_TEXT_COLOR,
         design=GuppyTypeDesign,
     )
-    template.config.raw_css = [*template.config.raw_css, font_face_css(), HEADER_CSS]
+    template.config.raw_css = [*template.config.raw_css, font_face_css(), HEADER_CSS, NOTIFICATION_CSS]
     template.header.append(wordmark(page_name=page_name))
     return template

@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 
 import guppy
-from guppy.frontend.header import HEADER_CSS, LOGO_GRADIENT, guppy_header_template
+from guppy.frontend.header import (
+    HEADER_CSS,
+    LOGO_GRADIENT,
+    NOTIFICATION_CSS,
+    guppy_header_template,
+)
 from guppy.frontend.typography import GuppyTypeDesign, font_face_css
 
 
@@ -37,3 +42,15 @@ class TestGuppyHeaderTemplate:
     def test_header_has_the_rainbow_rule(self, template):
         assert HEADER_CSS in template.config.raw_css
         assert f"border-image: {LOGO_GRADIENT} 1;" in HEADER_CSS
+
+    def test_notification_messages_scroll_within_half_the_window(self, template):
+        assert NOTIFICATION_CSS in template.config.raw_css
+        assert (
+            NOTIFICATION_CSS
+            == """
+.notyf__message {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+"""
+        )

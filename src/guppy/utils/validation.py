@@ -53,6 +53,29 @@ def _is_finite_number(value: object) -> bool:
     return not np.isnan(float(value))
 
 
+def summarize_folders(*, folders: Sequence[str], shown: int = 3) -> str:
+    """Name the first few folders of a list and count the rest, for an error message.
+
+    Parameters
+    ----------
+    folders : sequence of str
+        The folders the message is about.
+    shown : int, optional
+        How many folders to name before counting the rest.
+
+    Returns
+    -------
+    str
+        The first ``shown`` folders, quoted and comma-separated, followed by
+        ``"and N more"`` when there are others.
+    """
+    named = ", ".join(repr(str(folder)) for folder in folders[:shown])
+    remaining = len(folders) - shown
+    if remaining <= 0:
+        return named
+    return f"{named}, and {remaining} more"
+
+
 def validate_window_bounds(
     *,
     start: float,
@@ -373,9 +396,9 @@ def validate_output_root_folder(
     )
     if outside:
         message = (
-            f"Session folder(s) {outside!r} are not inside the input root folder {str(root)!r}, so "
-            f"GuPPy cannot mirror them into the output root folder. Choose an input root folder "
-            f"that contains every selected session."
+            f"Session folder(s) {summarize_folders(folders=outside)} are not inside the input root folder "
+            f"{str(root)!r}, so GuPPy cannot mirror them into the output root folder. Choose an input root "
+            f"folder that contains every selected session."
         )
         logger.error(message)
         raise ValueError(message)
@@ -383,8 +406,9 @@ def validate_output_root_folder(
     enclosing = sorted(str(session) for session in session_folders if Path(_normalize(session)) in base.parents)
     if enclosing:
         message = (
-            f"The output root folder {str(base)!r} is inside the selected session(s) {enclosing!r}, "
-            f"which would write each run inside the previous run's results. Choose the session's "
+            f"The output root folder {str(base)!r} is inside the selected session(s) "
+            f"{summarize_folders(folders=enclosing)}, which would write each run inside the previous run's "
+            f"results. Choose the session's "
             f"own folder, or one outside it."
         )
         logger.error(message)
