@@ -150,7 +150,7 @@ The fourth card on the homepage, and the largest, collapsed by default. It holds
 
 ### PSTH Computation
 
-*Used by: Step 4 (Compute the PSTH); the metric selector is also read by the Group Analysis step.*
+*Used by: Step 4 (Compute the PSTH).*
 
 See the [PSTH explainer](../explanation/psth.md) for what these parameters configure (the peri-event window, event-timestamp deduplication, binning across events) and the reasoning behind the default values.
 
@@ -198,7 +198,7 @@ The peak / AUC widget is a small table with rows of (start, end) pairs. Each row
 
 ### Transient Detection
 
-*Used by: Step 4 (Compute the PSTH) runs the transient detector on the corrected signal; Step 5 and the Group Analysis step read the metric and the transients-as-events switch.*
+*Used by: Step 4 (Compute the PSTH) runs the transient detector on the corrected signal; Step 5 reads the metric and the transients-as-events switch.*
 
 | Parameter | Description | Type | Default | Options / range |
 |-----------|-------------|------|---------|-----------------|
