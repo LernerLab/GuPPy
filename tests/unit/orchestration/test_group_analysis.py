@@ -14,10 +14,10 @@ from guppy.orchestration.group_analysis import (
     _filter_stores_list_to_averaged_events,
     _group_event_labels,
     _merge_group_stores_list,
+    _read_agreed_member_parameters,
     _recording_sites_with_results,
     _validate_covariate_correlations_consistent_for_group,
     _validate_fiber_recording_sites_consistent_for_group,
-    _validate_member_parameters_agree_for_group,
     _validate_tonic_epochs_consistent_for_group,
 )
 from guppy.utils.utils import GROUP_MEMBERS_FILENAME
@@ -314,18 +314,29 @@ def write_parameters_used(run_folder, **parameters):
     (Path(run_folder) / "GuPPyParamtersUsed.json").write_text(json.dumps(recorded))
 
 
-class TestValidateMemberParametersAgreeForGroup:
-    def test_members_differing_only_in_preprocessing_pass(self, member_run_folders):
-        write_parameters_used(member_run_folders[0], timeForLightsTurnOn=1)
-        write_parameters_used(member_run_folders[1], timeForLightsTurnOn=5)
+class TestReadAgreedMemberParameters:
+    def test_members_differing_only_in_preprocessing_return_their_shared_values(self, member_run_folders):
+        write_parameters_used(member_run_folders[0], timeForLightsTurnOn=1, nSecPrev=-5, useTransientsAsEvents=True)
+        write_parameters_used(member_run_folders[1], timeForLightsTurnOn=5, nSecPrev=-5, useTransientsAsEvents=True)
 
-        _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+        agreed = _read_agreed_member_parameters(member_run_folders=member_run_folders)
+
+        assert agreed == {
+            "nSecPrev": -5,
+            "nSecPost": 20,
+            "use_time_or_trials": "Time (min)",
+            "bin_psth_trials": 0,
+            "computeBinnedMetrics": False,
+            "binnedMetricsWidth": 120,
+            "useTransientsAsEvents": True,
+            "timeInterval": 2,
+        }
 
     def test_members_with_different_psth_windows_raise_naming_the_key(self, member_run_folders):
         write_parameters_used(member_run_folders[0], nSecPost=20)
         write_parameters_used(member_run_folders[1], nSecPost=30)
 
         with pytest.raises(ValueError, match="'nSecPost'") as error:
-            _validate_member_parameters_agree_for_group(member_run_folders=member_run_folders)
+            _read_agreed_member_parameters(member_run_folders=member_run_folders)
 
         assert f"{member_run_folders[1]}: 30" in str(error.value)

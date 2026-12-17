@@ -366,6 +366,30 @@ def test_group_analysis_refuses_members_computed_with_different_parameters(copie
         )
 
 
+def test_group_analysis_averages_with_the_members_parameters(copied_sessions):
+    """The card says no transients as events, but the members computed them, so the group averages them."""
+    base_dir, selected_folders = copied_sessions
+    common_kwargs = dict(base_dir=base_dir, selected_folders=selected_folders)
+    selected_runs = {folder: ["1"] for folder in selected_folders}
+    step1(**common_kwargs, store_id_to_store_label=STORE_ID_TO_STORE_LABEL)
+    step2(**common_kwargs, selected_runs=selected_runs)
+    step3(**common_kwargs, selected_runs=selected_runs)
+    step4(**common_kwargs, selected_runs=selected_runs, use_transients_as_events=True)
+    set_session_table_column(
+        base_dir=base_dir, column="treatment", values={folder: "saline" for folder in selected_folders}
+    )
+
+    group_analysis(**common_kwargs, selected_runs=selected_runs, group_by=["treatment"])
+
+    group_folder = _group_folder(base_dir=base_dir, column="treatment", group_name="saline")
+    with (group_folder / "GuPPyParamtersUsed.json").open() as parameters_file:
+        assert json.load(parameters_file)["useTransientsAsEvents"] is True
+    group_psth = pd.read_hdf(
+        group_folder / f"transients_z_score_{EXPECTED_RECORDING_SITE}_z_score_{EXPECTED_RECORDING_SITE}.h5", key="df"
+    )
+    assert list(group_psth.columns) == SESSION_KEYS + ["timestamps", "mean", "err"]
+
+
 @pytest.mark.filterwarnings("ignore::UserWarning")
 @pytest.mark.parametrize(
     ("subject_column", "subjects", "expected_columns"),

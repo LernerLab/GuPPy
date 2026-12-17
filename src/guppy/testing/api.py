@@ -1408,7 +1408,6 @@ def group_analysis(
     unit_of_analysis: str = SESSION_UNIT,
     select_for_compute_psth: str = "z_score",
     select_for_transients: str = "z_score",
-    use_transients_as_events: bool = False,
     compute_psth_significance: bool = False,
     psth_comparisons: Iterable[tuple[str, str]] = (),
     psth_significance_alpha: float = 0.05,
@@ -1439,8 +1438,6 @@ def group_analysis(
         Which PSTH metric to average: ``"z_score"``, ``"dff"`` or ``"Both"``.
     select_for_transients : str
         Which metric's transient results to combine.
-    use_transients_as_events : bool
-        Whether transient trains stand in for external event TTLs.
     """
     base_dir = str(Path(base_dir).resolve())
     abs_sessions = [str(Path(session).resolve()) for session in selected_folders]
@@ -1456,7 +1453,6 @@ def group_analysis(
     input_params["selected_runs"] = _normalize_selected_runs(selected_runs, abs_sessions)
     input_params["selectForComputePsth"] = select_for_compute_psth
     input_params["selectForTransientsComputation"] = select_for_transients
-    input_params["useTransientsAsEvents"] = use_transients_as_events
     input_params["computePsthSignificance"] = compute_psth_significance
     input_params["psthComparisonsA"] = [pair[0] for pair in psth_comparisons]
     input_params["psthComparisonsB"] = [pair[1] for pair in psth_comparisons]
