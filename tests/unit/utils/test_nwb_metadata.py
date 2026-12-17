@@ -1,6 +1,6 @@
 """Unit tests for the channel-centric, schema-driven NWB-metadata core."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -179,6 +179,301 @@ class TestBuildMetadata:
         assert metadata["Subject"] == {"subject_id": "63", "sex": "M", "age": "P90D", "species": "Mus musculus"}
 
 
+class TestUnionChannels:
+    def test_keeps_the_first_session_order_and_appends_new_channels(self):
+        first = [m.Channel("dms", "control", "Dv1A"), m.Channel("dms", "signal", "Dv2A")]
+        second = [
+            m.Channel("dms", "control", "Dv3B"),
+            m.Channel("dms", "signal", "Dv4B"),
+            m.Channel("dls", "control", "Dv5C"),
+            m.Channel("dls", "signal", "Dv6C"),
+        ]
+
+        assert m.union_channels(channel_lists=[first, second]) == [
+            m.Channel("dms", "control", "Dv1A"),
+            m.Channel("dms", "signal", "Dv2A"),
+            m.Channel("dls", "control", "Dv5C"),
+            m.Channel("dls", "signal", "Dv6C"),
+        ]
+
+
+class TestSessionMetadata:
+    @pytest.fixture
+    def shared_metadata(self) -> dict:
+        # Two recording sites shared across the project; the session under test has only dms.
+        channels = [
+            m.Channel("dms", "control", "Dv1A"),
+            m.Channel("dms", "signal", "Dv2A"),
+            m.Channel("dls", "control", "Dv3A"),
+            m.Channel("dls", "signal", "Dv4A"),
+        ]
+        rows = [
+            {"excitation_wavelength_in_nm": 405.0},
+            {"excitation_wavelength_in_nm": 465.0},
+            {"excitation_wavelength_in_nm": 406.0},
+            {"excitation_wavelength_in_nm": 466.0},
+        ]
+        return m.build_metadata_dict(
+            devices={},
+            channel_rows=rows,
+            scalars={"session_description": "Shared", "subject_id": "shared", "species": "Mus musculus"},
+            channels=channels,
+            session_table_columns={
+                "Subject": {"subject_id": "animal", "sex": "sex"},
+                "NWBFile": {"session_start_time": "start"},
+            },
+        )
+
+    def test_filled_cells_override_and_empty_cells_leave_the_field_unset(self, shared_metadata, channels):
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "m1", "sex": "", "start": "2018-10-30T10:33:32-05:00"},
+        )
+
+        assert resolved["Subject"] == {"subject_id": "m1", "species": "Mus musculus"}
+        assert resolved["NWBFile"] == {
+            "session_description": "Shared",
+            "session_start_time": "2018-10-30T10:33:32-05:00",
+        }
+        assert m.SESSION_TABLE_COLUMNS_KEY not in resolved
+
+    def test_the_fiber_photometry_table_keeps_only_the_sessions_channels(self, shared_metadata, channels):
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "", "sex": "", "start": ""},
+        )
+
+        fiber_photometry = resolved["FiberPhotometry"]
+        assert fiber_photometry["FiberPhotometryTable"]["rows"] == {
+            "dms_control": {"location": "dms", "excitation_wavelength_in_nm": 405.0},
+            "dms_signal": {"location": "dms", "excitation_wavelength_in_nm": 465.0},
+        }
+        assert fiber_photometry["signal"]["fiber_photometry_table_region"] == ["dms_signal"]
+        assert fiber_photometry["control"]["fiber_photometry_table_region"] == ["dms_control"]
+
+    def test_the_shared_metadata_is_left_unchanged(self, shared_metadata, channels):
+        before = m.dumps_yaml(shared_metadata)
+
+        m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "m1", "sex": "F", "start": ""},
+        )
+
+        assert m.dumps_yaml(shared_metadata) == before
+
+    def test_a_sessions_own_values_replace_its_cells_and_the_shared_values(self, shared_metadata, channels):
+        shared_metadata[m.SESSION_OVERRIDES_KEY] = {
+            "m1/day1": {"Subject": {"subject_id": "own", "species": ""}, "NWBFile": {"lab": "Visiting Lab"}},
+            "m2/day1": {"Subject": {"subject_id": "other"}},
+        }
+
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "m1", "sex": "F", "start": ""},
+        )
+
+        assert resolved["Subject"] == {"subject_id": "own", "sex": "F"}
+        assert resolved["NWBFile"] == {"session_description": "Shared", "lab": "Visiting Lab"}
+        assert m.SESSION_OVERRIDES_KEY not in resolved
+
+    def test_a_sessions_own_devices_and_channels_replace_the_shared_ones(self, shared_metadata, channels):
+        own_table = {"name": "own_table", "description": "Own.", "rows": {"dms_signal": {"location": "dms"}}}
+        shared_metadata[m.SESSION_OVERRIDES_KEY] = {
+            "m1/day1": {"Devices": {"fiber": {"name": "fiber"}}, "FiberPhotometry": {"FiberPhotometryTable": own_table}}
+        }
+
+        resolved = m.session_metadata(
+            metadata=shared_metadata,
+            session="m1/day1",
+            channels=channels,
+            session_values={"animal": "", "sex": "", "start": ""},
+        )
+
+        assert resolved["Devices"] == {"fiber": {"name": "fiber"}}
+        assert resolved["FiberPhotometry"]["FiberPhotometryTable"]["rows"] == {"dms_signal": {"location": "dms"}}
+
+    def test_build_stores_the_column_mapping(self, shared_metadata):
+        assert shared_metadata[m.SESSION_TABLE_COLUMNS_KEY] == {
+            "Subject": {"subject_id": "animal", "sex": "sex"},
+            "NWBFile": {"session_start_time": "start"},
+        }
+
+
+class TestSessionOverridesFrom:
+    def test_only_the_changed_fields_are_kept(self):
+        base = {"NWBFile": {"session_description": "Shared", "lab": "Lerner Lab"}, "Subject": {"sex": "F"}}
+        edited = {"NWBFile": {"session_description": "Shared", "lab": "Visiting Lab"}, "Subject": {"sex": "F"}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {"NWBFile": {"lab": "Visiting Lab"}}
+
+    def test_a_cleared_field_is_kept_as_empty(self):
+        base = {"Subject": {"sex": "F", "strain": "C57BL/6J"}}
+        edited = {"Subject": {"sex": "F"}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {"Subject": {"strain": ""}}
+
+    def test_a_start_time_matches_the_text_it_was_read_from(self):
+        base = {"NWBFile": {"session_start_time": "2018-10-30T10:33:32-05:00"}}
+        edited = {"NWBFile": {"session_start_time": datetime.fromisoformat("2018-10-30T10:33:32-05:00")}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {}
+
+    def test_changed_devices_keep_every_device_and_channel_section(self):
+        base = {"Devices": {"fiber": {"name": "fiber"}}, "FiberPhotometry": {"rows": 1}}
+        edited = {"Devices": {"fiber": {"name": "fiber", "description": "new"}}, "FiberPhotometry": {"rows": 1}}
+
+        assert m.session_overrides_from(edited=edited, base=base) == {
+            "Devices": {"fiber": {"name": "fiber", "description": "new"}},
+            "FiberPhotometry": {"rows": 1},
+        }
+
+
+TWO_SITE_CHANNELS = [m.Channel("dms", "signal", "Dv1A"), m.Channel("dls", "signal", "Dv2A")]
+
+
+def _session_file(*, subject_id: str, strain: str | None = None, sites: tuple[str, ...] = ("dms", "dls")) -> dict:
+    subject = {"subject_id": subject_id, "species": "Mus musculus"}
+    if strain is not None:
+        subject["strain"] = strain
+    channels = [channel for channel in TWO_SITE_CHANNELS if channel.recording_site in sites]
+    return {
+        "NWBFile": {"lab": "Lerner Lab"},
+        "Subject": subject,
+        "Devices": {"fiber": {"name": "fiber"}},
+        "FiberPhotometry": {
+            "FiberPhotometryTable": {
+                "name": "FiberPhotometryTable",
+                "description": "channels",
+                "rows": {channel.table_row_key: {"location": channel.recording_site} for channel in channels},
+            },
+            **m._role_series(channels=channels),
+        },
+    }
+
+
+class TestCombineSessionFiles:
+    def test_values_every_session_holds_are_shared(self):
+        files = {"a": _session_file(subject_id="m1"), "b": _session_file(subject_id="m1")}
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined == _session_file(subject_id="m1")
+
+    def test_a_value_most_sessions_hold_is_shared_and_the_others_keep_their_own(self):
+        files = {
+            "a": _session_file(subject_id="m1"),
+            "b": _session_file(subject_id="m1", strain="C57BL/6J"),
+            "c": _session_file(subject_id="m1"),
+        }
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert "strain" not in combined["Subject"]
+        assert combined[m.SESSION_OVERRIDES_KEY] == {"b": {"Subject": {"strain": "C57BL/6J"}}}
+
+    def test_a_shared_value_one_session_lacks_is_cleared_for_it(self):
+        files = {
+            "a": _session_file(subject_id="m1", strain="C57BL/6J"),
+            "b": _session_file(subject_id="m1"),
+            "c": _session_file(subject_id="m1", strain="C57BL/6J"),
+        }
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined["Subject"]["strain"] == "C57BL/6J"
+        assert combined[m.SESSION_OVERRIDES_KEY] == {"b": {"Subject": {"strain": ""}}}
+
+    def test_linked_fields_are_left_to_the_session_table(self):
+        files = {"a": _session_file(subject_id="m1"), "b": _session_file(subject_id="m2")}
+
+        combined = m.combine_session_files(
+            files=files, column_mapping={"Subject": {"subject_id": "animal"}}, channels=TWO_SITE_CHANNELS
+        )
+
+        assert "subject_id" not in combined["Subject"]
+        assert m.SESSION_OVERRIDES_KEY not in combined
+        assert combined[m.SESSION_TABLE_COLUMNS_KEY] == {"Subject": {"subject_id": "animal"}}
+
+    def test_a_session_recording_fewer_sites_shares_the_devices(self):
+        files = {"a": _session_file(subject_id="m1", sites=("dms",)), "b": _session_file(subject_id="m1")}
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined["FiberPhotometry"]["FiberPhotometryTable"]["rows"] == {
+            "dms_signal": {"location": "dms"},
+            "dls_signal": {"location": "dls"},
+        }
+        assert m.SESSION_OVERRIDES_KEY not in combined
+
+    def test_a_session_with_other_devices_keeps_its_own(self):
+        other = _session_file(subject_id="m1")
+        other["Devices"] = {"fiber": {"name": "fiber", "description": "borrowed"}}
+        files = {"a": _session_file(subject_id="m1"), "b": other, "c": _session_file(subject_id="m1")}
+
+        combined = m.combine_session_files(files=files, column_mapping={}, channels=TWO_SITE_CHANNELS)
+
+        assert combined["Devices"] == {"fiber": {"name": "fiber"}}
+        assert combined[m.SESSION_OVERRIDES_KEY]["b"]["Devices"] == {
+            "fiber": {"name": "fiber", "description": "borrowed"}
+        }
+
+    def test_round_trips_through_session_file(self):
+        files = {
+            "a": _session_file(subject_id="m1", sites=("dms",)),
+            "b": _session_file(subject_id="m2", strain="C57BL/6J"),
+        }
+        mapping = {"Subject": {"subject_id": "animal"}}
+        rows = {"a": {"animal": "m1"}, "b": {"animal": "m2"}}
+        channels = {"a": TWO_SITE_CHANNELS[:1], "b": TWO_SITE_CHANNELS}
+
+        combined = m.combine_session_files(files=files, column_mapping=mapping, channels=TWO_SITE_CHANNELS)
+
+        for session, file in files.items():
+            assert (
+                m.session_file(
+                    metadata=combined, session=session, channels=channels[session], session_values=rows[session]
+                )
+                == file
+            )
+
+
+class TestStaleColumnValues:
+    def test_a_saved_value_matching_its_cell_is_current(self):
+        assert (
+            m.stale_column_values(
+                file_metadata={"Subject": {"subject_id": "m1"}},
+                column_mapping={"Subject": {"subject_id": "animal"}},
+                session_values={"animal": "m1"},
+            )
+            == []
+        )
+
+    def test_a_cell_changed_since_saving_is_stale(self):
+        assert m.stale_column_values(
+            file_metadata={"Subject": {"subject_id": "m1"}},
+            column_mapping={"Subject": {"subject_id": "animal"}},
+            session_values={"animal": "m9"},
+        ) == ["Subject.subject_id"]
+
+    def test_a_start_time_saved_as_a_timestamp_matches_its_text(self):
+        assert (
+            m.stale_column_values(
+                file_metadata={"NWBFile": {"session_start_time": datetime(2018, 10, 30, 15, 33, 32, tzinfo=UTC)}},
+                column_mapping={"NWBFile": {"session_start_time": "start"}},
+                session_values={"start": "2018-10-30T10:33:32-05:00"},
+            )
+            == []
+        )
+
+
 class TestSessionStartTime:
     def test_build_normalizes_the_form_string_to_a_datetime(self, channels):
         # NWBFile rejects a string, so the value must not survive as one through the YAML.
@@ -336,7 +631,7 @@ class TestValidateMetadata:
 
     def test_supplied_session_start_time_satisfies_the_requirement(self, channels):
         metadata = self._complete_metadata(channels)
-        metadata["NWBFile"]["session_start_time"] = datetime(2018, 10, 30, 10, 33, 32, tzinfo=timezone.utc)
+        metadata["NWBFile"]["session_start_time"] = datetime(2018, 10, 30, 10, 33, 32, tzinfo=UTC)
         assert m.validate_metadata_dict(metadata=metadata, channels=channels, require_session_start_time=True) == []
 
     def test_unparseable_session_start_time_is_reported(self, channels):

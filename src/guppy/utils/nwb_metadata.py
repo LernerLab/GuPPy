@@ -20,6 +20,10 @@ This module knows nothing about Panel or neuroconv. It provides:
 
 from __future__ import annotations
 
+import copy
+import json
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -98,6 +102,29 @@ def derive_channels(*, output_dir: str | Path) -> list[Channel]:
         )
         channels.append(Channel(recording_site=recording_site, role="signal", store_name=label_to_store_name[label]))
     return channels
+
+
+def union_channels(*, channel_lists: Iterable[list[Channel]]) -> list[Channel]:
+    """Return every channel found across several sessions, one per FiberPhotometryTable row.
+
+    Channels are matched by recording site and role. The first session to have a channel
+    decides its place in the order and its store name.
+
+    Parameters
+    ----------
+    channel_lists : iterable of list of Channel
+        Each session's channels, as returned by :func:`derive_channels`.
+
+    Returns
+    -------
+    list of Channel
+        The channels in first-seen order.
+    """
+    channel_by_key: dict[str, Channel] = {}
+    for channels in channel_lists:
+        for channel in channels:
+            channel_by_key.setdefault(channel.table_row_key, channel)
+    return list(channel_by_key.values())
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -370,6 +397,18 @@ def field_specs(category_key: str) -> list[FieldSpec]:
 NWBFILE_KEYS = ("session_description", "identifier", "session_start_time", "lab", "institution", "experimenter")
 SUBJECT_KEYS = ("subject_id", "sex", "age", "date_of_birth", "species", "genotype", "strain")
 
+# Top-level keys under which the metadata form holds, alongside the shared values, the session-table
+# column each field is read from and each session's own values. They are never written to a file:
+# each session's file holds its values resolved.
+SESSION_TABLE_COLUMNS_KEY = "SessionTableColumns"
+SESSION_OVERRIDES_KEY = "SessionOverrides"
+# The single-value fields, which a session-table cell can hold.
+COLUMN_KEYS = {
+    "NWBFile": tuple(key for key in NWBFILE_KEYS if key != "experimenter"),
+    "Subject": SUBJECT_KEYS,
+}
+_SCALAR_SECTIONS = ("NWBFile", "Subject")
+
 
 def _is_empty(value: object) -> bool:
     if value is None:
@@ -469,14 +508,20 @@ _ROLE_SERIES_DESCRIPTIONS = {
 
 
 def build_metadata_dict(
-    *, devices: dict[str, list[dict]], channel_rows: list[dict], scalars: dict, channels: list[Channel]
+    *,
+    devices: dict[str, list[dict]],
+    channel_rows: list[dict],
+    scalars: dict,
+    channels: list[Channel],
+    session_table_columns: dict[str, dict[str, str]] | None = None,
 ) -> dict:
-    """Assemble the full session metadata overlay from the form state.
+    """Assemble the full metadata overlay from the form state.
 
     Every entry is keyed by its user-entered ``name``, which doubles as its metadata_key --
     the handle other entries reference it by. Generates the FiberPhotometryTable rows (one per
     channel, ``location`` = recording site) and one response-series entry per role, each naming
-    its rows in recording-site order.
+    its rows in recording-site order. ``session_table_columns`` maps ``{"NWBFile" | "Subject":
+    {field: column}}`` and is stored under :data:`SESSION_TABLE_COLUMNS_KEY` when not empty.
     """
     metadata: dict = {}
     nwbfile = _drop_empty({key: scalars.get(key) for key in NWBFILE_KEYS})
@@ -496,7 +541,6 @@ def build_metadata_dict(
         for entry in entries:
             collection[entry["name"]] = _serialize_device(category=category, entry=entry)
 
-    recording_sites = list(dict.fromkeys(channel.recording_site for channel in channels))
     table_rows: dict[str, dict] = {}
     for index, channel in enumerate(channels):
         row = {"location": channel.recording_site}
@@ -512,19 +556,29 @@ def build_metadata_dict(
             "description": scalars.get("fiber_photometry_table_description") or "Fiber photometry table.",
             "rows": table_rows,
         }
-        # One series per role, stacking that role's store from every recording site. The region
-        # names one row per stacked column, so it must run in the same recording-site order.
-        for role in dict.fromkeys(channel.role for channel in channels):
-            fiber_photometry[role] = {
-                "description": _ROLE_SERIES_DESCRIPTIONS[role],
-                "fiber_photometry_table_region": [f"{site}_{role}" for site in recording_sites],
-                "fiber_photometry_table_region_description": (
-                    f"FiberPhotometryTable rows for the {role} channels, in recording-site order: "
-                    f"{', '.join(recording_sites)}."
-                ),
-            }
+        fiber_photometry.update(_role_series(channels=channels))
+
+    if session_table_columns:
+        metadata[SESSION_TABLE_COLUMNS_KEY] = session_table_columns
 
     return metadata
+
+
+def _role_series(*, channels: list[Channel]) -> dict[str, dict]:
+    # One series per role, stacking that role's store from every recording site. The region
+    # names one row per stacked column, so it must run in the same recording-site order.
+    recording_sites = list(dict.fromkeys(channel.recording_site for channel in channels))
+    return {
+        role: {
+            "description": _ROLE_SERIES_DESCRIPTIONS[role],
+            "fiber_photometry_table_region": [f"{site}_{role}" for site in recording_sites],
+            "fiber_photometry_table_region_description": (
+                f"FiberPhotometryTable rows for the {role} channels, in recording-site order: "
+                f"{', '.join(recording_sites)}."
+            ),
+        }
+        for role in dict.fromkeys(channel.role for channel in channels)
+    }
 
 
 def parse_metadata_dict(*, metadata: dict, channels: list[Channel]) -> tuple[dict[str, list[dict]], list[dict], dict]:
@@ -555,6 +609,386 @@ def parse_metadata_dict(*, metadata: dict, channels: list[Channel]) -> tuple[dic
     scalars["fiber_photometry_table_name"] = table.get("name", "")
     scalars["fiber_photometry_table_description"] = table.get("description", "")
     return devices, channel_rows, scalars
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# One session's metadata from the metadata shared by all of them
+# ----------------------------------------------------------------------------------------------------------------------
+def session_table_column_mapping(metadata: dict) -> dict[str, dict[str, str]]:
+    """Return which session-table column each per-session field is read from.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form.
+
+    Returns
+    -------
+    dict
+        ``{"NWBFile" | "Subject": {field: column}}``; empty when no field is read from the table.
+    """
+    return metadata.get(SESSION_TABLE_COLUMNS_KEY, {})
+
+
+def session_overrides(metadata: dict) -> dict[str, dict]:
+    """Return each session's own values, which replace the shared ones for that session.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form.
+
+    Returns
+    -------
+    dict
+        ``{session: overrides}``, the session named by its path below the input root. An override
+        holds ``NWBFile`` and ``Subject`` fields, where an empty value clears the field, and, when
+        the session has its own devices and channels, every other top-level section.
+    """
+    return metadata.get(SESSION_OVERRIDES_KEY, {})
+
+
+def hardware_sections(metadata: dict) -> dict:
+    """Return the device and channel sections of a metadata dict: every one but the scalar and GuPPy-only ones."""
+    return {
+        key: value
+        for key, value in metadata.items()
+        if key not in (*_SCALAR_SECTIONS, SESSION_TABLE_COLUMNS_KEY, SESSION_OVERRIDES_KEY)
+    }
+
+
+def apply_session_values(*, metadata: dict, session: str, session_values: dict[str, str]) -> dict:
+    """Return the metadata of one session, covering the channels of every session.
+
+    The shared values come first. Each field mapped to a session-table column then takes the
+    session's cell, an empty cell leaving the field unset, and the session's own values replace both.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form.
+    session : str
+        The session's path below the input root.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    dict
+        The session's metadata, without the GuPPy-only sections. A session start time read from the
+        session table is left as the string the cell holds.
+    """
+    resolved = copy.deepcopy(metadata)
+    mapping = resolved.pop(SESSION_TABLE_COLUMNS_KEY, {})
+    overrides = resolved.pop(SESSION_OVERRIDES_KEY, {}).get(session, {})
+    for section, field_to_column in mapping.items():
+        for field_name, column in field_to_column.items():
+            value = session_values[column]
+            if _is_empty(value):
+                resolved.get(section, {}).pop(field_name, None)
+            else:
+                resolved.setdefault(section, {})[field_name] = value
+    for section in _SCALAR_SECTIONS:
+        for field_name, value in overrides.get(section, {}).items():
+            if _is_empty(value):
+                resolved.get(section, {}).pop(field_name, None)
+            else:
+                resolved.setdefault(section, {})[field_name] = value
+        if section in resolved and not resolved[section]:
+            del resolved[section]
+    own_hardware = hardware_sections(overrides)
+    if own_hardware:
+        for key in hardware_sections(resolved):
+            del resolved[key]
+        resolved.update(own_hardware)
+    return resolved
+
+
+def session_overrides_from(*, edited: dict, base: dict) -> dict:
+    """Return the values in which one session's edited metadata departs from what it would inherit.
+
+    Parameters
+    ----------
+    edited : dict
+        The session's metadata as edited, without GuPPy-only sections.
+    base : dict
+        The metadata the session inherits: the shared values and its session-table cells.
+
+    Returns
+    -------
+    dict
+        The session's overrides, in the shape :func:`session_overrides` describes; empty when the
+        edited metadata matches the inherited metadata.
+    """
+    overrides: dict = {}
+    for section in _SCALAR_SECTIONS:
+        edited_section = edited.get(section, {})
+        base_section = base.get(section, {})
+        changed = {
+            key: edited_section.get(key, "")
+            for key in (NWBFILE_KEYS if section == "NWBFile" else SUBJECT_KEYS)
+            if _normalized(edited_section.get(key)) != _normalized(base_section.get(key))
+        }
+        if changed:
+            overrides[section] = changed
+    edited_hardware = hardware_sections(edited)
+    if edited_hardware != hardware_sections(base):
+        overrides.update(edited_hardware)
+    return overrides
+
+
+def _normalized(value: object) -> object:
+    # A blank value and a missing one mean the same, and a start time compares as text so a
+    # session-table cell and the timestamp it parses to are equal.
+    if _is_empty(value):
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def session_metadata(*, metadata: dict, session: str, channels: list[Channel], session_values: dict[str, str]) -> dict:
+    """Return the metadata overlay the converter receives for one session.
+
+    The session's metadata is resolved as :func:`apply_session_values` describes, then the
+    FiberPhotometryTable and the response series are cut down to the session's own channels.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as saved by the form, covering the channels of every session.
+    session : str
+        The session's path below the input root.
+    channels : list of Channel
+        The session's fiber-photometry channels.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    dict
+        The overlay for the converter, without the GuPPy-only sections.
+    """
+    resolved = apply_session_values(metadata=metadata, session=session, session_values=session_values)
+    fiber_photometry = resolved.get(FIBER_PHOTOMETRY_KEY)
+    if fiber_photometry is not None:
+        for role in _ROLE_SERIES_DESCRIPTIONS:
+            fiber_photometry.pop(role, None)
+        table = fiber_photometry.get("FiberPhotometryTable")
+        if table is not None:
+            rows = table.get("rows", {})
+            table["rows"] = {
+                channel.table_row_key: rows[channel.table_row_key]
+                for channel in channels
+                if channel.table_row_key in rows
+            }
+        fiber_photometry.update(_role_series(channels=channels))
+    return resolved
+
+
+def session_file(*, metadata: dict, session: str, channels: list[Channel], session_values: dict[str, str]) -> dict:
+    """Return the NeuroConv-ready metadata saved for one session.
+
+    Parameters
+    ----------
+    metadata : dict
+        Metadata as the form holds it; see :func:`session_metadata`.
+    session : str
+        The session's path below the input root.
+    channels : list of Channel
+        The session's fiber-photometry channels.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    dict
+        The session's metadata, its start time a ``datetime`` when it is a valid ISO 8601 timestamp.
+        An invalid one is left as text for :func:`validate_metadata_dict` to report.
+    """
+    resolved = session_metadata(metadata=metadata, session=session, channels=channels, session_values=session_values)
+    nwbfile = resolved.get("NWBFile", {})
+    if not _is_empty(nwbfile.get("session_start_time")):
+        try:
+            nwbfile["session_start_time"] = parse_session_start_time(nwbfile["session_start_time"])
+        except ValueError:
+            pass
+    return resolved
+
+
+def combine_session_files(
+    *, files: dict[str, dict], column_mapping: dict[str, dict[str, str]], channels: list[Channel]
+) -> dict:
+    """Return the metadata the form holds, recovered from the files saved for each session.
+
+    A value is shared when most sessions hold it, and each session holding another keeps it as its own
+    value. Fields read from the session table are left out, since the table supplies them. Devices and
+    channels are shared the same way: a session whose devices or channels differ from the shared ones
+    keeps its own copy of all of them.
+
+    Parameters
+    ----------
+    files : dict of str to dict
+        Each session's saved metadata, by its path below the input root.
+    column_mapping : dict
+        ``{"NWBFile" | "Subject": {field: column}}``, the session-table column each linked field is read from.
+    channels : list of Channel
+        Every channel of the sessions, which the shared FiberPhotometryTable covers.
+
+    Returns
+    -------
+    dict
+        The shared values, with the column mapping under :data:`SESSION_TABLE_COLUMNS_KEY` and each
+        session's own values under :data:`SESSION_OVERRIDES_KEY` when there are any.
+    """
+    linked = {(section, key) for section, mapping in column_mapping.items() for key in mapping}
+    shared: dict = {}
+    overrides: dict[str, dict] = {session: {} for session in files}
+    for section, keys in (("NWBFile", NWBFILE_KEYS), ("Subject", SUBJECT_KEYS)):
+        for key in keys:
+            if (section, key) in linked:
+                continue
+            values = {session: file.get(section, {}).get(key) for session, file in files.items()}
+            common = _most_common(list(values.values()))
+            if not _is_empty(common):
+                shared.setdefault(section, {})[key] = common
+            for session, value in values.items():
+                if _normalized(value) != _normalized(common):
+                    overrides[session].setdefault(section, {})[key] = "" if _is_empty(value) else value
+
+    hardware = {session: hardware_sections(file) for session, file in files.items()}
+    shared_hardware = _shared_hardware(hardware=list(hardware.values()), channels=channels)
+    shared.update(shared_hardware)
+    for session, own in hardware.items():
+        rows = _table(own).get("rows", {})
+        if _without_role_series(own) != _without_role_series(_restricted(shared_hardware, row_keys=list(rows))):
+            own_copy = copy.deepcopy(own)
+            fiber_photometry = own_copy.setdefault(FIBER_PHOTOMETRY_KEY, {})
+            table = fiber_photometry.setdefault("FiberPhotometryTable", copy.deepcopy(_table(shared_hardware)))
+            table["rows"] = {**_table(shared_hardware).get("rows", {}), **rows}
+            fiber_photometry.update(_role_series(channels=channels))
+            overrides[session].update(own_copy)
+
+    if column_mapping:
+        shared[SESSION_TABLE_COLUMNS_KEY] = column_mapping
+    overrides = {session: own for session, own in overrides.items() if own}
+    if overrides:
+        shared[SESSION_OVERRIDES_KEY] = overrides
+    return shared
+
+
+def _most_common(values: list) -> object:
+    # Compared as text, since dicts cannot be counted; a tie goes to the value seen first.
+    if not values:
+        return None
+    counts = Counter(json.dumps(_normalized(value), sort_keys=True, default=str) for value in values)
+    winner = counts.most_common(1)[0][0]
+    return next(value for value in values if json.dumps(_normalized(value), sort_keys=True, default=str) == winner)
+
+
+def _table(hardware: dict) -> dict:
+    return hardware.get(FIBER_PHOTOMETRY_KEY, {}).get("FiberPhotometryTable", {})
+
+
+def _shared_hardware(*, hardware: list[dict], channels: list[Channel]) -> dict:
+    """Return the devices and channels most sessions share, the table covering every channel."""
+    shared: dict = {}
+    for key in dict.fromkeys(key for own in hardware for key in own if key != FIBER_PHOTOMETRY_KEY):
+        value = _most_common([own.get(key) for own in hardware])
+        if not _is_empty(value):
+            shared[key] = copy.deepcopy(value)
+    fiber_photometry_keys = dict.fromkeys(
+        key
+        for own in hardware
+        for key in own.get(FIBER_PHOTOMETRY_KEY, {})
+        if key != "FiberPhotometryTable" and key not in _ROLE_SERIES_DESCRIPTIONS
+    )
+    fiber_photometry = {}
+    for key in fiber_photometry_keys:
+        value = _most_common([own.get(FIBER_PHOTOMETRY_KEY, {}).get(key) for own in hardware])
+        if not _is_empty(value):
+            fiber_photometry[key] = copy.deepcopy(value)
+    tables = [_table(own) for own in hardware if _table(own)]
+    if tables:
+        rows = {}
+        for channel in channels:
+            candidates = [
+                table["rows"][channel.table_row_key]
+                for table in tables
+                if channel.table_row_key in table.get("rows", {})
+            ]
+            if candidates:
+                rows[channel.table_row_key] = copy.deepcopy(_most_common(candidates))
+        fiber_photometry["FiberPhotometryTable"] = {
+            "name": _most_common([table.get("name") for table in tables]),
+            "description": _most_common([table.get("description") for table in tables]),
+            "rows": rows,
+        }
+        fiber_photometry.update(_role_series(channels=channels))
+    if fiber_photometry:
+        shared[FIBER_PHOTOMETRY_KEY] = fiber_photometry
+    return shared
+
+
+def _restricted(hardware: dict, *, row_keys: list[str]) -> dict:
+    restricted = copy.deepcopy(hardware)
+    table = _table(restricted)
+    if table:
+        table["rows"] = {key: row for key, row in table.get("rows", {}).items() if key in row_keys}
+    return restricted
+
+
+def _without_role_series(hardware: dict) -> str:
+    # Compared as text with the response series left out, since they follow from the channels.
+    stripped = copy.deepcopy(hardware)
+    for role in _ROLE_SERIES_DESCRIPTIONS:
+        stripped.get(FIBER_PHOTOMETRY_KEY, {}).pop(role, None)
+    if FIBER_PHOTOMETRY_KEY in stripped and not stripped[FIBER_PHOTOMETRY_KEY]:
+        del stripped[FIBER_PHOTOMETRY_KEY]
+    return json.dumps(stripped, sort_keys=True, default=str)
+
+
+def stale_column_values(
+    *, file_metadata: dict, column_mapping: dict[str, dict[str, str]], session_values: dict[str, str]
+) -> list[str]:
+    """Return the linked fields whose saved value no longer matches the session table.
+
+    Parameters
+    ----------
+    file_metadata : dict
+        The metadata saved for one session.
+    column_mapping : dict
+        ``{"NWBFile" | "Subject": {field: column}}``.
+    session_values : dict of str to str
+        The session's row of the session table, by column. Must hold every mapped column.
+
+    Returns
+    -------
+    list of str
+        One ``"<section>.<field>"`` per field whose saved value differs from its cell.
+    """
+    stale = []
+    for section, mapping in column_mapping.items():
+        for key, column in mapping.items():
+            saved, cell = file_metadata.get(section, {}).get(key), session_values[column]
+            if key == "session_start_time":
+                # Compared as moments, so the same time written in another time zone matches.
+                if _start_time_or_text(saved) != _start_time_or_text(cell):
+                    stale.append(f"{section}.{key}")
+                continue
+            if _normalized(saved) != _normalized(cell):
+                stale.append(f"{section}.{key}")
+    return stale
+
+
+def _start_time_or_text(value: object) -> object:
+    # Timestamps written differently but naming the same moment are the same value.
+    if _is_empty(value):
+        return ""
+    try:
+        return parse_session_start_time(value)
+    except ValueError:
+        return value
 
 
 # ----------------------------------------------------------------------------------------------------------------------

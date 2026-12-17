@@ -9,7 +9,8 @@ Two **optional** steps handle this, and they follow *Step 5: Visualization* in
 the sidebar:
 
 - **Step 6: Input Metadata** — describe the hardware, the reagents and the
-  subject. Writes `nwb_metadata.yaml` into the run folder.
+  subjects, once for every selected session. Writes an `nwb_metadata.yaml`
+  into each run folder.
 - **Step 7: Export to NWB** — write the file.
 
 If you only need GuPPy's plots and tables, skip both.
@@ -52,8 +53,11 @@ GuPPy knows the shape of your recording — how many recording sites, which stor
 is signal and which is control — but nothing about what produced it. NWB needs
 the rest, and no analysis output can supply it. This step collects it.
 
-Click **Input Metadata**. An Input Metadata tab opens beside the form, with a tab inside it for
-each selected session, named `<session> (<run>)`.
+Click **Input Metadata**. An Input Metadata tab opens beside the form with one
+page for all the selected sessions. Selecting one
+session and run is enough to try the form out; select the rest of the
+experiment when you are ready, and the same page and the same saved file cover
+them all.
 
 ```{image} ../_static/images/export_to_nwb_button.png
 :alt: The bottom of the sidebar showing Step 6, Input Metadata, and Step 7, Export to NWB, each with its status line, positioned below Step 5, Visualization
@@ -66,26 +70,50 @@ each selected session, named `<session> (<run>)`.
 
    **Session Start Time** is required for every acquisition format except TDT
    and NWB, whose files record it themselves. Give it in ISO 8601, e.g.
-   `2018-10-30T10:33:32-05:00`.
+   `2018-10-30T10:33:32-05:00`. It differs for every session, so with more than
+   one session selected, read it from the session table (step 2).
 
    ```{image} ../_static/images/input_metadata.png
-   :alt: The top of the NWB metadata page: the page header, the strip for reusing metadata from another session, and the Core NWB Metadata card with its Session, Experimenter and Subject sections filled in, above the Optical Hardware and Biological Reagents cards
+   :alt: The top of the NWB metadata page for four sessions: the strip for reusing saved metadata, the Session dropdown with All sessions picked, and the Core NWB Metadata card with its Session, Experimenter and Subject sections, where each field has a link button and Session Start Time, Subject ID and Sex are locked and show the values of the start_time, subject and sex columns
    :width: 100%
    ```
 
-2. Define your **Optical Hardware**. Each category holds *models* (the part as
+2. Give each session what is its own. The **Session** dropdown at the top of
+   the page, shown when more than one session is selected, picks whose values
+   the form shows. With **All sessions** picked, what you enter applies to every
+   session. Pick one session to change a value for it alone: the changed field
+   is outlined, and the button beside it returns the field to the value shared
+   by all sessions. A session's devices and channels can be changed the same
+   way. Once they are, the session keeps its own copy of all of them, and a
+   button above **Optical Hardware** returns it to the shared ones.
+
+   Values that differ across many sessions, such as the subject or the start
+   time, are easier to read from the session table: the project's
+   `guppy_session_table.csv` in the output root folder, one row per session,
+   with columns of your own such as the subject, its sex and its date of birth
+   (see [Record what each session is](session-table.md)). With **All sessions**
+   picked, click the link button beside a field and pick a column. Every
+   single-value field can be read from
+   a column, and columns added to the table appear the next time you open Input
+   Metadata. A field read from a column is locked and shows the column's values
+   for the selected sessions, or with one session picked, that session's cell;
+   to change one session's value, edit its cell on the Label Groups page. A session whose cell is empty has no value for the
+   field, and Save reports it if the field is required.
+
+3. Define your **Optical Hardware**. Each category holds *models* (the part as
    the manufacturer sells it — a fiber model, an LED model) and *instances* (the
    one in your rig, pointing at its model). Add each model first, then the
    instances that use it. The fields come from the NWB fiber-photometry schema
    itself, so they match what the format expects.
 
-3. Define your **Biological Reagents** in order: a **Virus**, then a **Virus
+4. Define your **Biological Reagents** in order: a **Virus**, then a **Virus
    Injection** that references it, then an **Indicator** that references the
    injection. Each link is a dropdown listing what you have already defined.
 
-4. Link everything under **Fiber Photometry Channels**. These rows are *fixed* —
-   they come from your `storesList.csv`, one group per recording site, each with
-   its control and signal channel. For every channel, give the **Excitation Wavelength (nm)**
+5. Link everything under **Fiber Photometry Channels**. These rows are *fixed* —
+   they come from the selected sessions' `storesList.csv` files, one group per
+   recording site found in any of them, each with its control and signal
+   channel. A session exports only the channels it has. For every channel, give the **Excitation Wavelength (nm)**
    and **Emission Wavelength (nm)**, and choose its indicator, optical fiber,
    excitation source and photodetector. The dichroic mirror and the two filters
    are optional.
@@ -95,34 +123,41 @@ each selected session, named `<session> (<run>)`.
    :width: 100%
    ```
 
-5. Click **Build & Preview YAML**, then **Save Metadata**. The alert pane above
-   the buttons turns red and names every missing field by name; **Save Metadata**
-   refuses until it is clean. On success the file lands at
-   `<run_folder>/nwb_metadata.yaml` and the path appears below the buttons.
+6. Click **Save Metadata**. Every selected session is checked on the values it
+   will be exported with. The alert pane above the button turns red and names
+   every missing field; a problem that only some sessions have is followed by
+   the sessions it affects, such as an empty `sex` cell. Nothing is saved until
+   it is clean. On success each run folder gets its own `nwb_metadata.yaml` and
+   the paths appear below the button.
 
-## Reusing metadata across sessions
+## The saved metadata
 
-Most of this form describes your rig and your virus, not the session — it is
-identical across a whole cohort. Fill it in once, save, then in each remaining
-session use the **Reuse metadata from another session** strip at the top of the
-page to load that `nwb_metadata.yaml`. The whole form repopulates, and you
-change only the subject and session fields.
-
-The YAML is the authoritative artifact, and it is plain text — readable,
-diffable, and editable outside GuPPy:
+Each run folder's `nwb_metadata.yaml` holds that session's complete metadata:
+the values shared by every session, its session-table cells, the values entered
+for it alone, and only its own channels. It is plain NeuroConv metadata, so it
+can be read, diffed, edited, or passed to NeuroConv without GuPPy:
 
 ```yaml
 NWBFile:
   session_description: Recording during RI60 training.
-  session_start_time: '2018-10-30T10:33:32-05:00'
+  session_start_time: 2018-10-30 10:33:32-05:00
 Subject:
-  subject_id: Photo_63_207
+  subject_id: mouse1
   sex: M
   species: Mus musculus
 ```
 
-The **Raw YAML (advanced)** card at the bottom of the page shows the same
-document live. Edit it directly if the form cannot express something, then save.
+Which fields are read from which session-table columns is saved separately, in
+`guppy_metadata_columns.json` beside the session table.
+
+Opening Input Metadata again, for the same sessions or for sessions added
+later, starts from these files: a value most sessions hold is shown for all
+sessions, and any other value as that session's own. To start from metadata
+saved elsewhere, use the strip at the top of the page to load any
+`nwb_metadata.yaml` on disk; its values fill in the form for all sessions.
+
+A file edited by hand is overwritten the next time the metadata is saved from
+the form.
 
 ## Step 7: Export to NWB
 
@@ -134,7 +169,7 @@ the button and advances once per session.
 :width: 50%
 ```
 
-Each session is written to its own run folder as
+Each session is exported with the `nwb_metadata.yaml` saved in its run folder, and written to that run folder as
 `<session_name>_output_<run_name>.nwb` — named after the session and run, so exports
 from several runs can be pooled into one directory without renaming.
 

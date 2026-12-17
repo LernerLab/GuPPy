@@ -1,15 +1,17 @@
-"""Step 6 orchestration: the Input Metadata pages.
+"""Step 6 orchestration: the Input Metadata page.
 
-Opens one window per selected session, each editing that session's single
-self-contained ``nwb_metadata.yaml`` (saved in the session's output directory).
-Modeled on the Label Stores page: structured widgets feed a YAML ``CodeEditor`` that
-is the authoritative artifact, and Save writes the editor's YAML to disk. The
-saved YAML is a reusable, hand-editable source of truth for the Step 7 export.
+Opens one form for every selected session. What is entered for all sessions applies to every
+session, except the fields read from a column of the project's session table, which take each
+session's own cell, and the values entered for one session alone. Save writes each run folder a
+NeuroConv-ready ``nwb_metadata.yaml`` holding its session's metadata resolved, which the Step 7
+export reads as it is. Which fields are read from which columns is kept apart, in the output root
+folder beside the session table.
 """
 
+import json
 import logging
-import os
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import panel as pn
@@ -22,115 +24,221 @@ from ..utils.acquisition_format import (
 )
 from ..utils.completed_steps import record_step_completion
 from ..utils.nwb_metadata import (
+    SESSION_TABLE_COLUMNS_KEY,
     Channel,
-    build_metadata_dict,
+    combine_session_files,
     derive_channels,
     dump_yaml,
     load_yaml,
+    session_file,
+    session_metadata,
+    session_table_column_mapping,
+    union_channels,
     validate_metadata_dict,
+)
+from ..utils.session_table import (
+    SESSION_COLUMN,
+    read_session_table,
+    session_key,
+    session_table_path,
 )
 from ..utils.utils import run_folder_for_run, selected_session_runs
 from ..utils.validation import validate_data_not_combined
 
 logger = logging.getLogger(__name__)
 
-# One self-contained metadata file per session, saved in its output directory.
+# Each run folder's NWB metadata, ready for NeuroConv.
 METADATA_FILENAME = "nwb_metadata.yaml"
+# Which metadata fields are read from which session-table columns, kept beside the session table.
+METADATA_COLUMNS_FILENAME = "guppy_metadata_columns.json"
 
 
-def build_metadata_template(
-    *,
-    session_label: str,
-    channels: list[Channel],
-    metadata: dict,
-    metadata_yaml_path: str,
-    require_session_start_time: bool = False,
-    on_saved: Callable[[], None] | None = None,
-) -> pn.template.BootstrapTemplate:
-    """Build one session's metadata page (without serving it).
+@dataclass(frozen=True)
+class MetadataSession:
+    """One selected session and run whose export needs the metadata form."""
 
-    ``require_session_start_time`` marks the session start time as a required field, for the
-    acquisition formats whose raw files do not record one. ``on_saved`` is called with no
-    arguments after the metadata is saved.
+    session_path: str
+    key: str
+    run_folder: str
+    label: str
+    channels: list[Channel]
+    require_session_start_time: bool
+
+
+def metadata_yaml_path(*, run_folder: str) -> str:
+    """Return where a run's NWB metadata is saved.
+
+    Parameters
+    ----------
+    run_folder : str
+        The run folder.
+
+    Returns
+    -------
+    str
+        ``<run folder>/nwb_metadata.yaml``.
     """
-    selector = MetadataSelector(
-        channels=channels,
-        initial_metadata=metadata,
-        require_session_start_time=require_session_start_time,
+    return str(Path(run_folder) / METADATA_FILENAME)
+
+
+def metadata_columns_path(*, output_root_folder: str) -> str:
+    """Return where a project records which metadata fields are read from which session-table columns.
+
+    Parameters
+    ----------
+    output_root_folder : str
+        The project's output root folder.
+
+    Returns
+    -------
+    str
+        ``<output root>/guppy_metadata_columns.json``.
+    """
+    return str(Path(output_root_folder) / METADATA_COLUMNS_FILENAME)
+
+
+def read_metadata_columns(*, output_root_folder: str) -> dict[str, dict[str, str]]:
+    """Return which metadata fields a project reads from which session-table columns.
+
+    Parameters
+    ----------
+    output_root_folder : str
+        The project's output root folder.
+
+    Returns
+    -------
+    dict
+        ``{"NWBFile" | "Subject": {field: column}}``; empty when the project reads no field from the table.
+    """
+    path = Path(metadata_columns_path(output_root_folder=output_root_folder))
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def session_table_values(
+    *, metadata: dict, session_paths: list[str], input_root_folder: str, output_root_folder: str
+) -> dict[str, dict[str, str]]:
+    """Return each session's row of the session table, for the columns the metadata reads.
+
+    Parameters
+    ----------
+    metadata : dict
+        The project's metadata, naming the session-table column each per-session field is read from.
+    session_paths : list of str
+        The session folders to look up.
+    input_root_folder : str
+        The project's input root folder.
+    output_root_folder : str
+        The project's output root folder, which holds the session table.
+
+    Returns
+    -------
+    dict of str to dict of str to str
+        ``{session path: {column: cell}}``. Each row is empty when the metadata reads no column.
+
+    Raises
+    ------
+    ValueError
+        If the metadata reads a column the session table does not have, or a session is not in the
+        session table.
+    FileNotFoundError
+        If the metadata reads a column but the project has no session table.
+    """
+    columns = sorted(
+        {column for mapping in session_table_column_mapping(metadata).values() for column in mapping.values()}
     )
-    template = pn.template.BootstrapTemplate(title=f"Input Metadata - {session_label}")
-
-    def _format_errors(errors: list[str]) -> str:
-        return "####Alert !! \n Missing required metadata for NWB export:\n" + "\n".join(
-            f"- {error}" for error in errors
+    if not columns:
+        return {session_path: {} for session_path in session_paths}
+    table = read_session_table(output_root_folder=output_root_folder)
+    missing_columns = [column for column in columns if column not in table.columns]
+    if missing_columns:
+        raise ValueError(
+            f"The NWB metadata reads the session-table columns {missing_columns}, which the session table "
+            f"{session_table_path(output_root_folder=output_root_folder)!r} does not have. Add them to the table, "
+            f"or link the fields to other columns in Input Metadata."
         )
-
-    def build_config(event: object = None) -> None:
-        selector.refresh_link_options()
-        try:
-            built = build_metadata_dict(
-                devices=selector.get_devices(),
-                channel_rows=selector.get_channel_rows(),
-                scalars=selector.get_scalars(),
-                channels=channels,
+    rows = table.set_index(SESSION_COLUMN)[columns]
+    values = {}
+    for session_path in session_paths:
+        key = session_key(session_path=session_path, input_root_folder=input_root_folder)
+        if key not in rows.index:
+            raise ValueError(
+                f"The session {key!r} is not in the session table "
+                f"{session_table_path(output_root_folder=output_root_folder)!r}, so its per-session NWB metadata "
+                f"cannot be read. Add a row for it."
             )
-        except ValueError as exception:
-            selector.set_alert_message(f"####Alert !! \n {exception}", is_error=True)
-            return
-        selector.set_yaml(built)
-        errors = validate_metadata_dict(
-            metadata=built, channels=channels, require_session_start_time=require_session_start_time
+        values[session_path] = rows.loc[key].to_dict()
+    return values
+
+
+def metadata_errors(
+    *, metadata: dict, sessions: list[MetadataSession], input_root_folder: str, output_root_folder: str
+) -> list[str]:
+    """Return the problems that would break the NWB export of any of the sessions.
+
+    Each session is checked on the metadata it would be exported with: the shared values, its own
+    session-table cells, its own values, and its own channels. A problem every session has is listed once; the
+    others name the sessions they affect.
+
+    Parameters
+    ----------
+    metadata : dict
+        The project's metadata, as the form saves it.
+    sessions : list of MetadataSession
+        The sessions the metadata is for.
+    input_root_folder : str
+        The project's input root folder.
+    output_root_folder : str
+        The project's output root folder, which holds the session table.
+
+    Returns
+    -------
+    list of str
+        Human-readable problems; empty when every session can be exported.
+
+    Raises
+    ------
+    ValueError
+        If the session table cannot supply the columns the metadata reads; see :func:`session_table_values`.
+    """
+    values_by_session = session_table_values(
+        metadata=metadata,
+        session_paths=[session.session_path for session in sessions],
+        input_root_folder=input_root_folder,
+        output_root_folder=output_root_folder,
+    )
+    sessions_by_error: dict[str, list[str]] = {}
+    for session in sessions:
+        resolved = session_metadata(
+            metadata=metadata,
+            session=session.key,
+            channels=session.channels,
+            session_values=values_by_session[session.session_path],
         )
-        selector.set_alert_message(_format_errors(errors) if errors else "#### No alerts !!", is_error=bool(errors))
-
-    def save(event: object = None) -> None:
-        try:
-            to_save = selector.get_yaml()
-        except Exception as exception:
-            selector.set_alert_message(f"####Alert !! \n Invalid YAML: {exception}", is_error=True)
-            return
-        errors = validate_metadata_dict(
-            metadata=to_save, channels=channels, require_session_start_time=require_session_start_time
-        )
-        if errors:
-            selector.set_alert_message(_format_errors(errors), is_error=True)
-            return
-        Path(metadata_yaml_path).parent.mkdir(parents=True, exist_ok=True)
-        dump_yaml(metadata=to_save, path=metadata_yaml_path)
-        record_step_completion(folders=[str(Path(metadata_yaml_path).parent)], step="input_metadata")
-        selector.set_path(metadata_yaml_path)
-        selector.set_alert_message("#### No alerts !!", is_error=False)
-        if on_saved is not None:
-            on_saved()
-
-    selector.attach_callbacks({"build_config": build_config, "save": save})
-    template.main.append(selector.widget)
-    return template
+        for error in validate_metadata_dict(
+            metadata=resolved, channels=session.channels, require_session_start_time=session.require_session_start_time
+        ):
+            sessions_by_error.setdefault(error, []).append(session.label)
+    return [
+        error if len(labels) == len(sessions) else f"{error} ({', '.join(labels)})"
+        for error, labels in sessions_by_error.items()
+    ]
 
 
-def build_metadata_templates(
-    *, inputParameters: dict[str, object], on_saved: Callable[[], None] | None = None
-) -> dict[str, pn.template.BootstrapTemplate]:
-    """Build one metadata form template per selected session that needs one.
+def metadata_sessions(*, inputParameters: dict[str, object]) -> list[MetadataSession]:
+    """Return the selected sessions whose export needs the metadata form.
 
-    Each template edits that session's ``nwb_metadata.yaml`` (in its output
-    directory), bootstrapped from the saved file when present and otherwise empty.
-
-    Sessions GuPPy processed out of an NWB file are skipped: the export adds their outputs to the
-    file they came from, which already carries everything this form collects.
+    Sessions GuPPy processed out of an NWB file are left out: the export adds their outputs to the
+    file they came from, which already carries everything the form collects.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; uses ``combine_data`` and ``selected_runs``.
-    on_saved : callable, optional
-        Called with no arguments after any session's metadata is saved.
+        Full pipeline input parameters; uses ``combine_data``, ``selected_runs``, and the root folders.
 
     Returns
     -------
-    dict of str to pn.template.BootstrapTemplate
-        One fully configured template per session needing a metadata form, keyed by the session's
-        label, ``"<session> (<run>)"``.
+    list of MetadataSession
+        One per selected ``(session, run)`` read from raw acquisition files, in selection order.
 
     Raises
     ------
@@ -139,65 +247,176 @@ def build_metadata_templates(
         cannot be resolved.
     """
     validate_data_not_combined(combine_data=inputParameters["combine_data"])
-
     pairs = selected_session_runs(inputParameters=inputParameters)
-    # Resolved once per session and reused below: a session already in NWB needs no form at all, and
-    # for the rest the format decides whether the user must supply the session start time.
+    # Resolved once per session: a session already in NWB needs no metadata at all, and for the
+    # rest the format decides whether the user must supply the session start time.
     source_by_session = {
         session_path: resolve_session_source(session_folder_path=session_path, inputParameters=inputParameters)
         for session_path, _run_name in pairs
     }
-    pairs_needing_metadata = [
-        (session_path, run_name) for session_path, run_name in pairs if source_by_session[session_path][1] is None
-    ]
-    if pairs and not pairs_needing_metadata:
-        message = (
-            "No metadata form is needed: every selected session was processed out of an NWB file, "
-            "which already carries the devices, the fiber photometry chain, and the session start "
-            "time. Run Export to NWB to add the GuPPy outputs to it."
-        )
-        logger.info(message)
-        if pn.state.notifications is not None:
-            pn.state.notifications.info(message, duration=0)
-        return {}
-
-    templates = {}
-    output_root_folder = inputParameters.get("output_root_folder")
-    input_root_folder = inputParameters.get("input_root_folder")
-    for session_path, run_name in pairs_needing_metadata:
-        guppy_folder_path = run_folder_for_run(
+    sessions = []
+    for session_path, run_name in pairs:
+        acquisition_format, nwb_source = source_by_session[session_path]
+        if nwb_source is not None:
+            continue
+        input_root_folder = inputParameters["input_root_folder"]
+        output_root_folder = inputParameters["output_root_folder"]
+        run_folder = run_folder_for_run(
             session_path, run_name, output_root_folder=output_root_folder, input_root_folder=input_root_folder
         )
-        metadata_yaml_path = str(Path(guppy_folder_path) / METADATA_FILENAME)
-        initial_metadata = load_yaml(metadata_yaml_path) if Path(metadata_yaml_path).exists() else {}
-        channels = derive_channels(output_dir=guppy_folder_path)
-        session_label = f"{Path(session_path.rstrip(os.sep)).name} ({run_name})"
-        acquisition_format, _nwb_source = source_by_session[session_path]
-        template = build_metadata_template(
-            session_label=session_label,
-            channels=channels,
-            metadata=initial_metadata,
-            metadata_yaml_path=metadata_yaml_path,
-            require_session_start_time=not acquisition_supplies_session_start_time(
-                session_folder_path=session_path, acquisition_format=acquisition_format
-            ),
-            on_saved=on_saved,
+        key = session_key(session_path=session_path, input_root_folder=input_root_folder)
+        sessions.append(
+            MetadataSession(
+                session_path=session_path,
+                key=key,
+                run_folder=run_folder,
+                label=f"{key} ({run_name})",
+                channels=derive_channels(output_dir=run_folder),
+                require_session_start_time=not acquisition_supplies_session_start_time(
+                    session_folder_path=session_path, acquisition_format=acquisition_format
+                ),
+            )
         )
-        templates[session_label] = template
-    return templates
+    return sessions
+
+
+def build_metadata_template(
+    *,
+    sessions: list[MetadataSession],
+    input_root_folder: str,
+    output_root_folder: str,
+    on_saved: Callable[[], None] | None = None,
+) -> pn.template.BootstrapTemplate:
+    """Build the metadata page for a set of sessions (without serving it).
+
+    The form opens on the metadata saved in the sessions' run folders, the values most of them hold
+    shown for all sessions and the others as each session's own. It offers each session for editing on
+    its own when there is more than one. Save checks the metadata against every session and writes each
+    run folder its session's resolved metadata.
+
+    Parameters
+    ----------
+    sessions : list of MetadataSession
+        The sessions the metadata is for; the form's channels are every channel any of them has.
+    input_root_folder : str
+        The project's input root folder.
+    output_root_folder : str
+        The project's output root folder, which holds the session table and the column links.
+    on_saved : callable, optional
+        Called with no arguments after the metadata is saved.
+
+    Returns
+    -------
+    pn.template.BootstrapTemplate
+        The configured page.
+    """
+    channels = union_channels(channel_lists=[session.channels for session in sessions])
+    session_channels: dict[str, list[Channel]] = {}
+    for session in sessions:
+        session_channels.setdefault(session.key, []).append(session.channels)
+    session_channels = {
+        key: union_channels(channel_lists=channel_lists) for key, channel_lists in session_channels.items()
+    }
+    table_columns = []
+    session_rows = {key: {} for key in session_channels}
+    if Path(session_table_path(output_root_folder=output_root_folder)).exists():
+        table = read_session_table(output_root_folder=output_root_folder).set_index(SESSION_COLUMN)
+        table_columns = list(table.columns)
+        session_rows.update({key: table.loc[key].to_dict() for key in session_channels if key in table.index})
+    # One saved file per session stands for it; a session's runs hold the same metadata.
+    files: dict[str, dict] = {}
+    for session in sessions:
+        path = metadata_yaml_path(run_folder=session.run_folder)
+        if session.key not in files and Path(path).exists():
+            files[session.key] = load_yaml(path)
+    selector = MetadataSelector(
+        channels=channels,
+        initial_metadata=combine_session_files(
+            files=files,
+            column_mapping=read_metadata_columns(output_root_folder=output_root_folder),
+            channels=channels,
+        ),
+        require_session_start_time=any(session.require_session_start_time for session in sessions),
+        session_table_columns=table_columns,
+        session_channels=session_channels,
+        session_rows=session_rows,
+    )
+    title = sessions[0].label if len(sessions) == 1 else f"{len(sessions)} sessions"
+    template = pn.template.BootstrapTemplate(title=f"Input Metadata - {title}")
+
+    def _format_errors(errors: list[str]) -> str:
+        return "####Alert !! \n Missing required metadata for NWB export:\n" + "\n".join(
+            f"- {error}" for error in errors
+        )
+
+    def _errors(metadata: dict) -> list[str]:
+        return metadata_errors(
+            metadata=metadata,
+            sessions=sessions,
+            input_root_folder=input_root_folder,
+            output_root_folder=output_root_folder,
+        )
+
+    def save(event: object = None) -> None:
+        selector.refresh_link_options()
+        try:
+            metadata = selector.get_metadata()
+            errors = _errors(metadata)
+        except ValueError as exception:
+            selector.set_alert_message(f"####Alert !! \n {exception}", is_error=True)
+            return
+        if errors:
+            selector.set_alert_message(_format_errors(errors), is_error=True)
+            return
+        values_by_session = session_table_values(
+            metadata=metadata,
+            session_paths=[session.session_path for session in sessions],
+            input_root_folder=input_root_folder,
+            output_root_folder=output_root_folder,
+        )
+        paths = []
+        for session in sessions:
+            path = metadata_yaml_path(run_folder=session.run_folder)
+            dump_yaml(
+                metadata=session_file(
+                    metadata=metadata,
+                    session=session.key,
+                    channels=session.channels,
+                    session_values=values_by_session[session.session_path],
+                ),
+                path=path,
+            )
+            paths.append(path)
+        Path(output_root_folder).mkdir(parents=True, exist_ok=True)
+        Path(metadata_columns_path(output_root_folder=output_root_folder)).write_text(
+            json.dumps(metadata.get(SESSION_TABLE_COLUMNS_KEY, {}), indent=2) + "\n"
+        )
+        record_step_completion(folders=[session.run_folder for session in sessions], step="input_metadata")
+        selector.set_path(paths[0] if len(paths) == 1 else f"{len(paths)} files, one per run folder: {paths[0]}, ...")
+        selector.set_alert_message("#### No alerts !!", is_error=False)
+        if on_saved is not None:
+            on_saved()
+        if pn.state.notifications is not None:
+            pn.state.notifications.success(
+                "Metadata saved." if len(paths) == 1 else f"Metadata saved to {len(paths)} run folders.", duration=4000
+            )
+
+    selector.attach_callbacks({"save": save})
+    template.main.append(selector.widget)
+    return template
 
 
 def orchestrate_metadata_page(
     inputParameters: dict[str, object], *, on_saved: Callable[[], None] | None = None
 ) -> None:
-    """Build one metadata form per selected session that needs one, and offer each one.
+    """Build the metadata form for the selected sessions that need one, and offer it.
 
     Parameters
     ----------
     inputParameters : dict
-        Full pipeline input parameters; see :func:`build_metadata_templates`.
+        Full pipeline input parameters; see :func:`metadata_sessions`.
     on_saved : callable, optional
-        Called with no arguments after any session's metadata is saved.
+        Called with no arguments after the metadata is saved.
 
     Raises
     ------
@@ -205,5 +424,23 @@ def orchestrate_metadata_page(
         If the pipeline was run with ``combine_data`` enabled, or if a selected session's source
         cannot be resolved.
     """
-    for session_label, template in build_metadata_templates(inputParameters=inputParameters, on_saved=on_saved).items():
-        page_links.offer_template(name=session_label, template=template)
+    sessions = metadata_sessions(inputParameters=inputParameters)
+    if not sessions:
+        if selected_session_runs(inputParameters=inputParameters):
+            message = (
+                "No metadata form is needed: every selected session was processed out of an NWB file, "
+                "which already carries the devices, the fiber photometry chain, and the session start "
+                "time. Run Export to NWB to add the GuPPy outputs to it."
+            )
+            logger.info(message)
+            if pn.state.notifications is not None:
+                pn.state.notifications.info(message, duration=0)
+        return
+    template = build_metadata_template(
+        sessions=sessions,
+        input_root_folder=inputParameters["input_root_folder"],
+        output_root_folder=inputParameters["output_root_folder"],
+        on_saved=on_saved,
+    )
+    name = sessions[0].label if len(sessions) == 1 else f"{len(sessions)} sessions"
+    page_links.offer_template(name=name, template=template)
